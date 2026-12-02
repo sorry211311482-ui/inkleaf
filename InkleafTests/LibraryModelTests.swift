@@ -201,4 +201,164 @@ final class LibraryModelTests: XCTestCase {
         XCTAssertEqual(model.notebooks.count, 1)
         XCTAssertTrue(model.trash.isEmpty)
     }
+
+    // MARK: - 文件夹 / 排序 / 收藏 / 复制
+
+    func testCreateFolderAtRootAndNested() {
+        let model = makeModel()
+        let parent = model.createFolder(name: "课程")
+        XCTAssertNotNil(parent)
+        let child = model.createFolder(name: "2026 秋", parentID: parent?.id)
+
+        XCTAssertEqual(model.subfolders(in: nil).map(\.name), ["课程"])
+        XCTAssertEqual(model.subfolders(in: parent?.id).map(\.name), ["2026 秋"])
+        XCTAssertEqual(child?.parentID, parent?.id)
+    }
+
+    func testCreateFolderIgnoresBlankName() {
+        let model = makeModel()
+        XCTAssertNil(model.createFolder(name: "   "))
+        XCTAssertTrue(model.folders.isEmpty)
+    }
+
+    func testPathToFolderIsOrderedFromRoot() {
+        let model = makeModel()
+        let a = model.createFolder(name: "课程")!
+        let b = model.createFolder(name: "2026 秋", parentID: a.id)!
+
+        XCTAssertEqual(model.path(to: b.id).map(\.name), ["课程", "2026 秋"])
+        XCTAssertTrue(model.path(to: nil).isEmpty)
+    }
+
+    func testNotebookCreatedInsideFolderIsNotShownAtRoot() {
+        let model = makeModel()
+        let folder = model.createFolder(name: "课程")!
+        model.createNotebook(name: "讲义", cover: .forest, paper: .lined, folderID: folder.id)
+
+        XCTAssertTrue(model.notebooks(in: nil).isEmpty)
+        XCTAssertEqual(model.notebooks(in: folder.id).map(\.name), ["讲义"])
+    }
+
+    func testMoveNotebookBetweenFolders() {
+        let model = makeModel()
+        let folder = model.createFolder(name: "课程")!
+        let notebook = model.createNotebook(name: "笔记", cover: .forest, paper: .lined)
+
+        model.move(id: notebook.id, to: folder.id)
+        XCTAssertEqual(model.notebooks(in: folder.id).count, 1)
+        XCTAssertTrue(model.notebooks(in: nil).isEmpty)
+
+        model.move(id: notebook.id, to: nil)
+        XCTAssertEqual(model.notebooks(in: nil).count, 1)
+    }
+
+    func testSortByNameAndCreated() {
+        let model = makeModel()
+        model.createNotebook(name: "B", cover: .forest, paper: .lined)
+        model.createNotebook(name: "A", cover: .forest, paper: .lined)
+        model.createNotebook(name: "C", cover: .forest, paper: .lined)
+
+        model.setSort(.name)
+        XCTAssertEqual(model.notebooks(in: nil).map(\.name), ["A", "B", "C"])
+
+        model.setSort(.created)
+        XCTAssertEqual(model.notebooks(in: nil).map(\.name), ["C", "B", "A"])
+    }
+
+    func testSortPersistsAcrossReload() {
+        let store = makeStore()
+        let model = LibraryModel(store: store)
+        model.createNotebook(name: "B", cover: .forest, paper: .lined)
+        model.createNotebook(name: "A", cover: .forest, paper: .lined)
+        model.setSort(.name)
+
+        let reloaded = LibraryModel(store: store)
+
+        XCTAssertEqual(reloaded.sort, .name)
+        XCTAssertEqual(reloaded.notebooks(in: nil).map(\.name), ["A", "B"])
+    }
+
+    func testToggleFavoriteAndFavoritesList() {
+        let model = makeModel()
+        let notebook = model.createNotebook(name: "收藏我", cover: .forest, paper: .lined)
+
+        model.toggleFavorite(id: notebook.id)
+        XCTAssertTrue(model.notebooks[0].isFavorite)
+        XCTAssertEqual(model.favorites.map(\.id), [notebook.id])
+
+        model.toggleFavorite(id: notebook.id)
+        XCTAssertTrue(model.favorites.isEmpty)
+    }
+
+    func testCopyNotebookCreatesIndependentCopy() {
+        let model = makeModel()
+        let original = model.createNotebook(name: "原稿", cover: .ocean, paper: .grid)
+
+        let copy = model.copyNotebook(id: original.id)
+
+        XCTAssertNotNil(copy)
+        XCTAssertEqual(copy?.id != original.id, true)
+        XCTAssertEqual(copy?.name, "原稿 副本")
+        XCTAssertEqual(copy?.cover, original.cover)
+        XCTAssertEqual(copy?.paper, original.paper)
+        XCTAssertEqual(model.notebooks.count, 2)
+
+        model.rename(id: copy!.id, to: "改名了")
+        XCTAssertEqual(model.notebooks.first(where: { $0.id == original.id })?.name, "原稿")
+    }
+
+    func testCopyKeepsFolderOfOriginal() {
+        let model = makeModel()
+        let folder = model.createFolder(name: "课程")!
+        let original = model.createNotebook(name: "讲义", cover: .forest, paper: .lined, folderID: folder.id)
+
+        let copy = model.copyNotebook(id: original.id)
+
+        XCTAssertEqual(copy?.folderID, folder.id)
+        XCTAssertEqual(model.notebooks(in: folder.id).count, 2)
+    }
+
+    func testCopyUnknownNotebookReturnsNil() {
+        let model = makeModel()
+        XCTAssertNil(model.copyNotebook(id: UUID()))
+    }
+
+    func testFoldersPersistAcrossReload() {
+        let store = makeStore()
+        let model = LibraryModel(store: store)
+        let root = model.createFolder(name: "课程")!
+        let child = model.createFolder(name: "2026 秋", parentID: root.id)!
+
+        let reloaded = LibraryModel(store: store)
+
+        XCTAssertEqual(reloaded.folders.count, 2)
+        XCTAssertEqual(reloaded.folder(id: child.id)?.parentID, root.id)
+    }
+
+    func testDecodingSnapshotFromVersion1WithoutFolders() throws {
+        let legacy = """
+        {
+          "version": 1,
+          "notebooks": [
+            {
+              "id": "11111111-1111-1111-1111-111111111111",
+              "name": "旧笔记本",
+              "cover": "forest",
+              "paper": "lined",
+              "createdAt": "2026-01-01T00:00:00Z",
+              "modifiedAt": "2026-01-01T00:00:00Z",
+              "isFavorite": true,
+              "pageCount": 3
+            }
+          ]
+        }
+        """
+        let snapshot = try JSONDecoder.library.decode(LibrarySnapshot.self, from: Data(legacy.utf8))
+
+        XCTAssertEqual(snapshot.notebooks.count, 1)
+        XCTAssertEqual(snapshot.notebooks[0].name, "旧笔记本")
+        XCTAssertNil(snapshot.notebooks[0].folderID, "旧数据应视为根目录")
+        XCTAssertTrue(snapshot.folders.isEmpty)
+        XCTAssertEqual(snapshot.sort, .modified)
+    }
 }

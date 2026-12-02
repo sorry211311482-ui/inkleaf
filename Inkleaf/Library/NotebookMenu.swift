@@ -7,7 +7,12 @@ struct NotebookMenu: View {
 
     @State private var showingRename = false
     @State private var showingDeleteConfirm = false
+    @State private var showingMove = false
     @State private var newName = ""
+
+    private var isFavorite: Bool {
+        library.notebooks.first(where: { $0.id == notebook.id })?.isFavorite ?? false
+    }
 
     var body: some View {
         Menu {
@@ -18,6 +23,30 @@ struct NotebookMenu: View {
                 Label("重命名", systemImage: "pencil")
             }
             .accessibilityIdentifier("notebook.menu.rename")
+
+            Button {
+                library.toggleFavorite(id: notebook.id)
+            } label: {
+                Label(
+                    isFavorite ? "取消收藏" : "收藏",
+                    systemImage: isFavorite ? "star.slash" : "star"
+                )
+            }
+            .accessibilityIdentifier("notebook.menu.favorite")
+
+            Button {
+                library.copyNotebook(id: notebook.id)
+            } label: {
+                Label("复制", systemImage: "doc.on.doc")
+            }
+            .accessibilityIdentifier("notebook.menu.copy")
+
+            Button {
+                showingMove = true
+            } label: {
+                Label("移动", systemImage: "folder")
+            }
+            .accessibilityIdentifier("notebook.menu.move")
 
             Divider()
 
@@ -54,5 +83,55 @@ struct NotebookMenu: View {
         } message: {
             Text("笔记本会移到“最近删除”，30 天内可以恢复。")
         }
+        .sheet(isPresented: $showingMove) {
+            MoveDestinationSheet(notebook: notebook)
+        }
+    }
+}
+
+/// 选择把笔记本移动到哪个文件夹，或从当前文件夹移出到根目录。
+struct MoveDestinationSheet: View {
+    let notebook: Notebook
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        library.move(id: notebook.id, to: nil)
+                    } label: {
+                        HStack {
+                            Label("书架", systemImage: "books.vertical")
+                            Spacer()
+                            if notebook.folderID == nil {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("move.destination.root")
+                }
+
+                Section("文件夹") {
+                    ForEach(library.folders.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending })) { folder in
+                        Button {
+                            library.move(id: notebook.id, to: folder.id)
+                        } label: {
+                            HStack {
+                                Label(folder.name, systemImage: "folder")
+                                Spacer()
+                                if notebook.folderID == folder.id {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("move.destination.\(folder.name)")
+                    }
+                }
+            }
+            .navigationTitle("移动到")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
     }
 }

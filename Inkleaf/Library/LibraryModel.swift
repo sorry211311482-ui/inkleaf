@@ -57,7 +57,32 @@ enum CoverStyle: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - 笔记本
+/// 书架排序方式。
+enum LibrarySort: String, Codable, CaseIterable, Identifiable {
+    case modified
+    case created
+    case name
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .modified: return "最近修改"
+        case .created: return "创建时间"
+        case .name: return "名称"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .modified: return "clock"
+        case .created: return "calendar"
+        case .name: return "textformat.abc"
+        }
+    }
+}
+
+// MARK: - 笔记本与文件夹
 
 /// 笔记本元数据。
 /// 页面内容（笔迹、元素）在后续功能中写入 pages/ 目录，这里只保留页面数量等摘要信息。
@@ -70,11 +95,14 @@ struct Notebook: Codable, Identifiable, Hashable {
     var modifiedAt: Date
     var isFavorite: Bool
     var pageCount: Int
+    /// 所在文件夹；nil 表示书架根目录。
+    var folderID: UUID?
 
     init(
         name: String,
         cover: CoverStyle = .forest,
         paper: PaperTemplate = .lined,
+        folderID: UUID? = nil,
         now: Date = Date()
     ) {
         self.id = UUID()
@@ -85,6 +113,42 @@ struct Notebook: Codable, Identifiable, Hashable {
         self.modifiedAt = now
         self.isFavorite = false
         self.pageCount = 1
+        self.folderID = folderID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, cover, paper, createdAt, modifiedAt, isFavorite, pageCount, folderID
+    }
+
+    /// 手动解码：早期版本没有 folderID 字段，缺失时按根目录处理。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        cover = try container.decode(CoverStyle.self, forKey: .cover)
+        paper = try container.decode(PaperTemplate.self, forKey: .paper)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
+        isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        pageCount = try container.decodeIfPresent(Int.self, forKey: .pageCount) ?? 1
+        folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
+    }
+}
+
+/// 文件夹元数据。支持嵌套，parentID 为 nil 时位于书架根目录。
+struct Folder: Codable, Identifiable, Hashable {
+    var id: UUID
+    var name: String
+    var parentID: UUID?
+    var createdAt: Date
+    var modifiedAt: Date
+
+    init(name: String, parentID: UUID? = nil, now: Date = Date()) {
+        self.id = UUID()
+        self.name = name
+        self.parentID = parentID
+        self.createdAt = now
+        self.modifiedAt = now
     }
 }
 
@@ -94,16 +158,36 @@ struct Notebook: Codable, Identifiable, Hashable {
 struct LibrarySnapshot: Codable {
     var version: Int
     var notebooks: [Notebook]
+    var folders: [Folder]
     var trash: [TrashedNotebook]
+    var sort: LibrarySort
 
     init(
         version: Int = LibraryStore.currentVersion,
         notebooks: [Notebook] = [],
-        trash: [TrashedNotebook] = []
+        folders: [Folder] = [],
+        trash: [TrashedNotebook] = [],
+        sort: LibrarySort = .modified
     ) {
         self.version = version
         self.notebooks = notebooks
+        self.folders = folders
         self.trash = trash
+        self.sort = sort
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, notebooks, folders, trash, sort
+    }
+
+    /// 手动解码：早期快照没有 folders / sort 字段。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        notebooks = try container.decodeIfPresent([Notebook].self, forKey: .notebooks) ?? []
+        folders = try container.decodeIfPresent([Folder].self, forKey: .folders) ?? []
+        trash = try container.decodeIfPresent([TrashedNotebook].self, forKey: .trash) ?? []
+        sort = try container.decodeIfPresent(LibrarySort.self, forKey: .sort) ?? .modified
     }
 }
 
@@ -117,7 +201,7 @@ struct TrashedNotebook: Codable, Identifiable, Hashable {
 
 /// 负责读写 Documents/library.json。
 struct LibraryStore {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     var fileURL: URL
 
@@ -173,7 +257,9 @@ final class LibraryModel {
     static let trashRetentionDays = 30
 
     private(set) var notebooks: [Notebook] = []
+    private(set) var folders: [Folder] = []
     private(set) var trash: [TrashedNotebook] = []
+    private(set) var sort: LibrarySort = .modified
     private(set) var lastError: String?
 
     @ObservationIgnored private let store: LibraryStore
@@ -190,10 +276,13 @@ final class LibraryModel {
         do {
             let snapshot = try store.load()
             notebooks = snapshot.notebooks
+            folders = snapshot.folders
+            sort = snapshot.sort
             trash = Self.purgeExpired(snapshot.trash)
             lastError = nil
         } catch {
             notebooks = []
+            folders = []
             trash = []
             lastError = "无法读取书架数据：\(error.localizedDescription)"
         }
@@ -205,17 +294,108 @@ final class LibraryModel {
         return items.filter { $0.deletedAt > limit }
     }
 
+    // MARK: 查询
+
+    /// 指定文件夹（nil 为根目录）下的笔记本，按当前排序方式排列。
+    func notebooks(in folderID: UUID?) -> [Notebook] {
+        let items = notebooks.filter { $0.folderID == folderID }
+        return Self.sorted(items, by: sort)
+    }
+
+    /// 指定文件夹（nil 为根目录）下的子文件夹。
+    func subfolders(in folderID: UUID?) -> [Folder] {
+        folders
+            .filter { $0.parentID == folderID }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// 收藏的笔记本。
+    var favorites: [Notebook] {
+        Self.sorted(notebooks.filter(\.isFavorite), by: sort)
+    }
+
+    func folder(id: UUID) -> Folder? {
+        folders.first { $0.id == id }
+    }
+
+    /// 从根目录到指定文件夹的路径，用于面包屑。
+    func path(to folderID: UUID?) -> [Folder] {
+        var result: [Folder] = []
+        var current = folderID
+        var guardCount = 0
+        while let id = current, guardCount < 64, let folder = folder(id: id) {
+            result.insert(folder, at: 0)
+            current = folder.parentID
+            guardCount += 1
+        }
+        return result
+    }
+
+    private static func sorted(_ items: [Notebook], by sort: LibrarySort) -> [Notebook] {
+        switch sort {
+        case .modified:
+            return items.sorted { $0.modifiedAt > $1.modifiedAt }
+        case .created:
+            return items.sorted { $0.createdAt > $1.createdAt }
+        case .name:
+            return items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+    }
+
+    // MARK: 修改
+
+    func setSort(_ newSort: LibrarySort) {
+        guard newSort != sort else { return }
+        sort = newSort
+        persist()
+    }
+
     @discardableResult
-    func createNotebook(name: String, cover: CoverStyle, paper: PaperTemplate) -> Notebook {
+    func createNotebook(
+        name: String,
+        cover: CoverStyle,
+        paper: PaperTemplate,
+        folderID: UUID? = nil
+    ) -> Notebook {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let notebook = Notebook(
             name: trimmed.isEmpty ? "未命名笔记本" : trimmed,
             cover: cover,
-            paper: paper
+            paper: paper,
+            folderID: folderID
         )
         notebooks.insert(notebook, at: 0)
         persist()
         return notebook
+    }
+
+    @discardableResult
+    func createFolder(name: String, parentID: UUID? = nil) -> Folder? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let folder = Folder(name: trimmed, parentID: parentID)
+        folders.append(folder)
+        persist()
+        return folder
+    }
+
+    /// 复制笔记本，名称后缀“ 副本”，放在与原笔记本相同的文件夹。
+    @discardableResult
+    func copyNotebook(id: UUID) -> Notebook? {
+        guard let original = notebooks.first(where: { $0.id == id }) else { return nil }
+        var copy = original
+        copy.id = UUID()
+        copy.name = "\(original.name) 副本"
+        copy.createdAt = Date()
+        copy.modifiedAt = copy.createdAt
+        copy.isFavorite = false
+        if let index = notebooks.firstIndex(where: { $0.id == id }) {
+            notebooks.insert(copy, at: index)
+        } else {
+            notebooks.insert(copy, at: 0)
+        }
+        persist()
+        return copy
     }
 
     /// 重命名笔记本。重名允许存在，因为 id 才是唯一标识。
@@ -224,6 +404,22 @@ final class LibraryModel {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != notebooks[index].name else { return }
         notebooks[index].name = trimmed
+        notebooks[index].modifiedAt = Date()
+        persist()
+    }
+
+    func toggleFavorite(id: UUID) {
+        guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
+        notebooks[index].isFavorite.toggle()
+        notebooks[index].modifiedAt = Date()
+        persist()
+    }
+
+    /// 把笔记本移动到指定文件夹（nil 为根目录）。
+    func move(id: UUID, to folderID: UUID?) {
+        guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
+        guard notebooks[index].folderID != folderID else { return }
+        notebooks[index].folderID = folderID
         notebooks[index].modifiedAt = Date()
         persist()
     }
@@ -261,7 +457,14 @@ final class LibraryModel {
 
     private func persist() {
         do {
-            try store.save(LibrarySnapshot(notebooks: notebooks, trash: trash))
+            try store.save(
+                LibrarySnapshot(
+                    notebooks: notebooks,
+                    folders: folders,
+                    trash: trash,
+                    sort: sort
+                )
+            )
             lastError = nil
         } catch {
             lastError = "保存失败：\(error.localizedDescription)"

@@ -1,22 +1,64 @@
 import SwiftUI
 
-/// 书架页面。目前支持：空状态引导、新建笔记本、打开占位编辑器。
+/// 书架页面：文件夹导航、笔记本网格、排序、收藏、最近删除。
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var library
+    /// 当前文件夹；nil 表示根目录。
+    var folderID: UUID? = nil
+    var isFavoritesScope: Bool = false
+
     @State private var showingNewNotebook = false
+    @State private var showingNewFolder = false
+    @State private var newFolderName = ""
+
+    private var currentFolders: [Folder] {
+        isFavoritesScope ? [] : library.subfolders(in: folderID)
+    }
+
+    private var currentNotebooks: [Notebook] {
+        isFavoritesScope ? library.favorites : library.notebooks(in: folderID)
+    }
+
+    private var title: String {
+        if isFavoritesScope { return "收藏" }
+        if let folder = folderID.flatMap({ library.folder(id: $0) }) { return folder.name }
+        return "书架"
+    }
 
     var body: some View {
-        Group {
-            if library.notebooks.isEmpty {
-                emptyState
-            } else {
-                notebookGrid
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !isFavoritesScope, folderID == nil, !library.favorites.isEmpty {
+                    favoriteStrip
+                }
+
+                if currentFolders.isEmpty && currentNotebooks.isEmpty {
+                    emptyState
+                } else {
+                    if !currentFolders.isEmpty {
+                        folderRow
+                    }
+                    notebookGrid
+                }
             }
+            .padding(20)
         }
-        .navigationTitle("书架")
+        .navigationTitle(title)
         .accessibilityIdentifier("library.shelf")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                sortMenu
+
+                if !isFavoritesScope {
+                    Button {
+                        newFolderName = ""
+                        showingNewFolder = true
+                    } label: {
+                        Label("新建文件夹", systemImage: "folder.badge.plus")
+                    }
+                    .accessibilityIdentifier("library.newFolder")
+                }
+
                 Button {
                     showingNewNotebook = true
                 } label: {
@@ -35,7 +77,101 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showingNewNotebook) {
             NewNotebookSheet { name, cover, paper in
-                _ = library.createNotebook(name: name, cover: cover, paper: paper)
+                _ = library.createNotebook(
+                    name: name,
+                    cover: cover,
+                    paper: paper,
+                    folderID: folderID
+                )
+            }
+        }
+        .alert("新建文件夹", isPresented: $showingNewFolder) {
+            TextField("文件夹名称", text: $newFolderName)
+                .accessibilityIdentifier("newFolder.name")
+            Button("取消", role: .cancel) {}
+            Button("创建") {
+                _ = library.createFolder(name: newFolderName, parentID: folderID)
+            }
+            .accessibilityIdentifier("newFolder.create")
+        }
+    }
+
+    // MARK: 子视图
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(LibrarySort.allCases) { option in
+                Button {
+                    library.setSort(option)
+                } label: {
+                    Label(
+                        option.title,
+                        systemImage: library.sort == option ? "checkmark" : option.systemImage
+                    )
+                }
+                .accessibilityIdentifier("library.sort.\(option.rawValue)")
+            }
+        } label: {
+            Label("排序", systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityIdentifier("library.sort")
+    }
+
+    private var favoriteStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("收藏", systemImage: "star.fill")
+                    .font(.headline)
+                    .foregroundStyle(.yellow)
+                Spacer()
+                NavigationLink("全部") {
+                    LibraryView(isFavoritesScope: true)
+                }
+                .font(.subheadline)
+                .accessibilityIdentifier("library.favorites.all")
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(library.favorites.prefix(5)) { notebook in
+                        NavigationLink(value: notebook) {
+                            VStack(spacing: 4) {
+                                CoverView(cover: notebook.cover)
+                                    .frame(width: 72, height: 96)
+                                Text(notebook.name)
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                                    .frame(width: 72)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
+    private var folderRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(currentFolders) { folder in
+                    NavigationLink {
+                        LibraryView(folderID: folder.id)
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "folder.fill")
+                                .font(.system(size: 44))
+                                .foregroundStyle(.tint)
+                            Text(folder.name)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .frame(width: 80)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("library.folder.\(folder.name)")
+                }
             }
         }
     }
@@ -43,43 +179,54 @@ struct LibraryView: View {
     private var emptyState: some View {
         ContentUnavailableView {
             Label {
-                Text("还没有笔记本")
+                Text(emptyTitle)
             } icon: {
-                Image(systemName: "books.vertical")
+                Image(systemName: isFavoritesScope ? "star" : "books.vertical")
             }
         } description: {
-            Text("点右上角的 + 新建一个笔记本，开始你的第一篇手写笔记。")
+            Text(emptyMessage)
         } actions: {
-            Button("新建笔记本") {
-                showingNewNotebook = true
+            if !isFavoritesScope {
+                Button("新建笔记本") {
+                    showingNewNotebook = true
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("library.emptyState.create")
             }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("library.emptyState.create")
         }
         .accessibilityIdentifier("library.emptyState")
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
+    }
+
+    private var emptyTitle: String {
+        if isFavoritesScope { return "还没有收藏" }
+        return folderID == nil ? "还没有笔记本" : "这个文件夹是空的"
+    }
+
+    private var emptyMessage: String {
+        if isFavoritesScope {
+            return "点笔记本右上角的「…」菜单，选择“收藏”，就会出现在这里。"
+        }
+        return "点右上角的 + 新建一个笔记本，开始你的第一篇手写笔记。"
     }
 
     private var notebookGrid: some View {
-        ScrollView {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 160), spacing: 20)],
-                spacing: 24
-            ) {
-                ForEach(library.notebooks) { notebook in
-                    VStack(alignment: .trailing, spacing: 4) {
-                        HStack(alignment: .top, spacing: 4) {
-                            NavigationLink(value: notebook) {
-                                NotebookCell(notebook: notebook)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("library.notebook.\(notebook.name)")
-
-                            NotebookMenu(notebook: notebook)
-                        }
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 160), spacing: 20)],
+            spacing: 24
+        ) {
+            ForEach(currentNotebooks) { notebook in
+                HStack(alignment: .top, spacing: 4) {
+                    NavigationLink(value: notebook) {
+                        NotebookCell(notebook: notebook)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("library.notebook.\(notebook.name)")
+
+                    NotebookMenu(notebook: notebook)
                 }
             }
-            .padding(20)
         }
     }
 }
@@ -92,6 +239,16 @@ struct NotebookCell: View {
         VStack(alignment: .leading, spacing: 8) {
             CoverView(cover: notebook.cover)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .overlay(alignment: .topTrailing) {
+                    if notebook.isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                            .padding(6)
+                            .background(.thinMaterial, in: Circle())
+                            .padding(6)
+                    }
+                }
 
             Text(notebook.name)
                 .font(.headline)

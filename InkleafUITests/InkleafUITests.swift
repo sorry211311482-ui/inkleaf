@@ -178,6 +178,98 @@ final class InkleafUITests: XCTestCase {
     }
 }
 
+    // MARK: - 文件夹 / 排序 / 收藏 / 复制
+
+    func testFavoriteNotebookShowsInFavorites() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Starred", in: app)
+
+        openMenu(for: "Starred", in: app)
+        app.buttons["收藏"].firstMatch.tap()
+
+        XCTAssertTrue(
+            app.buttons["library.favorites.all"].waitForExistence(timeout: 5),
+            "收藏后书架顶部应出现收藏区"
+        )
+
+        app.buttons["library.favorites.all"].tap()
+        XCTAssertTrue(app.navigationBars["收藏"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["library.notebook.Starred"].exists)
+    }
+
+    func testCopyNotebook() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Original", in: app)
+
+        openMenu(for: "Original", in: app)
+        app.buttons["复制"].firstMatch.tap()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["library.notebook.Original 副本"].waitForExistence(timeout: 5),
+            "复制后应出现“原名称 副本”"
+        )
+    }
+
+    func testCreateFolderAndOpenIt() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Existing", in: app)
+
+        app.buttons["library.newFolder"].tap()
+        let field = app.textFields["newFolder.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("Course")
+        app.buttons["newFolder.create"].tap()
+
+        let folder = app.buttons["library.folder.Course"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+
+        XCTAssertTrue(app.navigationBars["Course"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["这个文件夹是空的"].exists, "新文件夹应为空")
+    }
+
+    func testMoveNotebookIntoFolder() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Movable", in: app)
+
+        app.buttons["library.newFolder"].tap()
+        let field = app.textFields["newFolder.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("Course")
+        app.buttons["newFolder.create"].tap()
+
+        openMenu(for: "Movable", in: app)
+        app.buttons["移动"].firstMatch.tap()
+        app.buttons["move.destination.Course"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        XCTAssertFalse(
+            app.descendants(matching: .any)["library.notebook.Movable"].waitForExistence(timeout: 2),
+            "移入文件夹后根目录不应再显示"
+        )
+
+        app.buttons["library.folder.Course"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["library.notebook.Movable"].waitForExistence(timeout: 5)
+        )
+    }
+
+    func testSortByCatalogName() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Bravo", in: app)
+        createNotebook(named: "Alpha", in: app)
+        createNotebook(named: "Charlie", in: app)
+
+        app.buttons["library.sort"].tap()
+        app.buttons["library.sort.name"].tap()
+
+        let cells = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'library.notebook.'")
+        )
+        XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(cells.element(boundBy: 0).identifier.hasSuffix("Alpha"))
+    }
+
 extension XCUIElement {
     func clearText() {
         guard let current = value as? String, !current.isEmpty else { return }
