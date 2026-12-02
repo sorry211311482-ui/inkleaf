@@ -55,11 +55,27 @@ fi
 echo "==> 使用模拟器 $UDID"
 
 if [ "$CMD" = "test" ]; then
+  RESULT="$DERIVED/TestResults.xcresult"
+  rm -rf "$RESULT"
   echo "==> 运行测试"
+  set +e
   xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
-    -destination "id=$UDID" -derivedDataPath "$DERIVED" test
-  echo "TEST OK"
-  exit 0
+    -destination "id=$UDID" -derivedDataPath "$DERIVED" \
+    -resultBundlePath "$RESULT" test
+  STATUS=$?
+  set -e
+  echo
+  echo "==> 测试结果明细"
+  if command -v xcrun >/dev/null 2>&1 && [ -d "$RESULT" ]; then
+    xcrun xcresulttool get test-results tests --path "$RESULT" --compact 2>/dev/null \
+      | grep -oE '"name" : "[^"]+"|"result" : "[^"]+"' \
+      | paste - - \
+      | sed -E 's/"name" : "([^"]+)",?\s*"result" : "([^"]+)"/\2  \1/' \
+      || echo "（无法解析结果明细）"
+  fi
+  [ -d "$RESULT" ] && echo "完整报告：$RESULT（可用 Xcode 打开）"
+  [ "$STATUS" -eq 0 ] && echo "TEST OK" || echo "TEST FAILED（退出码 $STATUS）"
+  exit "$STATUS"
 fi
 
 echo "==> 编译"
