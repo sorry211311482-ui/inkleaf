@@ -85,7 +85,11 @@ xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
 APP="$DERIVED/Build/Products/Debug-iphonesimulator/Inkleaf.app"
 [ -d "$APP" ] || die "未找到编译产物 $APP"
 xcrun simctl boot "$UDID" 2>/dev/null || true
-open "$DEV_DIR/Applications/Simulator.app" 2>/dev/null || true
+open "$DEV_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID" 2>/dev/null \
+  || open "$DEV_DIR/Applications/Simulator.app" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 xcrun simctl launch "$UDID" "$BUNDLE_ID"
+sleep 1
+# 把 Simulator 切到前台，避免被 Xcode 窗口挡住
+osascript -e 'tell application "Simulator" to activate' >/dev/null 2>&1 || true
 echo "RUN OK"

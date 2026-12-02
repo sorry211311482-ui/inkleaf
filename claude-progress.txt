@@ -56,3 +56,4 @@ Inkleaf 进度日志
 已知问题：
 - 静态检查只能覆盖括号平衡、标识符引用一致性；Swift 语义错误仍需在 Mac 上编译发现。
 - init.sh test 增加：-resultBundlePath，测试后打印每个测试的 result 与名称，并输出 xcresult 路径；失败时以非零码退出。
+- init.sh：启动模拟器时指定 -CurrentDeviceUDID，并用 osascript 把 Simulator 切到前台（此前窗口被 Xcode 挡住，用户误以为界面没出现）。
