@@ -23,4 +23,4 @@ Inkleaf 进度日志
 已知问题 / 注意：
 - Bundle ID 暂为 com.example.inkleaf，真机签名前可能需要改成用户自己的前缀。
 - AppIcon 只有占位配置，没有图片（功能 #101 负责原创图标）。
-- 远程 GitHub 仓库尚未创建：沙箱里没有 gh CLI，也没有 GitHub 凭据；需用户在 Mac 上执行 README / 回复中的推送命令。
+- 远程仓库：https://github.com/sorry211311482-ui/inkleaf.git（目前是公开的空仓库，已配置为 origin）。沙箱里没有 GitHub 凭据，推送不了，需要用户在 Mac 上运行 git push -u origin main。
