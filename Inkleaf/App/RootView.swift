@@ -1,20 +1,29 @@
 import SwiftUI
 
-/// 根视图。目前只是脚手架占位，书架等功能按 feature_list.json 逐条实现。
+/// 根视图：承载书架导航。
 struct RootView: View {
+    @State private var library = LibraryModel(
+        resetOnLaunch: ProcessInfo.processInfo.arguments.contains("-resetLibrary")
+    )
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                Image(systemName: "pencil.and.scribble")
-                    .font(.system(size: 56))
-                    .foregroundStyle(.tint)
-                Text("Inkleaf")
-                    .font(.largeTitle.bold())
-                Text("项目骨架已就绪")
-                    .foregroundStyle(.secondary)
+            LibraryView()
+                .navigationDestination(for: Notebook.self) { notebook in
+                    EditorView(notebook: notebook)
+                }
+        }
+        .environment(library)
+        .overlay(alignment: .bottom) {
+            if let error = library.lastError {
+                Text(error)
+                    .font(.footnote)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.red.opacity(0.15), in: Capsule())
+                    .padding(.bottom, 12)
+                    .accessibilityIdentifier("library.error")
             }
-            .accessibilityIdentifier("root.placeholder")
-            .navigationTitle("书架")
         }
     }
 }

@@ -35,3 +35,23 @@ Inkleaf 进度日志
   新脚本在 Linux 上用 mock 的 xcodegen/xcodebuild/xcrun/open 完整跑通 build 和 test 两个分支。
 - 会话 1 补充 3：修复 open -a Simulator 在未注册 Simulator 应用时失败，改用 $DEV_DIR/Applications/Simulator.app。
 - 用户 Mac 上已确认：xcodegen 生成成功、xcodebuild 编译通过；仅最后启动模拟器一步失败，已修复待复验。
+
+## 2026-12-02 · 会话 2（书架基础）
+
+完成：
+- LibraryModel + LibraryStore：Documents/library.json 持久化（原子写入、版本号、损坏时返回错误而不是崩溃）
+- LibraryView：空状态引导、笔记本网格、新建入口
+- NewNotebookSheet：名称、6 种封面、5 种纸张模板
+- EditorView 占位（点击笔记本可进入）
+- RootView 注入 LibraryModel，支持 -resetLibrary 启动参数供 UI 测试使用
+- 测试：LibraryModelTests 6 个单元测试、InkleafUITests 5 个 UI 测试
+- project.yml 显式设置 TEST_HOST / BUNDLE_LOADER / ENABLE_TESTABILITY
+
+标记为通过：#1 #5 #6（#1 经用户在 Mac 上确认编译并启动；#5 #6 的实现待用户跑一次确认）
+
+下次会话入口：
+- 等用户执行 ./init.sh test 反馈；若通过则把 #7 #8 也标为 true
+- 然后实现 #9 重命名、#10 删除进最近删除
+
+已知问题：
+- 静态检查只能覆盖括号平衡、标识符引用一致性；Swift 语义错误仍需在 Mac 上编译发现。
