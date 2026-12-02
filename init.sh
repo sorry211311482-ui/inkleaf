@@ -19,7 +19,17 @@ BUNDLE_ID="com.example.inkleaf"
 die() { echo "错误：$*" >&2; exit 1; }
 
 [[ "$(uname)" == "Darwin" ]] || die "需要在 macOS 上运行（当前系统：$(uname)）。"
-command -v xcodebuild >/dev/null || die "未找到 xcodebuild，请安装 Xcode 并运行 sudo xcode-select -s /Applications/Xcode.app"
+DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
+if ! xcrun --find simctl >/dev/null 2>&1 || [[ "$DEV_DIR" == *CommandLineTools* ]]; then
+  if [[ -d /Applications/Xcode.app ]]; then
+    die "当前开发工具指向「$DEV_DIR」（只是命令行工具，不含模拟器）。
+请运行：sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+然后打开一次 Xcode 完成首次安装组件，再重新运行 ./init.sh"
+  else
+    die "未找到完整的 Xcode（当前开发工具：${DEV_DIR:-无}）。请从 App Store 安装 Xcode，打开一次完成组件安装，
+再运行：sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
+  fi
+fi
 
 ensure_xcodegen() {
   if ! command -v xcodegen >/dev/null; then
@@ -38,7 +48,7 @@ generate() {
 pick_simulator() {
   if [[ -n "${SIM_UDID:-}" ]]; then echo "$SIM_UDID"; return; fi
   local udid
-  udid="$(xcrun simctl list devices available | grep -E '^\s+iPad' | head -n1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')"
+  udid="$(xcrun simctl list devices available | grep -E '^\s+iPad' | head -n1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/' || true)"
   [[ -n "$udid" ]] || die "没有可用的 iPad 模拟器。请在 Xcode › Settings › Platforms 中安装 iOS 模拟器。"
   echo "$udid"
 }
