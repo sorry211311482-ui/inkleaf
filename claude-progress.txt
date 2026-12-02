@@ -1,0 +1,26 @@
+Inkleaf 进度日志
+================
+
+## 2026-12-02 · 会话 1（初始化）
+
+完成：
+- 功能清单 feature_list.json：103 条，按优先级排序，全部 passes=false
+- XcodeGen 工程定义 project.yml（App + 单元测试 + UI 测试 target，iPadOS 17+，仅 iPad）
+- 最小可启动的 SwiftUI 骨架（RootView 占位）和冒烟测试
+- init.sh（run / generate / build / test / open）、README.md、ARCHITECTURE.md、.gitignore
+- 本地 git 仓库与首次提交
+
+自检（重要）：
+- 当前开发环境是 Linux，没有 Xcode/Swift，**无法编译和运行**。
+- 已做的检查：feature_list.json 能正常解析；init.sh 通过 bash -n 语法检查；project.yml 能正常解析。
+- 尚未验证：Swift 代码能否编译、应用能否启动。所以功能 #1 仍为 false。
+
+下次会话入口：
+- 先请用户在 Mac 上执行：git pull（或复制项目）→ ./init.sh → ./init.sh test，把输出反馈过来。
+- 根据反馈修复问题，验证通过后把 #1（模拟器启动）和 #3（测试可运行）标为 true；#2（真机）由用户在 iPad 上确认。
+- 然后从 #5 开始，进入书架功能。
+
+已知问题 / 注意：
+- Bundle ID 暂为 com.example.inkleaf，真机签名前可能需要改成用户自己的前缀。
+- AppIcon 只有占位配置，没有图片（功能 #101 负责原创图标）。
+- 远程 GitHub 仓库尚未创建：沙箱里没有 gh CLI，也没有 GitHub 凭据；需用户在 Mac 上执行 README / 回复中的推送命令。
