@@ -94,11 +94,25 @@ struct Notebook: Codable, Identifiable, Hashable {
 struct LibrarySnapshot: Codable {
     var version: Int
     var notebooks: [Notebook]
+    var trash: [TrashedNotebook]
 
-    init(version: Int = LibraryStore.currentVersion, notebooks: [Notebook] = []) {
+    init(
+        version: Int = LibraryStore.currentVersion,
+        notebooks: [Notebook] = [],
+        trash: [TrashedNotebook] = []
+    ) {
         self.version = version
         self.notebooks = notebooks
+        self.trash = trash
     }
+}
+
+/// 「最近删除」中的笔记本：保留原笔记本与删除时间，以便恢复或展示剩余天数。
+struct TrashedNotebook: Codable, Identifiable, Hashable {
+    var notebook: Notebook
+    var deletedAt: Date
+
+    var id: UUID { notebook.id }
 }
 
 /// 负责读写 Documents/library.json。
@@ -155,7 +169,11 @@ extension JSONDecoder {
 /// 书架模型。所有修改都会立即写盘。
 @Observable
 final class LibraryModel {
+    /// 最近删除保留天数。
+    static let trashRetentionDays = 30
+
     private(set) var notebooks: [Notebook] = []
+    private(set) var trash: [TrashedNotebook] = []
     private(set) var lastError: String?
 
     @ObservationIgnored private let store: LibraryStore
@@ -170,12 +188,21 @@ final class LibraryModel {
 
     func load() {
         do {
-            notebooks = try store.load().notebooks
+            let snapshot = try store.load()
+            notebooks = snapshot.notebooks
+            trash = Self.purgeExpired(snapshot.trash)
             lastError = nil
         } catch {
             notebooks = []
+            trash = []
             lastError = "无法读取书架数据：\(error.localizedDescription)"
         }
+    }
+
+    /// 过滤掉超过保留期的条目。
+    private static func purgeExpired(_ items: [TrashedNotebook], now: Date = Date()) -> [TrashedNotebook] {
+        let limit = now.addingTimeInterval(-Double(trashRetentionDays) * 86_400)
+        return items.filter { $0.deletedAt > limit }
     }
 
     @discardableResult
@@ -191,9 +218,50 @@ final class LibraryModel {
         return notebook
     }
 
+    /// 重命名笔记本。重名允许存在，因为 id 才是唯一标识。
+    func rename(id: UUID, to newName: String) {
+        guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != notebooks[index].name else { return }
+        notebooks[index].name = trimmed
+        notebooks[index].modifiedAt = Date()
+        persist()
+    }
+
+    /// 把笔记本移入「最近删除」。
+    func delete(id: UUID, now: Date = Date()) {
+        guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
+        let notebook = notebooks.remove(at: index)
+        trash.insert(TrashedNotebook(notebook: notebook, deletedAt: now), at: 0)
+        trash = Self.purgeExpired(trash, now: now)
+        persist()
+    }
+
+    /// 从「最近删除」恢复到书架顶部。
+    func restore(id: UUID) {
+        guard let index = trash.firstIndex(where: { $0.id == id }) else { return }
+        let item = trash.remove(at: index)
+        notebooks.insert(item.notebook, at: 0)
+        persist()
+    }
+
+    /// 永久删除。
+    func permanentlyDelete(id: UUID) {
+        guard let index = trash.firstIndex(where: { $0.id == id }) else { return }
+        trash.remove(at: index)
+        persist()
+    }
+
+    /// 清空「最近删除」。
+    func emptyTrash() {
+        guard !trash.isEmpty else { return }
+        trash.removeAll()
+        persist()
+    }
+
     private func persist() {
         do {
-            try store.save(LibrarySnapshot(notebooks: notebooks))
+            try store.save(LibrarySnapshot(notebooks: notebooks, trash: trash))
             lastError = nil
         } catch {
             lastError = "保存失败：\(error.localizedDescription)"

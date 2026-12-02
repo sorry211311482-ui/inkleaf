@@ -57,3 +57,17 @@ Inkleaf 进度日志
 - 静态检查只能覆盖括号平衡、标识符引用一致性；Swift 语义错误仍需在 Mac 上编译发现。
 - init.sh test 增加：-resultBundlePath，测试后打印每个测试的 result 与名称，并输出 xcresult 路径；失败时以非零码退出。
 - init.sh：启动模拟器时指定 -CurrentDeviceUDID，并用 osascript 把 Simulator 切到前台（此前窗口被 Xcode 挡住，用户误以为界面没出现）。
+
+## 2026-12-02 · 会话 3（重命名与最近删除）
+
+完成：
+- LibraryModel：rename / delete（进 trash）/ restore / permanentlyDelete / emptyTrash
+- LibrarySnapshot 增加 trash 字段，保留最近删除条目；加载时清理超过 30 天的条目
+- NotebookMenu：长按/点“…”弹出重命名与删除菜单，删除前二次确认
+- TrashView：最近删除列表，可恢复、永久删除、清空
+- 书架工具栏左侧增加“最近删除”入口
+- 测试：单元测试 15 个（新增 9 个），UI 测试 8 个（新增 3 个：重命名、删除后恢复、永久删除）
+
+标记为通过：#7 #8（用户确认界面正常）。#9 #10 #11 已实现待验证。
+
+下次会话入口：#12 复制笔记本，或先等用户验证 #9–#11。

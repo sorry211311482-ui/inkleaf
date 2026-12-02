@@ -24,6 +24,14 @@ struct LibraryView: View {
                 }
                 .accessibilityIdentifier("library.newNotebook")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    TrashView()
+                } label: {
+                    Label("最近删除", systemImage: "trash")
+                }
+                .accessibilityIdentifier("library.trash")
+            }
         }
         .sheet(isPresented: $showingNewNotebook) {
             NewNotebookSheet { name, cover, paper in
@@ -58,11 +66,17 @@ struct LibraryView: View {
                 spacing: 24
             ) {
                 ForEach(library.notebooks) { notebook in
-                    NavigationLink(value: notebook) {
-                        NotebookCell(notebook: notebook)
+                    VStack(alignment: .trailing, spacing: 4) {
+                        HStack(alignment: .top, spacing: 4) {
+                            NavigationLink(value: notebook) {
+                                NotebookCell(notebook: notebook)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("library.notebook.\(notebook.name)")
+
+                            NotebookMenu(notebook: notebook)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("library.notebook.\(notebook.name)")
                 }
             }
             .padding(20)
@@ -82,6 +96,7 @@ struct NotebookCell: View {
             Text(notebook.name)
                 .font(.headline)
                 .lineLimit(1)
+                .foregroundStyle(.primary)
 
             Text(notebook.modifiedAt, format: .dateTime.month().day().hour().minute())
                 .font(.caption)

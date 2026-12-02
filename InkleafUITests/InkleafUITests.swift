@@ -95,4 +95,93 @@ final class InkleafUITests: XCTestCase {
             "重启后笔记本应仍然存在"
         )
     }
+
+    // MARK: - 重命名 / 最近删除
+
+    private func createNotebook(named name: String, in app: XCUIApplication) {
+        let createButton = app.buttons["library.emptyState.create"].exists
+            ? app.buttons["library.emptyState.create"]
+            : app.buttons["library.newNotebook"]
+        if createButton.waitForExistence(timeout: 5) {
+            createButton.tap()
+        }
+        let nameField = app.textFields["newNotebook.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.tap()
+        nameField.typeText(name)
+        app.buttons["newNotebook.create"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["library.notebook.\(name)"].waitForExistence(timeout: 5)
+        )
+    }
+
+    private func openMenu(for name: String, in app: XCUIApplication) {
+        let menus = app.buttons["notebook.menu"]
+        XCTAssertGreaterThan(menus.count, 0, "每个笔记本应有操作菜单")
+        menus.element(boundBy: 0).tap()
+    }
+
+    func testRenameNotebook() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Old", in: app)
+
+        openMenu(for: "Old", in: app)
+        app.buttons["重命名"].firstMatch.tap()
+
+        let field = app.textFields["rename.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.clearText()
+        field.typeText("New")
+        app.buttons["rename.save"].tap()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["library.notebook.New"].waitForExistence(timeout: 5),
+            "重命名后书架应显示新名称"
+        )
+    }
+
+    func testDeleteAndRestoreNotebook() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Doomed", in: app)
+
+        openMenu(for: "Doomed", in: app)
+        app.buttons["删除"].firstMatch.tap()
+        app.buttons["confirmDelete.delete"].tap()
+
+        XCTAssertTrue(app.staticTexts["还没有笔记本"].waitForExistence(timeout: 5))
+
+        app.buttons["library.trash"].tap()
+        XCTAssertTrue(app.navigationBars["最近删除"].waitForExistence(timeout: 5))
+
+        app.buttons["trash.restore.Doomed"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["library.notebook.Doomed"].waitForExistence(timeout: 5),
+            "恢复后笔记本应回到书架"
+        )
+    }
+
+    func testPermanentlyDeleteFromTrash() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Gone", in: app)
+
+        openMenu(for: "Gone", in: app)
+        app.buttons["删除"].firstMatch.tap()
+        app.buttons["confirmDelete.delete"].tap()
+
+        app.buttons["library.trash"].tap()
+        app.buttons["trash.delete.Gone"].tap()
+        app.buttons["永久删除"].tap()
+
+        XCTAssertTrue(app.staticTexts["最近删除为空"].waitForExistence(timeout: 5))
+    }
+}
+
+extension XCUIElement {
+    func clearText() {
+        guard let current = value as? String, !current.isEmpty else { return }
+        tap()
+        typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+    }
 }
