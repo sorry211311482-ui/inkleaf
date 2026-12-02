@@ -33,3 +33,5 @@ Inkleaf 进度日志
 - 功能 #1 仍未验证通过。
 - 会话 1 补充 2：init.sh 重写。原因：macOS 自带 bash 3.2（set -u 下 local 无初值会报 unbound variable）+ BSD grep 不支持 \s。
   新脚本在 Linux 上用 mock 的 xcodegen/xcodebuild/xcrun/open 完整跑通 build 和 test 两个分支。
+- 会话 1 补充 3：修复 open -a Simulator 在未注册 Simulator 应用时失败，改用 $DEV_DIR/Applications/Simulator.app。
+- 用户 Mac 上已确认：xcodegen 生成成功、xcodebuild 编译通过；仅最后启动模拟器一步失败，已修复待复验。

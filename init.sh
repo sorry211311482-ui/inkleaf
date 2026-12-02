@@ -69,7 +69,7 @@ xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
 APP="$DERIVED/Build/Products/Debug-iphonesimulator/Inkleaf.app"
 [ -d "$APP" ] || die "未找到编译产物 $APP"
 xcrun simctl boot "$UDID" 2>/dev/null || true
-open -a Simulator
+open "$DEV_DIR/Applications/Simulator.app" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 xcrun simctl launch "$UDID" "$BUNDLE_ID"
 echo "RUN OK"
