@@ -140,12 +140,13 @@ final class EditorModelTests: XCTestCase {
 
     func testMovePageReorders() {
         let model = makeModel()
-        let second = model.addPage(after: model.pages[0].id, template: .grid)
+        let first = model.pages[0]
+        let second = model.addPage(after: first.id, template: .grid)
         let third = model.addPage(after: second.id, template: .blank)
 
         model.movePage(from: third.id, toIndex: 0)
 
-        XCTAssertEqual(model.pages.map(\.id), [third.id, model.pages[0].id, second.id])
+        XCTAssertEqual(model.pages.map(\.id), [third.id, first.id, second.id])
     }
 
     // MARK: 保存
