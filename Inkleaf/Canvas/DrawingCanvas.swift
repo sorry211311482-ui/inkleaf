@@ -246,6 +246,7 @@ struct DrawingCanvas: UIViewRepresentable {
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
     /// 放在 onDrawingChanged 之前，保证尾随闭包绑定到 onDrawingChanged。
     var onPencilTap: (() -> Void)? = nil
+    var onRecognizedShape: ((ShapeElement) -> Void)? = nil
     let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -270,6 +271,8 @@ struct DrawingCanvas: UIViewRepresentable {
         view.drawing = initialDrawing
         view.delegate = context.coordinator
         context.coordinator.page = page
+        view.addGestureRecognizer(context.coordinator.holdObserver)
+        context.coordinator.configureRecognition(onRecognizedShape, fingerDrawingEnabled: fingerDrawingEnabled)
         page.viewport = viewport
         viewport.register(page)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
@@ -295,6 +298,7 @@ struct DrawingCanvas: UIViewRepresentable {
             view.drawingPolicy = policy
         }
         context.coordinator.onPencilChanged = onPencilTap
+        context.coordinator.configureRecognition(onRecognizedShape, fingerDrawingEnabled: fingerDrawingEnabled)
     }
 
     // 选中笔迹时更新 SwiftUI 界面，应保留 PencilKit 正在处理的选区。
@@ -480,6 +484,30 @@ struct DrawingCanvas: UIViewRepresentable {
         weak var pencilInteraction: UIPencilInteraction?
         weak var page: PageDrawingView?
         private let controller: CanvasController
+        private var onRecognizedShape: ((ShapeElement) -> Void)?
+        private var recognitionBaseline: PKDrawing?
+        private var contactNumber = 0
+        private var heldBeforeLift = false
+
+        lazy var holdObserver: PencilHoldObserver = {
+            let observer = PencilHoldObserver(target: nil, action: nil)
+            observer.cancelsTouchesInView = false
+            observer.delaysTouchesBegan = false
+            observer.delaysTouchesEnded = false
+            observer.onContact = { [weak self] in
+                guard let self else { return }
+                contactNumber &+= 1
+                recognitionBaseline = page?.canvas.drawing
+                heldBeforeLift = false
+            }
+            observer.onLift = { [weak self] held in
+                guard let self else { return }
+                heldBeforeLift = held
+                if held { recognizeIfReady() }
+                else { recognitionBaseline = nil }
+            }
+            return observer
+        }()
 
         init(
             controller: CanvasController,
@@ -504,6 +532,53 @@ struct DrawingCanvas: UIViewRepresentable {
             page?.drawingDidChange()
             onDrawingChanged(canvasView.drawing)
             controller.bump()
+            recognizeIfReady()
+        }
+
+        func configureRecognition(_ onShape: ((ShapeElement) -> Void)?, fingerDrawingEnabled: Bool) {
+            onRecognizedShape = onShape
+            let types = (fingerDrawingEnabled ? [UITouch.TouchType.pencil, .direct] : [.pencil])
+                .map { NSNumber(value: $0.rawValue) }
+            if holdObserver.allowedTouchTypes != types { holdObserver.allowedTouchTypes = types }
+            if holdObserver.isEnabled != (onShape != nil) { holdObserver.isEnabled = onShape != nil }
+            if onShape == nil {
+                recognitionBaseline = nil
+                heldBeforeLift = false
+            }
+        }
+
+        private func recognizeIfReady() {
+            guard heldBeforeLift, let before = recognitionBaseline, let canvas = page?.canvas else { return }
+            let drawing = canvas.drawing
+            let strokes = drawing.strokes
+            guard strokes.count == before.strokes.count + 1 else { return }
+            recognitionBaseline = nil
+            heldBeforeLift = false
+            guard sameStrokes(strokes.dropLast(), before.strokes),
+                  let stroke = strokes.last, let pen = canvas.tool as? PKInkingTool,
+                  let shape = ShapeFitter.fit(stroke, lineWidth: pen.width) else { return }
+
+            let contact = contactNumber
+            // Let PencilKit finish registering its stroke before replacing that undo entry.
+            DispatchQueue.main.async { [weak self, weak canvas] in
+                guard let self, let canvas, contactNumber == contact, sameStrokes(canvas.drawing.strokes, strokes),
+                      let onRecognizedShape, let undo = canvas.undoManager, undo.canUndo,
+                      !undo.isUndoing, !undo.isRedoing, undo.groupingLevel <= 1 else { return }
+                undo.undo()
+                if sameStrokes(canvas.drawing.strokes, before.strokes) {
+                    onRecognizedShape(shape)
+                } else if undo.canRedo {
+                    undo.redo()
+                }
+            }
+        }
+
+        private func sameStrokes(_ left: some Collection<PKStroke>, _ right: some Collection<PKStroke>) -> Bool {
+            left.count == right.count && zip(left, right).allSatisfy { first, second in
+                first.randomSeed == second.randomSeed && first.path.creationDate == second.path.creationDate
+                    && first.path.count == second.path.count && first.transform == second.transform
+                    && first.ink.inkType == second.ink.inkType && first.ink.color == second.ink.color
+            }
         }
     }
 }

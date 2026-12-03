@@ -180,7 +180,8 @@ struct EditorView: View {
                 isRoll: page.paperFormat.size == .roll,
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
                 controller: controller,
-                onPencilTap: handlePencilTap
+                onPencilTap: handlePencilTap,
+                onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
             }
@@ -190,16 +191,20 @@ struct EditorView: View {
                 let pen = tools.settings(for: tools.kind)
                 ShapeDrawingSurface(kind: tools.shapeKind,
                                     pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width)) { shape in
-                    let canvas = canvasViewport.canvas(for: page.id)
-                    model.addElement(.shape(shape), to: page.id, undoManager: canvas?.undoManager)
-                    controller.canvas = canvas
-                    controller.bump()
+                    addShape(shape, to: page.id)
                 }
             }
         }
         .frame(width: width, height: page.height(forWidth: width))
         .accessibilityIdentifier("editor.page.\(index + 1)")
         .frame(maxWidth: .infinity)
+    }
+
+    private func addShape(_ shape: ShapeElement, to pageID: UUID) {
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.addElement(.shape(shape), to: pageID, undoManager: canvas?.undoManager)
+        controller.canvas = canvas
+        controller.bump()
     }
 }
 
