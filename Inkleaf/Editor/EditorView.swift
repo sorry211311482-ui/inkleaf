@@ -21,6 +21,7 @@ struct EditorView: View {
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
     @State private var textDraft: TextDraft?
     @State private var textSelection: (pageID: UUID, id: UUID)?
+    @State private var textFormatting = TextFormattingController()
 
     private struct TextDraft {
         let pageID: UUID
@@ -81,7 +82,8 @@ struct EditorView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ToolBar(tools: tools, controller: controller, settings: settings,
-                    onShapeFill: canFillSelection ? fillSelectedShapes : nil)
+                    onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                    textFormatting: textDraft == nil ? nil : textFormatting)
         }
 
         .sheet(isPresented: $showingNewPage) {
@@ -276,8 +278,8 @@ struct EditorView: View {
             }
 
             if let draft = textDraft, draft.pageID == page.id {
-                TextBoxEditor(text: Binding(get: { textDraft?.element.text ?? "" },
-                                            set: { textDraft?.element.text = $0 }), color: draft.element.color.color)
+                TextBoxEditor(box: Binding(get: { textDraft?.element ?? draft.element },
+                                           set: { textDraft?.element = $0 }), formatting: textFormatting)
                     .frame(width: draft.element.width)
                     .background(page.paperFormat.color.surface, in: RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.tint))
@@ -358,6 +360,7 @@ struct ToolBar: View {
     let controller: CanvasController
     let settings: AppSettings
     var onShapeFill: ((ElementColor?) -> Void)?
+    var textFormatting: TextFormattingController?
     @Environment(\.self) private var environment
     @State private var showingColors = false
 
@@ -491,6 +494,10 @@ struct ToolBar: View {
             toolButton(title: "文本工具", systemImage: "textformat", isSelected: tools.mode == .text,
                        identifier: "tool.text") { tools.select(.text) }
 
+            if let textFormatting {
+                textFormatButtons(textFormatting)
+            }
+
             Button {
                 showingColors = true
             } label: {
@@ -564,6 +571,54 @@ struct ToolBar: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func textFormatButtons(_ formatting: TextFormattingController) -> some View {
+        Menu {
+            ForEach(TextFont.allCases) { font in
+                Button(font.title) { formatting.apply(.font(font)) }
+            }
+        } label: {
+            Label("字体", systemImage: "textformat")
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier("tool.text.font")
+
+        Menu {
+            ForEach([12, 18, 24, 32, 48], id: \.self) { size in
+                Button("\(size) pt") { formatting.apply(.size(CGFloat(size))) }
+            }
+        } label: {
+            Label("字号", systemImage: "textformat.size")
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier("tool.text.size")
+
+        Menu {
+            ForEach(InkPalette.presets, id: \.name) { preset in
+                Button(preset.name) { formatting.apply(.color(preset.color)) }
+            }
+        } label: {
+            Label("文字颜色", systemImage: "paintpalette")
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier("tool.text.color")
+
+        toolButton(title: "粗体", systemImage: "bold", isSelected: false,
+                   identifier: "tool.text.bold") { formatting.apply(.toggle(.traitBold)) }
+        toolButton(title: "斜体", systemImage: "italic", isSelected: false,
+                   identifier: "tool.text.italic") { formatting.apply(.toggle(.traitItalic)) }
+
+        Menu {
+            Button("左对齐") { formatting.apply(.alignment(.left)) }
+            Button("居中") { formatting.apply(.alignment(.center)) }
+            Button("右对齐") { formatting.apply(.alignment(.right)) }
+        } label: {
+            Label("段落对齐", systemImage: "text.alignleft")
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier("tool.text.align")
     }
 
     @ViewBuilder

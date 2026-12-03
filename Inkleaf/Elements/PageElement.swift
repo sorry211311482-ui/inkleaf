@@ -19,6 +19,7 @@ struct TextElement: Codable, Hashable, Identifiable {
     var origin: CGPoint
     var width: CGFloat
     var text: String = ""
+    var richText: Data?
     var color: ElementColor
 }
 

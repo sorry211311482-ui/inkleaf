@@ -2,11 +2,19 @@ import SwiftUI
 import UIKit
 
 extension TextElement {
+    var attributedText: NSAttributedString {
+        if let richText,
+           let decoded = try? NSAttributedString(data: richText, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                                documentAttributes: nil), decoded.string == text {
+            return decoded
+        }
+        return NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: Self.fontSize),
+                                                            .foregroundColor: UIColor(color.color)])
+    }
+
     var displayHeight: CGFloat {
-        let bounds = (text as NSString).boundingRect(
-            with: CGSize(width: max(1, width - 10), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: UIFont.systemFont(ofSize: Self.fontSize)], context: nil)
+        let bounds = attributedText.boundingRect(with: CGSize(width: max(1, width - 10), height: .greatestFiniteMagnitude),
+                                                options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         return ceil(bounds.height) + 16
     }
 }
@@ -15,13 +23,39 @@ struct TextBoxLabel: View {
     let box: TextElement
 
     var body: some View {
-        Text(box.text)
-            .font(.system(size: TextElement.fontSize))
-            .foregroundStyle(box.color.color)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 8)
-            .frame(width: box.width, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if box.richText != nil {
+                RichTextLabel(text: box.attributedText)
+                    .frame(height: box.displayHeight - 16)
+            } else {
+                Text(box.text)
+                    .font(.system(size: TextElement.fontSize))
+                    .foregroundStyle(box.color.color)
+            }
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 8)
+        .frame(width: box.width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct RichTextLabel: UIViewRepresentable {
+    let text: NSAttributedString
+
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        return label
+    }
+
+    func updateUIView(_ label: UILabel, context: Context) { label.attributedText = text }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(size.height))
     }
 }
 
@@ -78,27 +112,31 @@ struct TextBoxSelection: View {
 }
 
 struct TextBoxEditor: UIViewRepresentable {
-    @Binding var text: String
-    let color: Color
+    @Binding var box: TextElement
+    let formatting: TextFormattingController
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(box: $box) }
 
     func makeUIView(context: Context) -> FocusedTextView {
         let view = FocusedTextView()
-        view.text = text
-        view.textColor = UIColor(color)
         view.font = .systemFont(ofSize: TextElement.fontSize)
+        view.textColor = UIColor(box.color.color)
+        view.attributedText = box.attributedText
         view.backgroundColor = .clear
         view.isScrollEnabled = false
         view.delegate = context.coordinator
         view.accessibilityIdentifier = "editor.text.input"
         view.accessibilityLabel = "输入文本"
+        formatting.view = view
+        formatting.onChange = { [weak coordinator = context.coordinator] view in
+            coordinator?.update(from: view, keepsFormatting: true)
+        }
         return view
     }
 
     func updateUIView(_ view: FocusedTextView, context: Context) {
-        context.coordinator.text = $text
-        if view.text != text { view.text = text }
+        context.coordinator.box = $box
+        if view.text != box.text { view.attributedText = box.attributedText }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: FocusedTextView, context: Context) -> CGSize? {
@@ -108,11 +146,23 @@ struct TextBoxEditor: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
-        var text: Binding<String>
+        var box: Binding<TextElement>
 
-        init(text: Binding<String>) { self.text = text }
+        init(box: Binding<TextElement>) { self.box = box }
 
-        func textViewDidChange(_ textView: UITextView) { text.wrappedValue = textView.text ?? "" }
+        func textViewDidChange(_ textView: UITextView) {
+            update(from: textView, keepsFormatting: box.wrappedValue.richText != nil)
+        }
+
+        func update(from view: UITextView, keepsFormatting: Bool) {
+            guard let text = view.attributedText else { return }
+            var updated = box.wrappedValue
+            updated.text = text.string
+            updated.richText = keepsFormatting && text.length > 0
+                ? try? text.data(from: NSRange(location: 0, length: text.length),
+                                 documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]) : nil
+            box.wrappedValue = updated
+        }
     }
 
     final class FocusedTextView: UITextView {
