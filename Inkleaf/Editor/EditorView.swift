@@ -20,6 +20,7 @@ struct EditorView: View {
     @State private var zoom: CGFloat = 1
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
     @State private var textDraft: TextDraft?
+    @State private var textSelection: (pageID: UUID, id: UUID)?
 
     private struct TextDraft {
         let pageID: UUID
@@ -111,7 +112,10 @@ struct EditorView: View {
         }
         .onChange(of: tools.mode) { _, mode in
             if mode != .lasso { shapeSelection = nil }
-            if mode != .text { finishText() }
+            if mode != .text {
+                finishText()
+                textSelection = nil
+            }
         }
         .onDisappear {
             finishText()
@@ -149,7 +153,7 @@ struct EditorView: View {
             let pageWidth = max(1, geometry.size.width - 40)
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                            historyController: controller,
-                           scrollEnabled: tools.mode != .transform && tools.mode != .shape,
+                           scrollEnabled: tools.mode != .transform && tools.mode != .shape && textSelection == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled) {
                 LazyVStack(spacing: 18) {
                     ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
@@ -174,6 +178,7 @@ struct EditorView: View {
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
+            if pageID != textSelection?.pageID { textSelection = nil }
         }
     }
 
@@ -191,7 +196,8 @@ struct EditorView: View {
             PaperBackground(template: page.template, color: page.paperFormat.color)
 
             PageElementsView(elements: page.elements,
-                             selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [])
+                             selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [],
+                             hiddenTextID: selectedText(on: page)?.id)
 
             DrawingCanvas(
                 pageID: page.id,
@@ -220,26 +226,66 @@ struct EditorView: View {
             }
 
             if tools.mode == .text {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(SpatialTapGesture().onEnded { tap in
-                        if textDraft != nil { finishText() }
-                        else { startText(on: page, at: tap.location, pageWidth: width) }
-                    })
-
-                if let draft = textDraft, draft.pageID == page.id {
-                    TextBoxEditor(text: Binding(get: { textDraft?.element.text ?? "" },
-                                                set: { textDraft?.element.text = $0 }), color: draft.element.color.color)
-                        .frame(width: draft.element.width)
-                        .background(page.paperFormat.color.surface, in: RoundedRectangle(cornerRadius: 4))
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.tint))
-                        .offset(x: draft.element.origin.x, y: draft.element.origin.y)
-                        .id(draft.element.id)
-                }
+                textLayer(on: page, width: width)
             }
         }
         .frame(width: width, height: page.height(forWidth: width))
         .frame(maxWidth: .infinity)
+    }
+
+    private func selectedText(on page: Page) -> TextElement? {
+        guard tools.mode == .text, let selection = textSelection, selection.pageID == page.id,
+              let element = page.elements.first(where: { $0.id == selection.id }), case .text(let box) = element else {
+            return nil
+        }
+        return box
+    }
+
+    private func textLayer(on page: Page, width: CGFloat) -> some View {
+        let selected = selectedText(on: page)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { tap in
+                    if textDraft != nil { finishText() }
+                    else if textSelection != nil { textSelection = nil }
+                    else { startText(on: page, at: tap.location, pageWidth: width) }
+                })
+
+            ForEach(page.elements) { element in
+                if case .text(let box) = element, box.id != selected?.id {
+                    Color.clear
+                        .frame(width: box.width, height: box.displayHeight)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            finishText()
+                            textSelection = (page.id, box.id)
+                        }
+                        .offset(x: box.origin.x, y: box.origin.y)
+                }
+            }
+
+            if let selected {
+                TextBoxSelection(box: selected, pageID: page.id,
+                                 pageSize: CGSize(width: width, height: page.height(forWidth: width))) { box in
+                    let canvas = canvasViewport.canvas(for: page.id)
+                    model.updateElement(.text(box), on: page.id, undoManager: canvas?.undoManager)
+                    controller.canvas = canvas
+                    controller.bump()
+                }
+            }
+
+            if let draft = textDraft, draft.pageID == page.id {
+                TextBoxEditor(text: Binding(get: { textDraft?.element.text ?? "" },
+                                            set: { textDraft?.element.text = $0 }), color: draft.element.color.color)
+                    .frame(width: draft.element.width)
+                    .background(page.paperFormat.color.surface, in: RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.tint))
+                    .offset(x: draft.element.origin.x, y: draft.element.origin.y)
+                    .id(draft.element.id)
+            }
+        }
+        .coordinateSpace(name: page.id)
     }
 
     private func startText(on page: Page, at point: CGPoint, pageWidth: CGFloat) {
