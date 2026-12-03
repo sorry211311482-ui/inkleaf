@@ -131,7 +131,7 @@ struct EditorView: View {
             let pageWidth = max(1, geometry.size.width - 40)
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                            historyController: controller,
-                           scrollEnabled: tools.mode != .transform,
+                           scrollEnabled: tools.mode != .transform && tools.mode != .shape,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled) {
                 LazyVStack(spacing: 18) {
                     ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
@@ -168,7 +168,10 @@ struct EditorView: View {
 
             PaperBackground(template: page.template, color: page.paperFormat.color)
 
+            PageElementsView(elements: page.elements)
+
             DrawingCanvas(
+                pageID: page.id,
                 initialDrawing: model.drawing(for: page.id),
                 tool: tools.tool(on: page.paperFormat.color),
                 adjustsSelection: tools.mode == .transform,
@@ -182,6 +185,17 @@ struct EditorView: View {
                 model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
+
+            if tools.mode == .shape {
+                let pen = tools.settings(for: tools.kind)
+                ShapeDrawingSurface(kind: tools.shapeKind,
+                                    pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width)) { shape in
+                    let canvas = canvasViewport.canvas(for: page.id)
+                    model.addElement(.shape(shape), to: page.id, undoManager: canvas?.undoManager)
+                    controller.canvas = canvas
+                    controller.bump()
+                }
+            }
         }
         .frame(width: width, height: page.height(forWidth: width))
         .accessibilityIdentifier("editor.page.\(index + 1)")
@@ -289,6 +303,23 @@ struct ToolBar: View {
                 }
                 .accessibilityHint("缩放、旋转或更改所选笔迹的颜色")
             }
+
+            Menu {
+                ForEach(ShapeKind.allCases) { kind in
+                    Button(kind.title, systemImage: kind.systemImage) { tools.selectShape(kind) }
+                        .accessibilityIdentifier("tool.shape.\(kind.rawValue)")
+                }
+            } label: {
+                Image(systemName: tools.mode == .shape ? tools.shapeKind.systemImage : "square.on.circle")
+                    .frame(width: 40, height: 36)
+                    .background {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(tools.mode == .shape ? Color.accentColor.opacity(0.18) : .clear)
+                    }
+            }
+            .accessibilityLabel("形状工具")
+            .accessibilityValue(tools.mode == .shape ? tools.shapeKind.title : "")
+            .accessibilityIdentifier("tool.shape")
 
             Button {
                 showingColors = true

@@ -65,6 +65,22 @@ final class EditorModel {
         document.pages.firstIndex(where: { $0.id == pageID })
     }
 
+    func addElement(_ element: PageElement, to pageID: UUID, undoManager: UndoManager?) {
+        guard let index = index(of: pageID) else { return }
+        replaceElements(document.pages[index].elements + [element], on: pageID, undoManager: undoManager)
+    }
+
+    private func replaceElements(_ elements: [PageElement], on pageID: UUID, undoManager: UndoManager?) {
+        guard let index = index(of: pageID) else { return }
+        let previous = document.pages[index].elements
+        undoManager?.registerUndo(withTarget: self) { [weak undoManager] editor in
+            editor.replaceElements(previous, on: pageID, undoManager: undoManager)
+        }
+        document.pages[index].elements = elements
+        document.pages[index].modifiedAt = Date()
+        markStructureChanged()
+    }
+
     // MARK: 编辑
 
     func updateDrawing(_ drawing: PKDrawing, pageID: UUID, pageWidth: CGFloat? = nil) {

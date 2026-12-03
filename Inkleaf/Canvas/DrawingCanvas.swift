@@ -47,6 +47,10 @@ struct PenSettings: Equatable {
     /// 线宽，单位与 PencilKit 一致。
     var width: CGFloat
 
+    func inkColor(on paperColor: PaperColor) -> Color {
+        paperColor == .dark && color == .black ? .white : color
+    }
+
     static let defaults: [PenKind: PenSettings] = [
         .pen: PenSettings(color: .black, width: 3),
         .ballpoint: PenSettings(color: .black, width: 2),
@@ -119,11 +123,12 @@ enum RuntimeEnvironment {
 @Observable
 final class DrawingToolState {
     enum Mode {
-        case ink, eraser, lasso, transform
+        case ink, eraser, lasso, transform, shape
     }
 
     private(set) var kind: PenKind = .pen
     private(set) var mode: Mode = .ink
+    private(set) var shapeKind: ShapeKind = .line
     var eraserWidth: CGFloat = 20
 
     private var modeBeforeEraser: Mode = .ink
@@ -151,11 +156,10 @@ final class DrawingToolState {
         switch mode {
         case .ink:
             let pen = settings(for: kind)
-            let color = paperColor == .dark && pen.color == .black ? Color.white : pen.color
-            return PKInkingTool(kind.inkType, color: UIColor(color), width: pen.width)
+            return PKInkingTool(kind.inkType, color: UIColor(pen.inkColor(on: paperColor)), width: pen.width)
         case .eraser:
             return PKEraserTool(.bitmap, width: eraserWidth)
-        case .lasso, .transform:
+        case .lasso, .transform, .shape:
             return PKLassoTool()
         }
     }
@@ -171,6 +175,11 @@ final class DrawingToolState {
     func select(_ favorite: FavoritePen) {
         settings[favorite.kind] = PenSettings(color: favorite.color, width: favorite.width)
         select(favorite.kind)
+    }
+
+    func selectShape(_ kind: ShapeKind) {
+        shapeKind = kind
+        mode = .shape
     }
 
     func select(_ nextMode: Mode) {
@@ -205,6 +214,10 @@ final class CanvasViewport {
         pages.add(page)
     }
 
+    func canvas(for pageID: UUID) -> PKCanvasView? {
+        pages.allObjects.first { $0.pageID == pageID }?.canvas
+    }
+
     func updateDrawingRegions() {
         for page in pages.allObjects where page.needsViewportLayout {
             page.layoutCanvas()
@@ -221,6 +234,7 @@ final class CanvasViewport {
 /// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
 /// - 手指绘图可在设置中开启。
 struct DrawingCanvas: UIViewRepresentable {
+    let pageID: UUID
     let initialDrawing: PKDrawing
     let tool: any PKTool & Equatable
     let adjustsSelection: Bool
@@ -240,6 +254,7 @@ struct DrawingCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PageDrawingView {
         let page = PageDrawingView()
+        page.pageID = pageID
         page.isRoll = isRoll
         let view = page.canvas
         view.drawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
@@ -296,6 +311,7 @@ struct DrawingCanvas: UIViewRepresentable {
 
     final class PageDrawingView: UIView {
         let canvas = PageCanvasView()
+        var pageID: UUID?
         private var transformOverlay: LassoTransformOverlay?
         private var renderingZoom: CGFloat = 1
         private var renderedRegion = CGRect.null
