@@ -28,7 +28,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     @Binding var pageID: UUID?
     @Binding var zoom: CGFloat
     let canvasViewport: CanvasViewport
-    let historyController: CanvasController
+    let historyController: CanvasController?
     let scrollEnabled: Bool
     let fingerDrawingEnabled: Bool
     @ViewBuilder let content: () -> Content

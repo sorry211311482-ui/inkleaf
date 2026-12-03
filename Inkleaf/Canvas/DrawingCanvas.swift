@@ -248,6 +248,8 @@ struct DrawingCanvas: UIViewRepresentable {
     var onPencilTap: (() -> Void)? = nil
     var onRecognizedShape: ((ShapeElement) -> Void)? = nil
     var onLassoTrace: (([CGPoint]) -> Void)? = nil
+    var textAtPoint: ((CGPoint) -> TextElement?)? = nil
+    var onEditText: ((TextElement) -> Void)? = nil
     let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -273,6 +275,9 @@ struct DrawingCanvas: UIViewRepresentable {
         view.delegate = context.coordinator
         context.coordinator.page = page
         view.addGestureRecognizer(context.coordinator.touchObserver)
+        view.addGestureRecognizer(context.coordinator.textDoubleTap)
+        view.drawingGestureRecognizer.require(toFail: context.coordinator.textDoubleTap)
+        context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                                  fingerDrawingEnabled: fingerDrawingEnabled)
         page.viewport = viewport
@@ -300,6 +305,7 @@ struct DrawingCanvas: UIViewRepresentable {
             view.drawingPolicy = policy
         }
         context.coordinator.onPencilChanged = onPencilTap
+        context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                                  fingerDrawingEnabled: fingerDrawingEnabled)
     }
@@ -481,7 +487,7 @@ struct DrawingCanvas: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate {
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
         var onPencilChanged: (() -> Void)?
         var onDrawingChanged: (PKDrawing) -> Void
         weak var pencilInteraction: UIPencilInteraction?
@@ -491,6 +497,16 @@ struct DrawingCanvas: UIViewRepresentable {
         private var recognitionBaseline: PKDrawing?
         private var contactNumber = 0
         private var heldBeforeLift = false
+        private var textAtPoint: ((CGPoint) -> TextElement?)?
+        private var onEditText: ((TextElement) -> Void)?
+
+        lazy var textDoubleTap: UITapGestureRecognizer = {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(editText(_:)))
+            tap.numberOfTapsRequired = 2
+            tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            tap.delegate = self
+            return tap
+        }()
 
         lazy var touchObserver: CanvasTouchObserver = {
             let observer = CanvasTouchObserver(target: nil, action: nil)
@@ -536,6 +552,23 @@ struct DrawingCanvas: UIViewRepresentable {
             onDrawingChanged(canvasView.drawing)
             controller.bump()
             recognizeIfReady()
+        }
+
+        func configureTextEditing(_ textAtPoint: ((CGPoint) -> TextElement?)?, onEdit: ((TextElement) -> Void)?) {
+            self.textAtPoint = textAtPoint
+            onEditText = onEdit
+            let enabled = textAtPoint != nil && onEdit != nil
+            if textDoubleTap.isEnabled != enabled { textDoubleTap.isEnabled = enabled }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === textDoubleTap, let page else { return false }
+            return textAtPoint?(touch.location(in: page)) != nil
+        }
+
+        @objc private func editText(_ gesture: UITapGestureRecognizer) {
+            guard let page, let box = textAtPoint?(gesture.location(in: page)) else { return }
+            onEditText?(box)
         }
 
         func configureObservation(_ onShape: ((ShapeElement) -> Void)?, onLassoTrace: (([CGPoint]) -> Void)?,
