@@ -247,6 +247,7 @@ struct DrawingCanvas: UIViewRepresentable {
     /// 放在 onDrawingChanged 之前，保证尾随闭包绑定到 onDrawingChanged。
     var onPencilTap: (() -> Void)? = nil
     var onRecognizedShape: ((ShapeElement) -> Void)? = nil
+    var onLassoTrace: (([CGPoint]) -> Void)? = nil
     let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -271,8 +272,9 @@ struct DrawingCanvas: UIViewRepresentable {
         view.drawing = initialDrawing
         view.delegate = context.coordinator
         context.coordinator.page = page
-        view.addGestureRecognizer(context.coordinator.holdObserver)
-        context.coordinator.configureRecognition(onRecognizedShape, fingerDrawingEnabled: fingerDrawingEnabled)
+        view.addGestureRecognizer(context.coordinator.touchObserver)
+        context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
+                                                 fingerDrawingEnabled: fingerDrawingEnabled)
         page.viewport = viewport
         viewport.register(page)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
@@ -298,7 +300,8 @@ struct DrawingCanvas: UIViewRepresentable {
             view.drawingPolicy = policy
         }
         context.coordinator.onPencilChanged = onPencilTap
-        context.coordinator.configureRecognition(onRecognizedShape, fingerDrawingEnabled: fingerDrawingEnabled)
+        context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
+                                                 fingerDrawingEnabled: fingerDrawingEnabled)
     }
 
     // 选中笔迹时更新 SwiftUI 界面，应保留 PencilKit 正在处理的选区。
@@ -489,8 +492,8 @@ struct DrawingCanvas: UIViewRepresentable {
         private var contactNumber = 0
         private var heldBeforeLift = false
 
-        lazy var holdObserver: PencilHoldObserver = {
-            let observer = PencilHoldObserver(target: nil, action: nil)
+        lazy var touchObserver: CanvasTouchObserver = {
+            let observer = CanvasTouchObserver(target: nil, action: nil)
             observer.cancelsTouchesInView = false
             observer.delaysTouchesBegan = false
             observer.delaysTouchesEnded = false
@@ -535,12 +538,15 @@ struct DrawingCanvas: UIViewRepresentable {
             recognizeIfReady()
         }
 
-        func configureRecognition(_ onShape: ((ShapeElement) -> Void)?, fingerDrawingEnabled: Bool) {
+        func configureObservation(_ onShape: ((ShapeElement) -> Void)?, onLassoTrace: (([CGPoint]) -> Void)?,
+                                  fingerDrawingEnabled: Bool) {
             onRecognizedShape = onShape
+            touchObserver.onLassoTrace = onLassoTrace
             let types = (fingerDrawingEnabled ? [UITouch.TouchType.pencil, .direct] : [.pencil])
                 .map { NSNumber(value: $0.rawValue) }
-            if holdObserver.allowedTouchTypes != types { holdObserver.allowedTouchTypes = types }
-            if holdObserver.isEnabled != (onShape != nil) { holdObserver.isEnabled = onShape != nil }
+            if touchObserver.allowedTouchTypes != types { touchObserver.allowedTouchTypes = types }
+            let observesTouches = onShape != nil || onLassoTrace != nil
+            if touchObserver.isEnabled != observesTouches { touchObserver.isEnabled = observesTouches }
             if onShape == nil {
                 recognitionBaseline = nil
                 heldBeforeLift = false

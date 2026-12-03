@@ -93,6 +93,7 @@ struct ShapeElement: Codable, Hashable, Identifiable {
     let end: CGPoint
     let stroke: ElementColor
     let lineWidth: CGFloat
+    var fill: ElementColor?
 
     var path: Path { kind.path(from: start, to: end) }
 }

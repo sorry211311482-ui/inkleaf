@@ -2,13 +2,22 @@ import SwiftUI
 
 struct PageElementsView: View {
     let elements: [PageElement]
+    var selectedIDs: Set<UUID> = []
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(elements) { element in
                 switch element {
                 case .shape(let shape):
-                    ShapePathView(path: shape.path, color: shape.stroke.color, lineWidth: shape.lineWidth)
+                    ShapePathView(path: shape.path, color: shape.stroke.color, lineWidth: shape.lineWidth,
+                                  fill: shape.fill?.color)
+                    if selectedIDs.contains(shape.id) {
+                        let bounds = shape.path.boundingRect.insetBy(dx: -6, dy: -6)
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                            .frame(width: bounds.width, height: bounds.height)
+                            .position(x: bounds.midX, y: bounds.midY)
+                    }
                 }
             }
         }
@@ -59,13 +68,17 @@ private struct ShapePathView: View {
     let path: Path
     let color: Color
     let lineWidth: CGFloat
+    var fill: Color? = nil
 
     var body: some View {
         let bounds = path.boundingRect.insetBy(dx: -lineWidth, dy: -lineWidth)
         let localPath = path.applying(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
-        localPath.stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
-            .frame(width: bounds.width, height: bounds.height)
-            .position(x: bounds.midX, y: bounds.midY)
-            .allowsHitTesting(false)
+        ZStack {
+            if let fill { localPath.fill(fill) }
+            localPath.stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: bounds.width, height: bounds.height)
+        .position(x: bounds.midX, y: bounds.midY)
+        .allowsHitTesting(false)
     }
 }

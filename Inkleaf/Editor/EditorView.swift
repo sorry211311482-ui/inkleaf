@@ -18,6 +18,7 @@ struct EditorView: View {
     @State private var showingPages = false
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
+    @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
 
     init(notebook: Notebook) {
         self.notebook = notebook
@@ -72,7 +73,8 @@ struct EditorView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ToolBar(tools: tools, controller: controller, settings: settings)
+            ToolBar(tools: tools, controller: controller, settings: settings,
+                    onShapeFill: canFillSelection ? fillSelectedShapes : nil)
         }
 
         .sheet(isPresented: $showingNewPage) {
@@ -97,6 +99,9 @@ struct EditorView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { model.saveNow() }
+        }
+        .onChange(of: tools.mode) { _, mode in
+            if mode != .lasso { shapeSelection = nil }
         }
         .onDisappear { model.saveNow() }
         .overlay(alignment: .bottom) {
@@ -155,6 +160,7 @@ struct EditorView: View {
         }
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
+            if pageID != shapeSelection?.pageID { shapeSelection = nil }
         }
     }
 
@@ -168,7 +174,8 @@ struct EditorView: View {
 
             PaperBackground(template: page.template, color: page.paperFormat.color)
 
-            PageElementsView(elements: page.elements)
+            PageElementsView(elements: page.elements,
+                             selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [])
 
             DrawingCanvas(
                 pageID: page.id,
@@ -181,7 +188,8 @@ struct EditorView: View {
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
                 controller: controller,
                 onPencilTap: handlePencilTap,
-                onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil
+                onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil,
+                onLassoTrace: tools.mode == .lasso ? { selectShapes(on: page.id, enclosedBy: $0) } : nil
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
             }
@@ -206,6 +214,45 @@ struct EditorView: View {
         controller.canvas = canvas
         controller.bump()
     }
+
+    private var canFillSelection: Bool {
+        guard tools.mode == .lasso, let selection = shapeSelection, let index = model.index(of: selection.pageID) else {
+            return false
+        }
+        return model.pages[index].elements.contains { selection.ids.contains($0.id) }
+    }
+
+    private func selectShapes(on pageID: UUID, enclosedBy trace: [CGPoint]) {
+        guard trace.count >= 4, let first = trace.first, let last = trace.last,
+              let index = model.index(of: pageID) else {
+            shapeSelection = nil
+            return
+        }
+        let loop = Path { path in
+            path.addLines(trace)
+            path.closeSubpath()
+        }
+        let bounds = loop.boundingRect
+        let gap = hypot(last.x - first.x, last.y - first.y)
+        guard min(bounds.width, bounds.height) >= 12, gap <= hypot(bounds.width, bounds.height) * 0.3 else {
+            shapeSelection = nil
+            return
+        }
+        let ids = Set(model.pages[index].elements.compactMap { element -> UUID? in
+            guard case .shape(let shape) = element, shape.kind.isClosed else { return nil }
+            let shapeBounds = shape.path.boundingRect
+            return loop.contains(CGPoint(x: shapeBounds.midX, y: shapeBounds.midY)) ? shape.id : nil
+        })
+        shapeSelection = ids.isEmpty ? nil : (pageID, ids)
+    }
+
+    private func fillSelectedShapes(_ color: ElementColor?) {
+        guard let selection = shapeSelection else { return }
+        let canvas = canvasViewport.canvas(for: selection.pageID)
+        model.fillShapes(selection.ids, on: selection.pageID, with: color, undoManager: canvas?.undoManager)
+        controller.canvas = canvas
+        controller.bump()
+    }
 }
 
 /// 底部工具栏：笔、橡皮擦、颜色、粗细。
@@ -213,6 +260,7 @@ struct ToolBar: View {
     @Bindable var tools: DrawingToolState
     let controller: CanvasController
     let settings: AppSettings
+    var onShapeFill: ((ElementColor?) -> Void)?
     @Environment(\.self) private var environment
     @State private var showingColors = false
 
@@ -307,6 +355,23 @@ struct ToolBar: View {
                     tools.select(tools.mode == .transform ? .lasso : .transform)
                 }
                 .accessibilityHint("缩放、旋转或更改所选笔迹的颜色")
+            }
+
+            if let onShapeFill {
+                Menu {
+                    Button("浅蓝色") {
+                        let blue = Color(red: 0.63, green: 0.83, blue: 0.98)
+                        onShapeFill(ElementColor(blue.resolve(in: environment)))
+                    }
+                    ForEach(InkPalette.presets, id: \.name) { preset in
+                        Button(preset.name) { onShapeFill(ElementColor(preset.color.resolve(in: environment))) }
+                    }
+                    Button("无填充") { onShapeFill(nil) }
+                } label: {
+                    Label("填充", systemImage: "paintbrush.pointed.fill")
+                        .frame(height: 36)
+                }
+                .accessibilityIdentifier("tool.shape.fill")
             }
 
             Menu {
