@@ -154,6 +154,32 @@ final class DrawingToolState {
 
 // MARK: - 画布
 
+/// Keeps PencilKit's backing surface limited to the part of a magnified page on screen.
+final class CanvasViewport {
+    weak var scrollView: UIScrollView?
+    var isPinching = false
+    private let pages = NSHashTable<DrawingCanvas.PageDrawingView>.weakObjects()
+
+    var maximumBackingZoom: CGFloat {
+        isPinching ? 1 : scrollView?.zoomScale ?? 1
+    }
+
+    func register(_ page: DrawingCanvas.PageDrawingView) {
+        pages.add(page)
+    }
+
+    func updateDrawingRegions() {
+        for page in pages.allObjects where page.isMagnified {
+            page.layoutCanvas()
+        }
+    }
+
+    func visibleRegion(in page: UIView) -> CGRect {
+        guard let scrollView, page.isDescendant(of: scrollView) else { return .null }
+        return scrollView.convert(scrollView.bounds, to: page).intersection(page.bounds)
+    }
+}
+
 /// PencilKit 画布的 SwiftUI 封装。
 /// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
 /// - 手指绘图可在设置中开启。
@@ -161,6 +187,8 @@ struct DrawingCanvas: UIViewRepresentable {
     let initialDrawing: PKDrawing
     let tool: any PKTool & Equatable
     let adjustsSelection: Bool
+    let viewportZoom: CGFloat
+    let viewport: CanvasViewport
     var fingerDrawingEnabled: Bool
     let controller: CanvasController
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
@@ -183,11 +211,15 @@ struct DrawingCanvas: UIViewRepresentable {
         view.minimumZoomScale = 1
         view.maximumZoomScale = 1
         view.isScrollEnabled = false         // 滚动交给外层 ScrollView
+        view.contentInsetAdjustmentBehavior = .never
         view.tool = tool
         view.drawing = initialDrawing
         view.delegate = context.coordinator
         context.coordinator.page = page
+        page.viewport = viewport
+        viewport.register(page)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
+        page.setViewportZoom(viewportZoom)
 
         if #available(iOS 12.1, *) {
             let interaction = UIPencilInteraction()
@@ -202,6 +234,7 @@ struct DrawingCanvas: UIViewRepresentable {
         let view = page.canvas
         applyToolIfChanged(tool, to: view)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
+        page.setViewportZoom(viewportZoom)
         let policy: PKCanvasViewDrawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
         if view.drawingPolicy != policy {
             view.drawingPolicy = policy
@@ -224,6 +257,12 @@ struct DrawingCanvas: UIViewRepresentable {
     final class PageDrawingView: UIView {
         let canvas = PageCanvasView()
         private var transformOverlay: LassoTransformOverlay?
+        private var renderingZoom: CGFloat = 1
+        private var renderedRegion = CGRect.null
+        private var renderedPageSize = CGSize.zero
+        weak var viewport: CanvasViewport?
+
+        var isMagnified: Bool { renderingZoom > 1 }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -231,6 +270,13 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         required init?(coder: NSCoder) { nil }
+
+        func setViewportZoom(_ zoom: CGFloat) {
+            let scale = max(1, zoom)
+            guard scale != renderingZoom else { return }
+            renderingZoom = scale
+            setNeedsLayout()
+        }
 
         func setAdjustmentEnabled(_ enabled: Bool, controller: CanvasController) {
             if !enabled {
@@ -324,8 +370,34 @@ struct DrawingCanvas: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            canvas.frame = bounds
+            layoutCanvas()
             transformOverlay?.frame = bounds
+        }
+
+        func layoutCanvas() {
+            guard !bounds.isEmpty else { return }
+            let visible = isMagnified ? viewport?.visibleRegion(in: self) ?? .null : .null
+            let scale = visible.isEmpty ? 1 : max(1, min(renderingZoom, viewport?.maximumBackingZoom ?? 1))
+            if scale == canvas.zoomScale, renderedPageSize == bounds.size,
+               (scale == 1 || renderedRegion.contains(visible)) { return }
+
+            // The extra margin avoids resizing the PencilKit surface on every small pan.
+            let region = scale > 1 ? visible.insetBy(dx: -32, dy: -32).intersection(bounds) : bounds
+            let renderedSize = CGSize(width: region.width * scale, height: region.height * scale)
+            canvas.bounds.size = renderedSize
+            canvas.center = CGPoint(x: region.midX, y: region.midY)
+            canvas.transform = CGAffineTransform(scaleX: 1 / scale, y: 1 / scale)
+            if canvas.zoomScale != scale {
+                canvas.maximumZoomScale = max(scale, canvas.zoomScale)
+                canvas.minimumZoomScale = min(scale, canvas.zoomScale)
+                canvas.setZoomScale(scale, animated: false)
+                canvas.maximumZoomScale = scale
+                canvas.minimumZoomScale = scale
+            }
+            canvas.contentSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+            canvas.contentOffset = CGPoint(x: region.minX * scale, y: region.minY * scale)
+            renderedRegion = region
+            renderedPageSize = bounds.size
         }
 
         private func applyAdjustment(_ updated: PKDrawing, actionName: String = "调整笔迹") {

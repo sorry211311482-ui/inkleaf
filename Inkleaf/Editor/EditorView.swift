@@ -10,12 +10,14 @@ struct EditorView: View {
     @State private var model: EditorModel
     @State private var tools = DrawingToolState()
     @State private var controller = CanvasController()
+    @State private var canvasViewport = CanvasViewport()
     @State private var settings = AppSettings.shared
     @State private var showingPalette = false
     @State private var showingSettings = false
     @State private var showingNewPage = false
     @State private var showingPages = false
     @State private var scrollPageID: UUID?
+    @State private var zoom: CGFloat = 1
 
     init(notebook: Notebook) {
         self.notebook = notebook
@@ -42,6 +44,11 @@ struct EditorView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Text(zoom, format: .percent.precision(.fractionLength(0)))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("editor.zoom")
+
                 Button {
                     showingPages = true
                 } label: {
@@ -120,11 +127,13 @@ struct EditorView: View {
     }
 
     private var pagesScrollView: some View {
-        ScrollView(.vertical) {
+        EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
+                       scrollEnabled: tools.mode != .transform,
+                       fingerDrawingEnabled: settings.fingerDrawingEnabled) {
             LazyVStack(spacing: 18) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
                     pageView(page: page, index: index)
-                        .id(page.id)
+                        .reportEditorPageFrame(page.id)
                 }
 
                 Button {
@@ -138,18 +147,17 @@ struct EditorView: View {
                 .padding(.horizontal, 20)
                 .accessibilityIdentifier("editor.addPageInline")
             }
-            .scrollTargetLayout()
             .padding(.vertical, 16)
         }
-        .scrollDisabled(tools.mode == .transform)
-        .scrollPosition(id: $scrollPageID, anchor: .top)
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
         }
     }
 
     private func pageView(page: Page, index: Int) -> some View {
-        ZStack(alignment: .topLeading) {
+        let currentIndex = scrollPageID.flatMap(model.index(of:)) ?? 0
+        let renderingZoom = abs(currentIndex - index) <= 1 ? zoom : 1
+        return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(Color(uiColor: .systemBackground))
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
@@ -160,6 +168,8 @@ struct EditorView: View {
                 initialDrawing: model.drawing(for: page.id),
                 tool: tools.tool,
                 adjustsSelection: tools.mode == .transform,
+                viewportZoom: renderingZoom,
+                viewport: canvasViewport,
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
                 controller: controller,
                 onPencilTap: handlePencilTap
