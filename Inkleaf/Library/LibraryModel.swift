@@ -408,6 +408,15 @@ final class LibraryModel {
         persist()
     }
 
+    /// 修改笔记本封面。
+    func changeCover(id: UUID, to cover: CoverStyle) {
+        guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
+        guard notebooks[index].cover != cover else { return }
+        notebooks[index].cover = cover
+        notebooks[index].modifiedAt = Date()
+        persist()
+    }
+
     func toggleFavorite(id: UUID) {
         guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
         notebooks[index].isFavorite.toggle()

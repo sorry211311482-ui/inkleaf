@@ -8,6 +8,7 @@ struct NotebookMenu: View {
     @State private var showingRename = false
     @State private var showingDeleteConfirm = false
     @State private var showingMove = false
+    @State private var showingChangeCover = false
     @State private var newName = ""
 
     private var isFavorite: Bool {
@@ -40,6 +41,13 @@ struct NotebookMenu: View {
                 Label("复制", systemImage: "doc.on.doc")
             }
             .accessibilityIdentifier("notebook.menu.copy")
+
+            Button {
+                showingChangeCover = true
+            } label: {
+                Label("更换封面", systemImage: "paintpalette")
+            }
+            .accessibilityIdentifier("notebook.menu.cover")
 
             Button {
                 showingMove = true
@@ -86,6 +94,9 @@ struct NotebookMenu: View {
         .sheet(isPresented: $showingMove) {
             MoveDestinationSheet(notebook: notebook)
         }
+        .sheet(isPresented: $showingChangeCover) {
+            ChangeCoverSheet(notebook: notebook)
+        }
     }
 }
 
@@ -131,6 +142,56 @@ struct MoveDestinationSheet: View {
             }
             .navigationTitle("移动到")
             .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// 更换封面。
+struct ChangeCoverSheet: View {
+    let notebook: Notebook
+    @Environment(LibraryModel.self) private var library
+    @Environment(\.dismiss) private var dismiss
+
+    private var currentCover: CoverStyle {
+        library.notebooks.first(where: { $0.id == notebook.id })?.cover ?? notebook.cover
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 16)], spacing: 20) {
+                    ForEach(CoverStyle.allCases) { style in
+                        Button {
+                            library.changeCover(id: notebook.id, to: style)
+                        } label: {
+                            VStack(spacing: 8) {
+                                CoverView(cover: style)
+                                    .frame(height: 132)
+                                    .overlay {
+                                        if currentCover == style {
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .strokeBorder(.tint, lineWidth: 3)
+                                        }
+                                    }
+                                Text(style.title)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("changeCover.\(style.rawValue)")
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("更换封面")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
         }
         .presentationDetents([.medium, .large])
     }

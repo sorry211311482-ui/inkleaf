@@ -361,4 +361,35 @@ final class LibraryModelTests: XCTestCase {
         XCTAssertTrue(snapshot.folders.isEmpty)
         XCTAssertEqual(snapshot.sort, .modified)
     }
+
+    // MARK: - 更换封面
+
+    func testChangeCoverUpdatesNotebook() {
+        let model = makeModel()
+        let notebook = model.createNotebook(name: "换封面", cover: .forest, paper: .lined)
+
+        model.changeCover(id: notebook.id, to: .sunset)
+
+        XCTAssertEqual(model.notebooks[0].cover, .sunset)
+    }
+
+    func testChangeCoverPersists() {
+        let store = makeStore()
+        let model = LibraryModel(store: store)
+        let notebook = model.createNotebook(name: "封面", cover: .forest, paper: .lined)
+        model.changeCover(id: notebook.id, to: .slate)
+
+        let reloaded = LibraryModel(store: store)
+
+        XCTAssertEqual(reloaded.notebooks[0].cover, .slate)
+    }
+
+    func testChangeCoverOfUnknownIDIsIgnored() {
+        let model = makeModel()
+        model.createNotebook(name: "不变", cover: .forest, paper: .lined)
+
+        model.changeCover(id: UUID(), to: .ocean)
+
+        XCTAssertEqual(model.notebooks[0].cover, .forest)
+    }
 }

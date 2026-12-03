@@ -10,6 +10,7 @@ struct LibraryView: View {
     @State private var showingNewNotebook = false
     @State private var showingNewFolder = false
     @State private var newFolderName = ""
+    @AppStorage("library.listView") private var isListView = false
 
     private var currentFolders: [Folder] {
         isFavoritesScope ? [] : library.subfolders(in: folderID)
@@ -38,7 +39,11 @@ struct LibraryView: View {
                     if !currentFolders.isEmpty {
                         folderRow
                     }
-                    notebookGrid
+                    if isListView {
+                        notebookList
+                    } else {
+                        notebookGrid
+                    }
                 }
             }
             .padding(20)
@@ -47,6 +52,16 @@ struct LibraryView: View {
         .accessibilityIdentifier("library.shelf")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    isListView.toggle()
+                } label: {
+                    Label(
+                        isListView ? "网格视图" : "列表视图",
+                        systemImage: isListView ? "square.grid.2x2" : "list.bullet"
+                    )
+                }
+                .accessibilityIdentifier("library.toggleView")
+
                 sortMenu
 
                 if !isFavoritesScope {
@@ -209,6 +224,54 @@ struct LibraryView: View {
             return "点笔记本右上角的「…」菜单，选择“收藏”，就会出现在这里。"
         }
         return "点右上角的 + 新建一个笔记本，开始你的第一篇手写笔记。"
+    }
+
+    private var notebookList: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(currentNotebooks) { notebook in
+                HStack(spacing: 12) {
+                    NavigationLink(value: notebook) {
+                        HStack(spacing: 14) {
+                            CoverView(cover: notebook.cover)
+                                .frame(width: 44, height: 58)
+                                .overlay(alignment: .topTrailing) {
+                                    if notebook.isFavorite {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 8))
+                                            .foregroundStyle(.yellow)
+                                            .padding(2)
+                                    }
+                                }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(notebook.name)
+                                    .font(.headline)
+                                    .lineLimit(1)
+                                    .foregroundStyle(.primary)
+                                Text("\(notebook.pageCount) 页 · \(notebook.paper.title)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(notebook.modifiedAt, format: .dateTime.year().month().day().hour().minute())
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("library.notebook.\(notebook.name)")
+
+                    NotebookMenu(notebook: notebook)
+                }
+                .padding(.vertical, 8)
+
+                if notebook.id != currentNotebooks.last?.id {
+                    Divider().padding(.leading, 58)
+                }
+            }
+        }
     }
 
     private var notebookGrid: some View {

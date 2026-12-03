@@ -270,6 +270,39 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(cells.element(boundBy: 0).identifier.hasSuffix("Alpha"))
     }
 
+    // MARK: - 视图切换 / 更换封面
+
+    func testToggleGridViewToListView() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Listed", in: app)
+
+        app.buttons["library.toggleView"].tap()
+        // 列表视图会显示页数与纸张信息
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS '页 ·'")).firstMatch
+                .waitForExistence(timeout: 5),
+            "列表视图应显示页数与纸张"
+        )
+
+        app.buttons["library.toggleView"].tap()
+        XCTAssertFalse(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS '页 ·'")).firstMatch.exists,
+            "切回网格后不再显示页数行"
+        )
+    }
+
+    func testChangeCover() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Covered", in: app)
+
+        openMenu(for: "Covered", in: app)
+        app.buttons["更换封面"].firstMatch.tap()
+        app.buttons["changeCover.plum"].tap()
+        app.buttons["完成"].tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["library.notebook.Covered"].exists)
+    }
+
 extension XCUIElement {
     func clearText() {
         guard let current = value as? String, !current.isEmpty else { return }
