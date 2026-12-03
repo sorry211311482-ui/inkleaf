@@ -15,11 +15,13 @@ struct EditorView: View {
     @State private var showingSettings = false
     @State private var showingNewPage = false
     @State private var showingPages = false
-    @State private var scrollTarget: UUID?
+    @State private var scrollPageID: UUID?
 
     init(notebook: Notebook) {
         self.notebook = notebook
-        _model = State(initialValue: EditorModel(notebook: notebook))
+        let model = EditorModel(notebook: notebook)
+        _model = State(initialValue: model)
+        _scrollPageID = State(initialValue: model.currentPageID)
     }
 
     var body: some View {
@@ -30,6 +32,15 @@ struct EditorView: View {
         .navigationTitle(model.document.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if let pageID = scrollPageID ?? model.currentPageID, let index = model.index(of: pageID) {
+                    Text("\(index + 1) / \(model.pages.count)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("第 \(index + 1) 页，共 \(model.pages.count) 页")
+                        .accessibilityIdentifier("editor.pageIndicator")
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     showingPages = true
@@ -59,7 +70,8 @@ struct EditorView: View {
 
         .sheet(isPresented: $showingNewPage) {
             NewPageSheet { template in
-                model.addPage(after: model.currentPageID, template: template)
+                let page = model.addPage(after: model.currentPageID, template: template)
+                scrollPageID = page.id
             }
         }
         .sheet(isPresented: $showingSettings) {
@@ -73,8 +85,7 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showingPages) {
             PagesPanel(model: model) { pageID in
-                model.setCurrentPage(pageID)
-                scrollTarget = pageID
+                withAnimation { scrollPageID = pageID }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -109,33 +120,31 @@ struct EditorView: View {
     }
 
     private var pagesScrollView: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                LazyVStack(spacing: 18) {
-                    ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                        pageView(page: page, index: index)
-                            .id(page.id)
-                    }
-
-                    Button {
-                        showingNewPage = true
-                    } label: {
-                        Label("添加页面", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 22)
-                            .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .padding(.horizontal, 20)
-                    .accessibilityIdentifier("editor.addPageInline")
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 18) {
+                ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                    pageView(page: page, index: index)
+                        .id(page.id)
                 }
-                .padding(.vertical, 16)
+
+                Button {
+                    showingNewPage = true
+                } label: {
+                    Label("添加页面", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 22)
+                        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .padding(.horizontal, 20)
+                .accessibilityIdentifier("editor.addPageInline")
             }
-            .scrollDisabled(tools.mode == .transform)
-            .onChange(of: scrollTarget) { _, target in
-                guard let target else { return }
-                withAnimation { proxy.scrollTo(target, anchor: .top) }
-                scrollTarget = nil
-            }
+            .scrollTargetLayout()
+            .padding(.vertical, 16)
+        }
+        .scrollDisabled(tools.mode == .transform)
+        .scrollPosition(id: $scrollPageID, anchor: .top)
+        .onChange(of: scrollPageID) { _, pageID in
+            if let pageID { model.setCurrentPage(pageID) }
         }
     }
 
@@ -161,11 +170,6 @@ struct EditorView: View {
         }
         .aspectRatio(0.707, contentMode: .fit)   // A4 竖版
         .padding(.horizontal, 20)
-        .onAppear {
-            if model.currentPageID == nil {
-                model.setCurrentPage(page.id)
-            }
-        }
         .accessibilityIdentifier("editor.page.\(index + 1)")
     }
 }
