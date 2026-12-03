@@ -28,6 +28,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     @Binding var pageID: UUID?
     @Binding var zoom: CGFloat
     let canvasViewport: CanvasViewport
+    let historyController: CanvasController
     let scrollEnabled: Bool
     let fingerDrawingEnabled: Bool
     @ViewBuilder let content: () -> Content
@@ -40,6 +41,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         controller.onPageChanged = { pageID = $0 }
         controller.onZoomChanged = { zoom = $0 }
         controller.canvasViewport = canvasViewport
+        controller.historyController = historyController
         controller.update(content: content(), pageID: pageID, scrollEnabled: scrollEnabled,
                           fingerDrawingEnabled: fingerDrawingEnabled)
     }
@@ -58,6 +60,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     final class Controller: UIViewController, UIScrollViewDelegate {
         var onPageChanged: ((UUID) -> Void)?
         var onZoomChanged: ((CGFloat) -> Void)?
+        weak var historyController: CanvasController?
         weak var canvasViewport: CanvasViewport? {
             didSet { canvasViewport?.scrollView = scroll }
         }
@@ -86,6 +89,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.contentInsetAdjustmentBehavior = .never
             scroll.backgroundColor = .clear
 
+            let undoTap = historyTap(touches: 2, action: #selector(undoWithTap(_:)))
+            let redoTap = historyTap(touches: 3, action: #selector(redoWithTap(_:)))
+            undoTap.require(toFail: redoTap)
+            scroll.addGestureRecognizer(undoTap)
+            scroll.addGestureRecognizer(redoTap)
+
             addChild(host)
             host.safeAreaRegions = []
             host.sizingOptions = .intrinsicContentSize
@@ -100,6 +109,34 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 host.view.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
             ])
             host.didMove(toParent: self)
+        }
+
+        private func historyTap(touches: Int, action: Selector) -> UITapGestureRecognizer {
+            let gesture = UITapGestureRecognizer(target: self, action: action)
+            gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            gesture.numberOfTouchesRequired = touches
+            return gesture
+        }
+
+        @objc private func undoWithTap(_ gesture: UITapGestureRecognizer) {
+            selectCanvas(for: gesture)
+            historyController?.undo()
+        }
+
+        @objc private func redoWithTap(_ gesture: UITapGestureRecognizer) {
+            selectCanvas(for: gesture)
+            historyController?.redo()
+        }
+
+        private func selectCanvas(for gesture: UITapGestureRecognizer) {
+            var target = scroll.hitTest(gesture.location(in: scroll), with: nil)
+            while let view = target, view !== scroll {
+                if let page = view as? DrawingCanvas.PageDrawingView {
+                    historyController?.canvas = page.canvas
+                    return
+                }
+                target = view.superview
+            }
         }
 
         override func viewDidLayoutSubviews() {
