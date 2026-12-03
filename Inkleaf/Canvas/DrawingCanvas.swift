@@ -4,7 +4,7 @@ import PencilKit
 
 // MARK: - 工具状态
 
-/// 画笔种类。橡皮擦单独用 isEraser 表示，避免与 PKInkingTool 混淆。
+/// 书写时可用的画笔种类。
 enum PenKind: String, CaseIterable, Identifiable {
     case pen
     case ballpoint
@@ -79,10 +79,16 @@ enum RuntimeEnvironment {
 /// 编辑器的书写工具状态。
 @Observable
 final class DrawingToolState {
-    var kind: PenKind = .pen
-    var isEraser = false
+    enum Mode {
+        case ink, eraser, lasso
+    }
+
+    private(set) var kind: PenKind = .pen
+    private(set) var mode: Mode = .ink
     var eraserWidth: CGFloat = 20
 
+    private var modeBeforeEraser: Mode = .ink
+    private var previousPen: PenKind = .pen
     private var settings: [PenKind: PenSettings] = PenSettings.defaults
 
     func settings(for kind: PenKind) -> PenSettings {
@@ -102,18 +108,39 @@ final class DrawingToolState {
     }
 
     /// 当前应使用的 PencilKit 工具。
-    var tool: any PKTool {
-        if isEraser {
+    var tool: any PKTool & Equatable {
+        switch mode {
+        case .ink:
+            let pen = settings(for: kind)
+            return PKInkingTool(kind.inkType, color: UIColor(pen.color), width: pen.width)
+        case .eraser:
             return PKEraserTool(.bitmap, width: eraserWidth)
+        case .lasso:
+            return PKLassoTool()
         }
-        let s = settings(for: kind)
-        return PKInkingTool(kind.inkType, color: UIColor(s.color), width: s.width)
     }
 
-    /// 选一块颜色或笔时，自动切回书写状态。
-    func select(_ kind: PenKind) {
-        self.kind = kind
-        isEraser = false
+    func select(_ pen: PenKind) {
+        if kind != pen {
+            previousPen = kind
+            kind = pen
+        }
+        mode = .ink
+    }
+
+    func select(_ nextMode: Mode) {
+        if nextMode == .eraser && mode != .eraser {
+            modeBeforeEraser = mode
+        }
+        mode = nextMode
+    }
+
+    func toggleEraser() {
+        select(mode == .eraser ? modeBeforeEraser : .eraser)
+    }
+
+    func selectPreviousPen() {
+        select(mode == .ink ? previousPen : kind)
     }
 }
 
@@ -123,9 +150,8 @@ final class DrawingToolState {
 /// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
 /// - 手指绘图可在设置中开启。
 struct DrawingCanvas: UIViewRepresentable {
-    let pageID: UUID
     let initialDrawing: PKDrawing
-    let tool: any PKTool
+    let tool: any PKTool & Equatable
     var fingerDrawingEnabled: Bool
     let controller: CanvasController
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
@@ -138,8 +164,7 @@ struct DrawingCanvas: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> PKCanvasView {
-        let view = PKCanvasView()
-        view.delegate = context.coordinator
+        let view = PageCanvasView()
         view.drawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
         view.backgroundColor = .clear
         view.isOpaque = false
@@ -150,9 +175,7 @@ struct DrawingCanvas: UIViewRepresentable {
         view.isScrollEnabled = false         // 滚动交给外层 ScrollView
         view.tool = tool
         view.drawing = initialDrawing
-        context.coordinator.canvas = view
-        context.coordinator.pageID = pageID
-        controller.canvas = view
+        view.delegate = context.coordinator
 
         if #available(iOS 12.1, *) {
             let interaction = UIPencilInteraction()
@@ -164,20 +187,27 @@ struct DrawingCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PKCanvasView, context: Context) {
-        view.tool = tool
+        applyToolIfChanged(tool, to: view)
         let policy: PKCanvasViewDrawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
         if view.drawingPolicy != policy {
             view.drawingPolicy = policy
         }
-        if context.coordinator.pageID != pageID {
-            context.coordinator.pageID = pageID
-        }
         context.coordinator.onPencilChanged = onPencilTap
     }
 
+    // 选中笔迹时更新 SwiftUI 界面，应保留 PencilKit 正在处理的选区。
+    private func applyToolIfChanged<T: PKTool & Equatable>(_ tool: T, to view: PKCanvasView) {
+        if (view.tool as? T) != tool {
+            view.tool = tool
+        }
+    }
+
+    private final class PageCanvasView: PKCanvasView {
+        private let pageUndoManager = UndoManager()
+        override var undoManager: UndoManager? { pageUndoManager }
+    }
+
     final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate {
-        var canvas: PKCanvasView?
-        var pageID: UUID?
         var onPencilChanged: (() -> Void)?
         weak var pencilInteraction: UIPencilInteraction?
         private let controller: CanvasController
@@ -195,6 +225,11 @@ struct DrawingCanvas: UIViewRepresentable {
 
         func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
             onPencilChanged?()
+        }
+
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            controller.canvas = canvasView
+            controller.bump()
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

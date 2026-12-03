@@ -11,7 +11,6 @@ struct EditorView: View {
     @State private var tools = DrawingToolState()
     @State private var controller = CanvasController()
     @State private var settings = AppSettings.shared
-    @State private var lastPenKind: PenKind = .pen
     @State private var showingPalette = false
     @State private var showingSettings = false
     @State private var showingNewPage = false
@@ -99,16 +98,9 @@ struct EditorView: View {
     private func handlePencilTap() {
         switch settings.pencilDoubleTap {
         case .toggleEraser:
-            if tools.isEraser {
-                tools.select(lastPenKind)
-            } else {
-                lastPenKind = tools.kind
-                tools.isEraser = true
-            }
+            tools.toggleEraser()
         case .toggleLastTool:
-            let previous = lastPenKind
-            lastPenKind = tools.kind
-            tools.select(previous)
+            tools.selectPreviousPen()
         case .showPalette:
             showingPalette = true
         case .none:
@@ -155,7 +147,6 @@ struct EditorView: View {
             PaperBackground(template: page.template)
 
             DrawingCanvas(
-                pageID: page.id,
                 initialDrawing: model.drawing(for: page.id),
                 tool: tools.tool,
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
@@ -186,6 +177,14 @@ struct ToolBar: View {
     private var current: PenSettings { tools.settings(for: tools.kind) }
 
     var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            buttons
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .background(.bar)
+    }
+
+    private var buttons: some View {
         HStack(spacing: 6) {
             Button {
                 controller.undo()
@@ -215,7 +214,7 @@ struct ToolBar: View {
                 toolButton(
                     title: kind.title,
                     systemImage: kind.systemImage,
-                    isSelected: tools.kind == kind && !tools.isEraser,
+                    isSelected: tools.kind == kind && tools.mode == .ink,
                     identifier: "tool.\(kind.rawValue)"
                 ) {
                     tools.select(kind)
@@ -227,11 +226,21 @@ struct ToolBar: View {
             toolButton(
                 title: "橡皮擦",
                 systemImage: "eraser",
-                isSelected: tools.isEraser,
+                isSelected: tools.mode == .eraser,
                 identifier: "tool.eraser"
             ) {
-                tools.isEraser = true
+                tools.select(.eraser)
             }
+
+            toolButton(
+                title: "套索",
+                systemImage: "lasso",
+                isSelected: tools.mode == .lasso,
+                identifier: "tool.lasso"
+            ) {
+                tools.select(.lasso)
+            }
+            .accessibilityHint("圈住笔迹，再拖动选中的笔迹")
 
             Button {
                 showingColors = true
@@ -242,6 +251,7 @@ struct ToolBar: View {
                     .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .disabled(tools.mode == .lasso)
             .accessibilityIdentifier("tool.color")
             .popover(isPresented: $showingColors) {
                 ColorPalette(selected: current.color) { color in
@@ -251,7 +261,7 @@ struct ToolBar: View {
             }
 
             Menu {
-                if tools.isEraser {
+                if tools.mode == .eraser {
                     ForEach([10.0, 20.0, 40.0], id: \.self) { width in
                         Button("\(Int(width)) pt") { tools.eraserWidth = width }
                     }
@@ -266,13 +276,11 @@ struct ToolBar: View {
                 Image(systemName: "lineweight")
                     .frame(width: 34, height: 34)
             }
+            .disabled(tools.mode == .lasso)
             .accessibilityIdentifier("tool.width")
-
-            Spacer()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.bar)
     }
 
     @ViewBuilder
@@ -295,6 +303,7 @@ struct ToolBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
     }
 }
