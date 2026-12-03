@@ -183,7 +183,7 @@ struct ToolBar: View {
         VStack(alignment: .leading, spacing: 0) {
             if showsLassoControls {
                 Text(tools.mode == .transform
-                    ? "圈住要调整的笔迹。拖动选框角点缩放，拖动上方手柄旋转。"
+                    ? "圈住要调整的笔迹。拖动手柄缩放或旋转，轻点“颜色”改色。"
                     : "轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -266,7 +266,7 @@ struct ToolBar: View {
                 ) {
                     tools.select(tools.mode == .transform ? .lasso : .transform)
                 }
-                .accessibilityHint("用选框手柄缩放或旋转笔迹")
+                .accessibilityHint("缩放、旋转或更改所选笔迹的颜色")
             }
 
             Button {
@@ -340,26 +340,21 @@ struct ColorPalette: View {
     let selected: Color
     let onPick: (Color) -> Void
 
-    private let presets: [Color] = [
-        .black, .init(white: 0.4), .init(white: 0.62), .white,
-        .red, .orange, .yellow, .green,
-        .teal, .blue, .indigo, .purple
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 6), spacing: 10) {
-                ForEach(Array(presets.enumerated()), id: \.offset) { _, color in
+                ForEach(InkPalette.presets, id: \.name) { preset in
                     Button {
-                        onPick(color)
+                        onPick(preset.color)
                     } label: {
                         Circle()
-                            .fill(color)
+                            .fill(preset.color)
                             .frame(width: 30, height: 30)
                             .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("color.\(color.description)")
+                    .accessibilityLabel(preset.name)
+                    .accessibilityIdentifier("color.\(preset.color.description)")
                 }
             }
 

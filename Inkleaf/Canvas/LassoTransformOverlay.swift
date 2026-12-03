@@ -4,6 +4,7 @@ import UIKit
 /// 自由圈选与变形手柄。拖动时只预览选框，松手提交一次变换。
 final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
     var onTransform: ((IndexSet, CGAffineTransform) -> Void)?
+    var onRecolor: ((IndexSet, UIColor) -> Void)?
 
     private enum Handle {
         case scale, rotate
@@ -51,6 +52,7 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
 
     private static let handleRadius: CGFloat = 10
     private static let handleTarget: CGFloat = 23
+    private let colorButton = UIButton(type: .system)
     private var drawing = PKDrawing()
     private var selection = IndexSet()
     private var selectionBounds: CGRect?
@@ -68,6 +70,23 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
         pointer.minimumPressDuration = 0
         pointer.delegate = self
         addGestureRecognizer(pointer)
+
+        var configuration = UIButton.Configuration.bordered()
+        configuration.title = "颜色"
+        configuration.baseBackgroundColor = .systemBackground
+        colorButton.configuration = configuration
+        colorButton.accessibilityIdentifier = "lasso.color"
+        colorButton.showsMenuAsPrimaryAction = true
+        colorButton.menu = UIMenu(title: "颜色", children: InkPalette.presets.map { preset in
+            let color = UIColor(preset.color)
+            let image = UIImage(systemName: "circle.fill")?.withTintColor(color, renderingMode: .alwaysOriginal)
+            return UIAction(title: preset.name, image: image) { [weak self] _ in
+                guard let self, !self.selection.isEmpty else { return }
+                self.onRecolor?(self.selection, color)
+            }
+        })
+        colorButton.isHidden = true
+        addSubview(colorButton)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -85,7 +104,7 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        updateAccessibilityHandles()
+        layoutSelectionControls()
     }
 
     override func draw(_ rect: CGRect) {
@@ -123,6 +142,10 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
         // 编辑页的返回手势也识别横向拖动，调整手柄应先收到这次手势。
         guard let ancestor = otherGestureRecognizer.view, ancestor !== self else { return false }
         return otherGestureRecognizer is UIPanGestureRecognizer && isDescendant(of: ancestor)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touch.view?.isDescendant(of: colorButton) != true
     }
 
     @objc private func trackPointer(_ pointer: UILongPressGestureRecognizer) {
@@ -198,7 +221,7 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
         selection = indices.intersection(IndexSet(integersIn: strokes.indices))
         let inkBounds = selection.reduce(CGRect.null) { $0.union(strokes[$1].renderBounds) }
         selectionBounds = inkBounds.isNull ? nil : inkBounds.insetBy(dx: -8, dy: -8)
-        updateAccessibilityHandles()
+        layoutSelectionControls()
         setNeedsDisplay()
     }
 
@@ -251,13 +274,29 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private func updateAccessibilityHandles() {
+    private func layoutSelectionControls() {
+        colorButton.isHidden = selectionBounds == nil
         guard let box = selectionBounds else {
             accessibilityElements = nil
             return
         }
+        let rotate = handlePosition(.rotate, box: box)
+        let scale = handlePosition(.scale, box: box)
+        let buttonSize = CGSize(width: 64, height: 44)
+        let gap = Self.handleTarget + 4
+        let y = min(max(rotate.y - buttonSize.height / 2, bounds.minY), max(bounds.minY, bounds.maxY - buttonSize.height))
+        let scaleTarget = CGRect(x: scale.x, y: scale.y, width: 0, height: 0)
+            .insetBy(dx: -Self.handleTarget, dy: -Self.handleTarget)
+        let right = CGRect(origin: CGPoint(x: rotate.x + gap, y: y), size: buttonSize)
+        let left = right.offsetBy(dx: -2 * gap - buttonSize.width, dy: 0)
+        let below = CGRect(origin: CGPoint(x: max(bounds.minX, rotate.x - buttonSize.width / 2),
+                                           y: max(rotate.y, scale.y) + gap), size: buttonSize)
+        let buttonFrame = [right, left, below].first { bounds.contains($0) && !$0.intersects(scaleTarget) }
+        colorButton.frame = buttonFrame ?? .zero
+        colorButton.isHidden = buttonFrame == nil
+
         let handles: [Handle] = [.scale, .rotate]
-        accessibilityElements = handles.map { handle in
+        let handleElements = handles.map { handle in
             let element = AdjustableHandle(accessibilityContainer: self)
             element.accessibilityLabel = handle.label
             element.accessibilityIdentifier = handle.identifier
@@ -271,6 +310,7 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
             }
             return element
         }
+        accessibilityElements = handleElements as [Any] + (buttonFrame == nil ? [] : [colorButton])
     }
 
     private func adjust(_ handle: Handle, direction: CGFloat) {
