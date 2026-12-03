@@ -19,6 +19,12 @@ struct EditorView: View {
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
+    @State private var textDraft: TextDraft?
+
+    private struct TextDraft {
+        let pageID: UUID
+        var element: TextElement
+    }
 
     init(notebook: Notebook) {
         self.notebook = notebook
@@ -98,12 +104,19 @@ struct EditorView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { model.saveNow() }
+            if phase != .active {
+                finishText()
+                model.saveNow()
+            }
         }
         .onChange(of: tools.mode) { _, mode in
             if mode != .lasso { shapeSelection = nil }
+            if mode != .text { finishText() }
         }
-        .onDisappear { model.saveNow() }
+        .onDisappear {
+            finishText()
+            model.saveNow()
+        }
         .overlay(alignment: .bottom) {
             if let error = model.lastError {
                 Text(error)
@@ -171,6 +184,9 @@ struct EditorView: View {
             RoundedRectangle(cornerRadius: 6)
                 .fill(page.paperFormat.color.surface)
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("第 \(index + 1) 页")
+                .accessibilityIdentifier("editor.page.\(index + 1)")
 
             PaperBackground(template: page.template, color: page.paperFormat.color)
 
@@ -188,7 +204,7 @@ struct EditorView: View {
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
                 controller: controller,
                 onPencilTap: handlePencilTap,
-                onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil,
+                onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
                 onLassoTrace: tools.mode == .lasso ? { selectShapes(on: page.id, enclosedBy: $0) } : nil
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
@@ -199,18 +215,53 @@ struct EditorView: View {
                 let pen = tools.settings(for: tools.kind)
                 ShapeDrawingSurface(kind: tools.shapeKind,
                                     pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width)) { shape in
-                    addShape(shape, to: page.id)
+                    addElement(.shape(shape), to: page.id)
+                }
+            }
+
+            if tools.mode == .text {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { tap in
+                        if textDraft != nil { finishText() }
+                        else { startText(on: page, at: tap.location, pageWidth: width) }
+                    })
+
+                if let draft = textDraft, draft.pageID == page.id {
+                    TextBoxEditor(text: Binding(get: { textDraft?.element.text ?? "" },
+                                                set: { textDraft?.element.text = $0 }), color: draft.element.color.color)
+                        .frame(width: draft.element.width)
+                        .background(page.paperFormat.color.surface, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.tint))
+                        .offset(x: draft.element.origin.x, y: draft.element.origin.y)
+                        .id(draft.element.id)
                 }
             }
         }
         .frame(width: width, height: page.height(forWidth: width))
-        .accessibilityIdentifier("editor.page.\(index + 1)")
         .frame(maxWidth: .infinity)
     }
 
-    private func addShape(_ shape: ShapeElement, to pageID: UUID) {
+    private func startText(on page: Page, at point: CGPoint, pageWidth: CGFloat) {
+        let width = min(260, max(1, pageWidth - 20))
+        let origin = CGPoint(x: min(max(0, point.x), pageWidth - width),
+                             y: min(max(0, point.y), max(0, page.height(forWidth: pageWidth) - 72)))
+        let color: Color = page.paperFormat.color == .dark ? .white : .black
+        let element = TextElement(origin: origin, width: width, color: ElementColor(color.resolve(in: EnvironmentValues())))
+        textDraft = TextDraft(pageID: page.id, element: element)
+    }
+
+    private func finishText() {
+        guard let draft = textDraft else { return }
+        textDraft = nil
+        if !draft.element.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            addElement(.text(draft.element), to: draft.pageID)
+        }
+    }
+
+    private func addElement(_ element: PageElement, to pageID: UUID) {
         let canvas = canvasViewport.canvas(for: pageID)
-        model.addElement(.shape(shape), to: pageID, undoManager: canvas?.undoManager)
+        model.addElement(element, to: pageID, undoManager: canvas?.undoManager)
         controller.canvas = canvas
         controller.bump()
     }
@@ -390,6 +441,9 @@ struct ToolBar: View {
             .accessibilityLabel("形状工具")
             .accessibilityValue(tools.mode == .shape ? tools.shapeKind.title : "")
             .accessibilityIdentifier("tool.shape")
+
+            toolButton(title: "文本工具", systemImage: "textformat", isSelected: tools.mode == .text,
+                       identifier: "tool.text") { tools.select(.text) }
 
             Button {
                 showingColors = true

@@ -123,7 +123,7 @@ enum RuntimeEnvironment {
 @Observable
 final class DrawingToolState {
     enum Mode {
-        case ink, eraser, lasso, transform, shape
+        case ink, eraser, lasso, transform, shape, text
     }
 
     private(set) var kind: PenKind = .pen
@@ -159,7 +159,7 @@ final class DrawingToolState {
             return PKInkingTool(kind.inkType, color: UIColor(pen.inkColor(on: paperColor)), width: pen.width)
         case .eraser:
             return PKEraserTool(.bitmap, width: eraserWidth)
-        case .lasso, .transform, .shape:
+        case .lasso, .transform, .shape, .text:
             return PKLassoTool()
         }
     }

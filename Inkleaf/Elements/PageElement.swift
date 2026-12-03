@@ -2,12 +2,24 @@ import SwiftUI
 
 enum PageElement: Codable, Hashable, Identifiable {
     case shape(ShapeElement)
+    case text(TextElement)
 
     var id: UUID {
         switch self {
         case .shape(let shape): return shape.id
+        case .text(let text): return text.id
         }
     }
+}
+
+struct TextElement: Codable, Hashable, Identifiable {
+    static let fontSize: CGFloat = 18
+
+    var id = UUID()
+    var origin: CGPoint
+    var width: CGFloat
+    var text: String = ""
+    var color: ElementColor
 }
 
 struct ElementColor: Codable, Hashable {
