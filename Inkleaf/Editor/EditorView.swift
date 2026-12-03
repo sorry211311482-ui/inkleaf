@@ -177,10 +177,20 @@ struct ToolBar: View {
     private var current: PenSettings { tools.settings(for: tools.kind) }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            buttons
+        VStack(alignment: .leading, spacing: 0) {
+            if tools.mode == .lasso {
+                Text("轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                buttons
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .background(.bar)
     }
 
@@ -240,7 +250,7 @@ struct ToolBar: View {
             ) {
                 tools.select(.lasso)
             }
-            .accessibilityHint("圈住笔迹，再拖动选中的笔迹")
+            .accessibilityHint("圈住笔迹后，拖动可移动，轻点可打开编辑菜单")
 
             Button {
                 showingColors = true
