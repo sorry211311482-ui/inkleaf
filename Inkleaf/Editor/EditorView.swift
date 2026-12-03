@@ -9,6 +9,11 @@ struct EditorView: View {
 
     @State private var model: EditorModel
     @State private var tools = DrawingToolState()
+    @State private var controller = CanvasController()
+    @State private var settings = AppSettings.shared
+    @State private var lastPenKind: PenKind = .pen
+    @State private var showingPalette = false
+    @State private var showingSettings = false
     @State private var showingNewPage = false
     @State private var showingPages = false
     @State private var scrollTarget: UUID?
@@ -40,14 +45,31 @@ struct EditorView: View {
                     Label("添加页面", systemImage: "plus.rectangle.on.rectangle")
                 }
                 .accessibilityIdentifier("editor.addPage")
+
+                Button {
+                    showingSettings = true
+                } label: {
+                    Label("设置", systemImage: "slider.horizontal.3")
+                }
+                .accessibilityIdentifier("editor.settings")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ToolBar(tools: tools)
+            ToolBar(tools: tools, controller: controller)
         }
+
         .sheet(isPresented: $showingNewPage) {
             NewPageSheet { template in
                 model.addPage(after: model.currentPageID, template: template)
+            }
+        }
+        .sheet(isPresented: $showingSettings) {
+            WritingSettingsSheet(settings: settings)
+        }
+        .sheet(isPresented: $showingPalette) {
+            ColorPalette(selected: tools.settings(for: tools.kind).color) { color in
+                tools.update(color: color, for: tools.kind)
+                showingPalette = false
             }
         }
         .sheet(isPresented: $showingPages) {
@@ -70,6 +92,27 @@ struct EditorView: View {
                     .padding(.bottom, 80)
                     .accessibilityIdentifier("editor.error")
             }
+        }
+    }
+
+    /// Apple Pencil 双击或捏压：按设置执行。
+    private func handlePencilTap() {
+        switch settings.pencilDoubleTap {
+        case .toggleEraser:
+            if tools.isEraser {
+                tools.select(lastPenKind)
+            } else {
+                lastPenKind = tools.kind
+                tools.isEraser = true
+            }
+        case .toggleLastTool:
+            let previous = lastPenKind
+            lastPenKind = tools.kind
+            tools.select(previous)
+        case .showPalette:
+            showingPalette = true
+        case .none:
+            break
         }
     }
 
@@ -115,7 +158,9 @@ struct EditorView: View {
                 pageID: page.id,
                 initialDrawing: model.drawing(for: page.id),
                 tool: tools.tool,
-                fingerDrawingEnabled: RuntimeEnvironment.isSimulator
+                fingerDrawingEnabled: settings.fingerDrawingEnabled,
+                controller: controller,
+                onPencilTap: handlePencilTap
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id)
             }
@@ -135,12 +180,37 @@ struct EditorView: View {
 /// 底部工具栏：笔、橡皮擦、颜色、粗细。
 struct ToolBar: View {
     @Bindable var tools: DrawingToolState
+    let controller: CanvasController
     @State private var showingColors = false
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
 
     var body: some View {
         HStack(spacing: 6) {
+            Button {
+                controller.undo()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .disabled(!(controller.revision >= 0 && controller.canUndo))
+            .accessibilityLabel("撤销")
+            .accessibilityIdentifier("tool.undo")
+
+            Button {
+                controller.redo()
+            } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .disabled(!(controller.revision >= 0 && controller.canRedo))
+            .accessibilityLabel("重做")
+            .accessibilityIdentifier("tool.redo")
+
+            Divider().frame(height: 26)
+
             ForEach(PenKind.allCases) { kind in
                 toolButton(
                     title: kind.title,
@@ -304,6 +374,44 @@ struct NewPageSheet: View {
                         dismiss()
                     }
                     .accessibilityIdentifier("newPage.add")
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// 书写相关设置。
+struct WritingSettingsSheet: View {
+    @Bindable var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("用手指绘图", isOn: $settings.fingerDrawingEnabled)
+                        .accessibilityIdentifier("settings.fingerDrawing")
+                } header: {
+                    Text("输入")
+                } footer: {
+                    Text("关闭时，手指只用于滚动页面，只有 Apple Pencil 能留下笔迹。")
+                }
+
+                Section("Apple Pencil 双击") {
+                    Picker("双击动作", selection: $settings.pencilDoubleTap) {
+                        ForEach(PencilDoubleTapAction.allCases) { action in
+                            Text(action.title).tag(action)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.pencilDoubleTap")
+                }
+            }
+            .navigationTitle("书写设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
                 }
             }
         }

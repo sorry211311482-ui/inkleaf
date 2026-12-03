@@ -116,3 +116,16 @@ Inkleaf 进度日志
 - 修复：PKInkingTool.InkType 没有 .ballpoint，圆珠笔先用 .pen；工具栏选中态改用 Color.accentColor 避免 AnyShapeStyle 推断问题。
 - 模拟器构建下自动允许手指/鼠标绘图（RuntimeEnvironment.isSimulator → fingerDrawingEnabled），真机仍为 pencilOnly。
   注意：模拟器中单指用于书写，滚动页面需双指或拖页面之间的间隙。
+
+## 2026-12-03 · 会话 7（撤销重做与 Pencil 交互）
+
+完成：
+- CanvasController：把 PKCanvasView 的 undoManager 暴露给工具栏（undo/redo + revision 刷新）
+- 工具栏新增撤销/重做按钮，不可用时禁用
+- UIPencilInteraction 装在画布上，双击回调 → 按设置执行（切换橡皮/切换上一支笔/调色板/无）
+- AppSettings（UserDefaults）：手指绘图开关、Pencil 双击动作；模拟器默认开启手指绘图
+- 书写设置面板（编辑器右上角）
+- 测试：单元测试新增 2 个（默认值、持久化），UI 测试新增 2 个（按钮存在性、设置面板）
+
+未实现：#44 收藏笔、#46 双指轻点撤销、#48 Pencil Pro 捏压
+下次会话入口：#49 Pencil 悬停预览，或做套索 #53 起

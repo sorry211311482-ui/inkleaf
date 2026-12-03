@@ -374,6 +374,35 @@ final class InkleafUITests: XCTestCase {
         )
     }
 
+    // MARK: - 撤销重做 / 书写设置
+
+    func testUndoRedoButtonsExist() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Undoable", in: app)
+        app.descendants(matching: .any)["library.notebook.Undoable"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        XCTAssertTrue(app.buttons["tool.undo"].exists)
+        XCTAssertTrue(app.buttons["tool.redo"].exists)
+        XCTAssertFalse(app.buttons["tool.undo"].isEnabled, "无笔迹时撤销不可用")
+        XCTAssertFalse(app.buttons["tool.redo"].isEnabled, "无笔迹时重做不可用")
+    }
+
+    func testSettingsSheetShowsFingerDrawingAndDoubleTap() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Settings", in: app)
+        app.descendants(matching: .any)["library.notebook.Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.settings"].tap()
+
+        let toggle = app.switches["settings.fingerDrawing"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "应有手指绘图开关")
+        XCTAssertEqual(toggle.value as? String, "1", "模拟器默认开启手指绘图")
+
+        XCTAssertTrue(app.buttons["settings.pencilDoubleTap"].exists, "应有 Pencil 双击设置")
+    }
+
 extension XCUIElement {
     func clearText() {
         guard let current = value as? String, !current.isEmpty else { return }

@@ -185,4 +185,31 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(reloaded.pages.map(\.id), model.pages.map(\.id))
         XCTAssertEqual(reloaded.pages[1].id, second.id)
     }
+
+    // MARK: 设置
+
+    func testSettingsDefaultsPerEnvironment() {
+        let suite = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let settings = AppSettings(defaults: suite)
+
+        XCTAssertEqual(
+            settings.fingerDrawingEnabled,
+            RuntimeEnvironment.isSimulator,
+            "模拟器默认允许手指绘图，真机默认仅 Pencil"
+        )
+        XCTAssertEqual(settings.pencilDoubleTap, .toggleEraser)
+    }
+
+    func testSettingsPersist() {
+        let suite = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let settings = AppSettings(defaults: suite)
+
+        settings.fingerDrawingEnabled.toggle()
+        settings.pencilDoubleTap = .toggleLastTool
+
+        let reloaded = AppSettings(defaults: suite)
+
+        XCTAssertEqual(reloaded.fingerDrawingEnabled, settings.fingerDrawingEnabled)
+        XCTAssertEqual(reloaded.pencilDoubleTap, .toggleLastTool)
+    }
 }

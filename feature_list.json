@@ -498,7 +498,8 @@
       "选择钢笔，依次切换 3 档粗细并各画一条线",
       "确认 3 条线粗细明显不同"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "已实现（三种笔各有三档粗细），待验证"
   },
   {
     "id": 43,
@@ -510,7 +511,8 @@
       "确认各自设置不变",
       "重启应用后设置仍保留"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "已实现（每支笔独立记住颜色与粗细），待验证"
   },
   {
     "id": 44,
@@ -521,7 +523,8 @@
       "切换到其他工具",
       "点击收藏笔，确认工具、颜色、粗细全部恢复"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "未实现（收藏笔/双指轻点撤销/Pencil Pro 捏压）"
   },
   {
     "id": 45,
@@ -532,7 +535,8 @@
       "点击撤销两次，确认后两笔消失",
       "点击重做一次，确认第二笔恢复"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "已实现（工具栏撤销/重做按钮），待验证"
   },
   {
     "id": 46,
@@ -542,7 +546,8 @@
       "画一笔后用双指轻点屏幕，确认撤销",
       "用三指轻点，确认重做"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "未实现（收藏笔/双指轻点撤销/Pencil Pro 捏压）"
   },
   {
     "id": 47,
@@ -554,7 +559,8 @@
       "确认切换为橡皮擦",
       "再次双击，确认切回钢笔"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "已实现（UIPencilInteraction 双击，可在书写设置中选动作），待验证"
   },
   {
     "id": 48,
@@ -565,7 +571,8 @@
       "捏压笔身",
       "确认在笔尖附近弹出工具/颜色面板"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "未实现（收藏笔/双指轻点撤销/Pencil Pro 捏压）"
   },
   {
     "id": 49,

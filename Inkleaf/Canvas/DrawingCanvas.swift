@@ -127,10 +127,13 @@ struct DrawingCanvas: UIViewRepresentable {
     let initialDrawing: PKDrawing
     let tool: any PKTool
     var fingerDrawingEnabled: Bool
+    let controller: CanvasController
     let onDrawingChanged: (PKDrawing) -> Void
+    /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
+    var onPencilTap: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onDrawingChanged: onDrawingChanged)
+        Coordinator(controller: controller, onPencilChanged: onPencilTap, onDrawingChanged: onDrawingChanged)
     }
 
     func makeUIView(context: Context) -> PKCanvasView {
@@ -148,6 +151,14 @@ struct DrawingCanvas: UIViewRepresentable {
         view.drawing = initialDrawing
         context.coordinator.canvas = view
         context.coordinator.pageID = pageID
+        controller.canvas = view
+
+        if #available(iOS 12.1, *) {
+            let interaction = UIPencilInteraction()
+            interaction.delegate = context.coordinator
+            view.addInteraction(interaction)
+            context.coordinator.pencilInteraction = interaction
+        }
         return view
     }
 
@@ -160,19 +171,34 @@ struct DrawingCanvas: UIViewRepresentable {
         if context.coordinator.pageID != pageID {
             context.coordinator.pageID = pageID
         }
+        context.coordinator.onPencilChanged = onPencilTap
     }
 
-    final class Coordinator: NSObject, PKCanvasViewDelegate {
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate {
         var canvas: PKCanvasView?
         var pageID: UUID?
+        var onPencilChanged: (() -> Void)?
+        weak var pencilInteraction: UIPencilInteraction?
+        private let controller: CanvasController
         private let onDrawingChanged: (PKDrawing) -> Void
 
-        init(onDrawingChanged: @escaping (PKDrawing) -> Void) {
+        init(
+            controller: CanvasController,
+            onPencilChanged: (() -> Void)?,
+            onDrawingChanged: @escaping (PKDrawing) -> Void
+        ) {
+            self.controller = controller
+            self.onPencilChanged = onPencilChanged
             self.onDrawingChanged = onDrawingChanged
+        }
+
+        func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+            onPencilChanged?()
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
             onDrawingChanged(canvasView.drawing)
+            controller.bump()
         }
     }
 }
