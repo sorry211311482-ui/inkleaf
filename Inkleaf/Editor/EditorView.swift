@@ -2,6 +2,7 @@ import SwiftUI
 import PencilKit
 import PhotosUI
 import ImageIO
+import AVFoundation
 
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
@@ -28,7 +29,9 @@ struct EditorView: View {
     @State private var imageTarget: ImageInsertionTarget?
     @State private var showingPhotoPicker = false
     @State private var selectedPhoto: PhotosPickerItem?
-    @State private var showingImageError = false
+    @State private var showingCamera = false
+    @State private var capturedPhoto: UIImage?
+    @State private var imageError: String?
 
     private struct ImageInsertionTarget {
         let pageID: UUID
@@ -75,10 +78,12 @@ struct EditorView: View {
                 Menu {
                     Button("照片", systemImage: "photo", action: choosePhoto)
                         .accessibilityIdentifier("editor.insert.photo")
+                    Button("相机", systemImage: "camera", action: chooseCamera)
+                        .accessibilityIdentifier("editor.insert.camera")
                 } label: {
                     Label("插入", systemImage: "plus.circle")
                 }
-                .disabled(selectedPhoto != nil)
+                .disabled(selectedPhoto != nil || capturedPhoto != nil)
                 .accessibilityIdentifier("editor.insert")
 
                 Button {
@@ -115,8 +120,27 @@ struct EditorView: View {
                 await importPhoto(selectedPhoto, target: imageTarget)
             }
         }
-        .alert("无法插入图片", isPresented: $showingImageError) {
+        .fullScreenCover(isPresented: $showingCamera) {
+            CameraPhotoPicker { image in
+                showingCamera = false
+                capturedPhoto = image
+                if image == nil { imageError = "无法读取拍摄的照片。" }
+            } onCancel: {
+                showingCamera = false
+            }
+            .ignoresSafeArea()
+        }
+        .task(id: capturedPhoto) {
+            if let capturedPhoto, let imageTarget {
+                await importCapture(capturedPhoto, target: imageTarget)
+            }
+        }
+        .alert("无法插入图片", isPresented: Binding(get: { imageError != nil }, set: { presented in
+            if !presented { imageError = nil }
+        }), presenting: imageError) { _ in
             Button("好", role: .cancel) {}
+        } message: { message in
+            Text(message)
         }
 
         .sheet(isPresented: $showingNewPage) {
@@ -282,12 +306,33 @@ struct EditorView: View {
     }
 
     private func choosePhoto() {
-        guard let pageID = scrollPageID ?? model.currentPageID, let region = canvasViewport.visibleRegion(for: pageID) else {
+        guard let target = imageInsertionTarget() else { return }
+        finishText()
+        imageTarget = target
+        showingPhotoPicker = true
+    }
+
+    private func chooseCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            imageError = "此设备没有可用的相机。"
             return
         }
-        finishText()
-        imageTarget = ImageInsertionTarget(pageID: pageID, region: region, previousMode: tools.mode)
-        showingPhotoPicker = true
+        guard let target = imageInsertionTarget() else { return }
+        Task {
+            guard await AVCaptureDevice.requestAccess(for: .video) else {
+                imageError = "请在系统设置中允许 Inkleaf 使用相机。"
+                return
+            }
+            finishText()
+            imageTarget = target
+            showingCamera = true
+        }
+    }
+
+    private func imageInsertionTarget() -> ImageInsertionTarget? {
+        guard let pageID = scrollPageID ?? model.currentPageID,
+              let region = canvasViewport.visibleRegion(for: pageID) else { return nil }
+        return ImageInsertionTarget(pageID: pageID, region: region, previousMode: tools.mode)
     }
 
     private func importPhoto(_ photo: PhotosPickerItem, target: ImageInsertionTarget) async {
@@ -296,9 +341,28 @@ struct EditorView: View {
         }
         do {
             guard let data = try await photo.loadTransferable(type: Data.self) else {
-                showingImageError = true
+                if !Task.isCancelled { imageError = "无法读取选中的照片。" }
                 return
             }
+            await insertImage(data, target: target)
+        } catch {
+            if !Task.isCancelled { imageError = "无法读取选中的照片。" }
+        }
+    }
+
+    private func importCapture(_ photo: UIImage, target: ImageInsertionTarget) async {
+        defer { capturedPhoto = nil }
+        let data = await Task.detached(priority: .userInitiated) { photo.jpegData(compressionQuality: 0.95) }.value
+        guard !Task.isCancelled else { return }
+        guard let data else {
+            imageError = "无法读取拍摄的照片。"
+            return
+        }
+        await insertImage(data, target: target)
+    }
+
+    private func insertImage(_ data: Data, target: ImageInsertionTarget) async {
+        do {
             let size = await Task.detached(priority: .userInitiated) { () -> CGSize? in
                 guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                       let preview = ImageElement.preview(from: source, maximumSize: 512) else { return nil }
@@ -306,7 +370,7 @@ struct EditorView: View {
             }.value
             try Task.checkCancellation()
             guard let size else {
-                showingImageError = true
+                imageError = "无法读取这张图片。"
                 return
             }
             let region = target.region
@@ -326,7 +390,7 @@ struct EditorView: View {
                 controller.bump()
             }
         } catch {
-            if !Task.isCancelled { showingImageError = true }
+            if !Task.isCancelled { imageError = "无法保存这张图片。" }
         }
     }
 
