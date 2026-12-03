@@ -1,88 +1,139 @@
 import SwiftUI
+import UIKit
 
-/// 用 Core Graphics 绘制纸张模板，作为画布下方的背景层（矢量，放大不糊）。
-struct PaperBackground: View {
+extension PaperColor {
+    var surface: Color {
+        switch self {
+        case .white: return .white
+        case .cream: return Color(red: 0.98, green: 0.94, blue: 0.85)
+        case .dark: return Color(red: 0.12, green: 0.13, blue: 0.16)
+        }
+    }
+}
+
+/// 逐块绘制纸张纹理，让长卷可以增长而无需为整页分配位图。
+struct PaperBackground: UIViewRepresentable {
     let template: PaperTemplate
+    var color: PaperColor = .white
 
-    /// 页面宽度对应的逻辑单位。所有模板按这个宽度设计，缩放由上层负责。
-    private let spacing: CGFloat = 28
+    func makeUIView(context: Context) -> SurfaceView {
+        let surface = SurfaceView()
+        surface.isUserInteractionEnabled = false
+        surface.isOpaque = false
+        surface.backgroundColor = .clear
+        return surface
+    }
 
-    var body: some View {
-        Canvas { context, size in
-            switch template {
-            case .blank:
-                break
-            case .lined:
-                drawLines(context: context, size: size, spacing: spacing)
-            case .grid:
-                drawGrid(context: context, size: size, spacing: spacing)
-            case .dotted:
-                drawDots(context: context, size: size, spacing: spacing)
-            case .cornell:
-                drawCornell(context: context, size: size)
+    func updateUIView(_ view: SurfaceView, context: Context) {
+        view.template = template
+        view.paperColor = color
+        view.updateTiles()
+    }
+
+    final class SurfaceView: UIView {
+        override class var layerClass: AnyClass { PaperTiles.self }
+        var template: PaperTemplate = .blank
+        var paperColor: PaperColor = .white
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            if let tiles = layer as? PaperTiles {
+                tiles.isOpaque = false
+                tiles.tileSize = CGSize(width: 512, height: 512)
+                tiles.levelsOfDetail = 1
+                tiles.levelsOfDetailBias = 2
             }
         }
-    }
 
-    private var lineColor: Color {
-        .black.opacity(0.16)
-    }
+        required init?(coder: NSCoder) { nil }
 
-    private func drawLines(context: GraphicsContext, size: CGSize, spacing: CGFloat) {
-        var y = spacing
-        while y < size.height {
-            var path = Path()
-            path.move(to: CGPoint(x: 0, y: y))
-            path.addLine(to: CGPoint(x: size.width, y: y))
-            context.stroke(path, with: .color(lineColor), lineWidth: 0.8)
-            y += spacing
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            updateTiles()
+        }
+
+        func updateTiles() {
+            guard let tiles = layer as? PaperTiles else { return }
+            let scale = max(1, traitCollection.displayScale)
+            if scale != tiles.contentsScale { tiles.contentsScale = scale }
+            tiles.update(template: template, color: paperColor, size: bounds.size)
         }
     }
 
-    private func drawGrid(context: GraphicsContext, size: CGSize, spacing: CGFloat) {
-        drawLines(context: context, size: size, spacing: spacing)
-        var x = spacing
-        while x < size.width {
-            var path = Path()
-            path.move(to: CGPoint(x: x, y: 0))
-            path.addLine(to: CGPoint(x: x, y: size.height))
-            context.stroke(path, with: .color(lineColor), lineWidth: 0.8)
-            x += spacing
-        }
-    }
+    private final class PaperTiles: CATiledLayer {
+        private struct Style: Equatable {
+            var template: PaperTemplate = .blank
+            var color: PaperColor = .white
+            var size: CGSize = .zero
 
-    private func drawDots(context: GraphicsContext, size: CGSize, spacing: CGFloat) {
-        let radius: CGFloat = 1.1
-        var y = spacing
-        while y < size.height {
-            var x = spacing
-            while x < size.width {
-                context.fill(
-                    Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)),
-                    with: .color(.black.opacity(0.28))
-                )
-                x += spacing
+            func ink(opacity: CGFloat) -> CGColor {
+                CGColor(gray: color == .dark ? 1 : 0, alpha: opacity)
             }
-            y += spacing
         }
-    }
 
-    private func drawCornell(context: GraphicsContext, size: CGSize) {
-        drawLines(context: context, size: size, spacing: spacing)
+        private let lock = NSLock()
+        private var paperStyle = Style()
+        private let spacing: CGFloat = 28
 
-        let strong = Color.black.opacity(0.35)
-        let margin: CGFloat = 96
-        let summaryTop = size.height * 0.78
+        override class func fadeDuration() -> CFTimeInterval { 0 }
 
-        var vertical = Path()
-        vertical.move(to: CGPoint(x: margin, y: 0))
-        vertical.addLine(to: CGPoint(x: margin, y: summaryTop))
-        context.stroke(vertical, with: .color(strong), lineWidth: 1.4)
+        func update(template: PaperTemplate, color: PaperColor, size: CGSize) {
+            let next = Style(template: template, color: color, size: size)
+            let changed = lock.withLock {
+                guard paperStyle != next else { return false }
+                paperStyle = next
+                return true
+            }
+            if changed { setNeedsDisplay() }
+        }
 
-        var horizontal = Path()
-        horizontal.move(to: CGPoint(x: 0, y: summaryTop))
-        horizontal.addLine(to: CGPoint(x: size.width, y: summaryTop))
-        context.stroke(horizontal, with: .color(strong), lineWidth: 1.4)
+        override func draw(in context: CGContext) {
+            let style = lock.withLock { paperStyle }
+            let page = CGRect(origin: .zero, size: style.size)
+            let rect = context.boundingBoxOfClipPath.insetBy(dx: -2, dy: -2).intersection(page)
+            guard !rect.isEmpty, style.template != .blank else { return }
+
+            let rows = marks(rect.minY, rect.maxY)
+            let columns = marks(rect.minX, rect.maxX)
+            if style.template == .dotted {
+                context.setFillColor(style.ink(opacity: 0.28))
+                for y in rows {
+                    for x in columns {
+                        context.fillEllipse(in: CGRect(x: x - 1.1, y: y - 1.1, width: 2.2, height: 2.2))
+                    }
+                }
+                return
+            }
+
+            context.setStrokeColor(style.ink(opacity: 0.16))
+            context.setLineWidth(0.8)
+            for y in rows {
+                context.move(to: CGPoint(x: rect.minX, y: y))
+                context.addLine(to: CGPoint(x: rect.maxX, y: y))
+            }
+            if style.template == .grid {
+                for x in columns {
+                    context.move(to: CGPoint(x: x, y: rect.minY))
+                    context.addLine(to: CGPoint(x: x, y: rect.maxY))
+                }
+            }
+            context.strokePath()
+
+            if style.template == .cornell {
+                let summaryTop = style.size.height * 0.78
+                context.setStrokeColor(style.ink(opacity: 0.35))
+                context.setLineWidth(1.4)
+                context.move(to: CGPoint(x: 96, y: 0))
+                context.addLine(to: CGPoint(x: 96, y: summaryTop))
+                context.move(to: CGPoint(x: 0, y: summaryTop))
+                context.addLine(to: CGPoint(x: style.size.width, y: summaryTop))
+                context.strokePath()
+            }
+        }
+
+        private func marks(_ minimum: CGFloat, _ maximum: CGFloat) -> StrideTo<CGFloat> {
+            stride(from: max(spacing, ceil(minimum / spacing) * spacing), to: maximum, by: spacing)
+        }
     }
 }
 
@@ -90,7 +141,6 @@ struct PaperBackground: View {
     VStack(spacing: 12) {
         PaperBackground(template: .lined).frame(width: 200, height: 260)
         PaperBackground(template: .grid).frame(width: 200, height: 260)
-        PaperBackground(template: .dotted).frame(width: 200, height: 260)
         PaperBackground(template: .cornell).frame(width: 200, height: 260)
     }
 }

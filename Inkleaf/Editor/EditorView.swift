@@ -127,60 +127,64 @@ struct EditorView: View {
     }
 
     private var pagesScrollView: some View {
-        EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
-                       scrollEnabled: tools.mode != .transform,
-                       fingerDrawingEnabled: settings.fingerDrawingEnabled) {
-            LazyVStack(spacing: 18) {
-                ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                    pageView(page: page, index: index)
-                        .reportEditorPageFrame(page.id)
-                }
+        GeometryReader { geometry in
+            let pageWidth = max(1, geometry.size.width - 40)
+            EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
+                           scrollEnabled: tools.mode != .transform,
+                           fingerDrawingEnabled: settings.fingerDrawingEnabled) {
+                LazyVStack(spacing: 18) {
+                    ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                        pageView(page: page, index: index, width: pageWidth)
+                            .reportEditorPageFrame(page.id)
+                    }
 
-                Button {
-                    showingNewPage = true
-                } label: {
-                    Label("添加页面", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 22)
-                        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                    Button {
+                        showingNewPage = true
+                    } label: {
+                        Label("添加页面", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 22)
+                            .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .padding(.horizontal, 20)
+                    .accessibilityIdentifier("editor.addPageInline")
                 }
-                .padding(.horizontal, 20)
-                .accessibilityIdentifier("editor.addPageInline")
+                .padding(.vertical, 16)
             }
-            .padding(.vertical, 16)
         }
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
         }
     }
 
-    private func pageView(page: Page, index: Int) -> some View {
+    private func pageView(page: Page, index: Int, width: CGFloat) -> some View {
         let currentIndex = scrollPageID.flatMap(model.index(of:)) ?? 0
         let renderingZoom = abs(currentIndex - index) <= 1 ? zoom : 1
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
-                .fill(Color(uiColor: .systemBackground))
+                .fill(page.paperFormat.color.surface)
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
 
-            PaperBackground(template: page.template)
+            PaperBackground(template: page.template, color: page.paperFormat.color)
 
             DrawingCanvas(
                 initialDrawing: model.drawing(for: page.id),
-                tool: tools.tool,
+                tool: tools.tool(on: page.paperFormat.color),
                 adjustsSelection: tools.mode == .transform,
                 viewportZoom: renderingZoom,
                 viewport: canvasViewport,
+                isRoll: page.paperFormat.size == .roll,
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
                 controller: controller,
                 onPencilTap: handlePencilTap
             ) { drawing in
-                model.updateDrawing(drawing, pageID: page.id)
+                model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        .aspectRatio(0.707, contentMode: .fit)   // A4 竖版
-        .padding(.horizontal, 20)
+        .frame(width: width, height: page.height(forWidth: width))
         .accessibilityIdentifier("editor.page.\(index + 1)")
+        .frame(maxWidth: .infinity)
     }
 }
 

@@ -6,6 +6,7 @@ import PencilKit
 @Observable
 final class EditorModel {
     let notebookID: UUID
+    private let paperFormat: PaperFormat
     private(set) var document: NotebookDocument
     private(set) var drawings: [UUID: PKDrawing] = [:]
     private(set) var currentPageID: UUID?
@@ -23,13 +24,15 @@ final class EditorModel {
         loadDrawings: Bool = true
     ) {
         self.notebookID = notebook.id
+        self.paperFormat = notebook.paperFormat
         let resolvedStore = store ?? NotebookStore(notebookID: notebook.id)
         self.store = resolvedStore
 
         do {
             let document = try resolvedStore.loadOrCreate(
                 name: notebook.name,
-                defaultTemplate: notebook.paper
+                defaultTemplate: notebook.paper,
+                paperFormat: notebook.paperFormat
             )
             self.document = document
             self.currentPageID = document.lastOpenedPageID ?? document.pages.first?.id
@@ -44,7 +47,7 @@ final class EditorModel {
             let fallback = NotebookDocument(
                 id: notebook.id,
                 name: notebook.name,
-                pages: [Page(template: notebook.paper)]
+                pages: [Page(template: notebook.paper, paperFormat: notebook.paperFormat)]
             )
             self.document = fallback
             self.currentPageID = fallback.pages.first?.id
@@ -64,10 +67,17 @@ final class EditorModel {
 
     // MARK: 编辑
 
-    func updateDrawing(_ drawing: PKDrawing, pageID: UUID) {
+    func updateDrawing(_ drawing: PKDrawing, pageID: UUID, pageWidth: CGFloat? = nil) {
         drawings[pageID] = drawing
         if let index = index(of: pageID) {
             document.pages[index].modifiedAt = Date()
+            if let pageWidth, document.pages[index].paperFormat.size == .roll, !drawing.bounds.isEmpty {
+                let height = document.pages[index].height(forWidth: pageWidth)
+                if drawing.bounds.maxY >= height - min(160, pageWidth / 6) {
+                    let extensionHeight = pageWidth / PaperSize.roll.aspectRatio
+                    document.pages[index].rollHeight = max(height, drawing.bounds.maxY) + extensionHeight
+                }
+            }
         }
         dirtyPages.insert(pageID)
         isDirty = true
@@ -84,7 +94,7 @@ final class EditorModel {
     /// 在当前页之后插入新页。
     @discardableResult
     func addPage(after pageID: UUID?, template: PaperTemplate) -> Page {
-        let page = Page(template: template)
+        let page = Page(template: template, paperFormat: paperFormat)
         if let pageID, let index = index(of: pageID) {
             document.pages.insert(page, at: index + 1)
         } else {

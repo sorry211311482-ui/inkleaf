@@ -7,10 +7,11 @@ struct NewNotebookSheet: View {
     @State private var name = ""
     @State private var cover: CoverStyle = .forest
     @State private var paper: PaperTemplate = .lined
+    @State private var paperFormat = PaperFormat()
 
-    let onCreate: (String, CoverStyle, PaperTemplate) -> Void
+    let onCreate: (String, CoverStyle, PaperTemplate, PaperFormat) -> Void
 
-    init(onCreate: @escaping (String, CoverStyle, PaperTemplate) -> Void) {
+    init(onCreate: @escaping (String, CoverStyle, PaperTemplate, PaperFormat) -> Void) {
         self.onCreate = onCreate
     }
 
@@ -32,6 +33,20 @@ struct NewNotebookSheet: View {
                 }
 
                 Section("纸张") {
+                    Picker("尺寸", selection: $paperFormat.size) {
+                        ForEach(PaperSize.allCases) { size in
+                            Text(size.title).tag(size)
+                        }
+                    }
+                    .accessibilityIdentifier("newNotebook.paperSize")
+
+                    Picker("颜色", selection: $paperFormat.color) {
+                        ForEach(PaperColor.allCases) { color in
+                            Text(color.title).tag(color)
+                        }
+                    }
+                    .accessibilityIdentifier("newNotebook.paperColor")
+
                     ForEach(PaperTemplate.allCases) { template in
                         paperOption(template)
                     }
@@ -45,7 +60,7 @@ struct NewNotebookSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("创建") {
-                        onCreate(name, cover, paper)
+                        onCreate(name, cover, paper, paperFormat)
                         dismiss()
                     }
                     .accessibilityIdentifier("newNotebook.create")
