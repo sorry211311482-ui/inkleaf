@@ -30,6 +30,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         ENABLE_TESTABILITY: YES
         INFOPLIST_KEY_CFBundleDisplayName: Inkleaf
+        INFOPLIST_KEY_NSCameraUsageDescription: "用于拍照并将照片插入笔记。"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UIRequiresFullScreen: NO
