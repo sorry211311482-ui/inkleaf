@@ -130,6 +130,7 @@ struct EditorView: View {
                 }
                 .padding(.vertical, 16)
             }
+            .scrollDisabled(tools.mode == .transform)
             .onChange(of: scrollTarget) { _, target in
                 guard let target else { return }
                 withAnimation { proxy.scrollTo(target, anchor: .top) }
@@ -149,6 +150,7 @@ struct EditorView: View {
             DrawingCanvas(
                 initialDrawing: model.drawing(for: page.id),
                 tool: tools.tool,
+                adjustsSelection: tools.mode == .transform,
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
                 controller: controller,
                 onPencilTap: handlePencilTap
@@ -175,11 +177,14 @@ struct ToolBar: View {
     @State private var showingColors = false
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
+    private var showsLassoControls: Bool { tools.mode == .lasso || tools.mode == .transform }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if tools.mode == .lasso {
-                Text("轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。")
+            if showsLassoControls {
+                Text(tools.mode == .transform
+                    ? "圈住要调整的笔迹。拖动选框角点缩放，拖动上方手柄旋转。"
+                    : "轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
@@ -252,6 +257,18 @@ struct ToolBar: View {
             }
             .accessibilityHint("圈住笔迹后，拖动可移动，轻点可打开编辑菜单")
 
+            if showsLassoControls {
+                toolButton(
+                    title: "调整笔迹",
+                    systemImage: "arrow.up.left.and.arrow.down.right",
+                    isSelected: tools.mode == .transform,
+                    identifier: "tool.transform"
+                ) {
+                    tools.select(tools.mode == .transform ? .lasso : .transform)
+                }
+                .accessibilityHint("用选框手柄缩放或旋转笔迹")
+            }
+
             Button {
                 showingColors = true
             } label: {
@@ -261,7 +278,7 @@ struct ToolBar: View {
                     .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .disabled(tools.mode == .lasso)
+            .disabled(showsLassoControls)
             .accessibilityIdentifier("tool.color")
             .popover(isPresented: $showingColors) {
                 ColorPalette(selected: current.color) { color in
@@ -286,7 +303,7 @@ struct ToolBar: View {
                 Image(systemName: "lineweight")
                     .frame(width: 34, height: 34)
             }
-            .disabled(tools.mode == .lasso)
+            .disabled(showsLassoControls)
             .accessibilityIdentifier("tool.width")
         }
         .padding(.horizontal, 10)

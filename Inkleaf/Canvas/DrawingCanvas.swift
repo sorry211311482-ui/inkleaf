@@ -80,7 +80,7 @@ enum RuntimeEnvironment {
 @Observable
 final class DrawingToolState {
     enum Mode {
-        case ink, eraser, lasso
+        case ink, eraser, lasso, transform
     }
 
     private(set) var kind: PenKind = .pen
@@ -115,7 +115,7 @@ final class DrawingToolState {
             return PKInkingTool(kind.inkType, color: UIColor(pen.color), width: pen.width)
         case .eraser:
             return PKEraserTool(.bitmap, width: eraserWidth)
-        case .lasso:
+        case .lasso, .transform:
             return PKLassoTool()
         }
     }
@@ -152,6 +152,7 @@ final class DrawingToolState {
 struct DrawingCanvas: UIViewRepresentable {
     let initialDrawing: PKDrawing
     let tool: any PKTool & Equatable
+    let adjustsSelection: Bool
     var fingerDrawingEnabled: Bool
     let controller: CanvasController
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
@@ -163,8 +164,9 @@ struct DrawingCanvas: UIViewRepresentable {
         Coordinator(controller: controller, onPencilChanged: onPencilTap, onDrawingChanged: onDrawingChanged)
     }
 
-    func makeUIView(context: Context) -> PKCanvasView {
-        let view = PageCanvasView()
+    func makeUIView(context: Context) -> PageDrawingView {
+        let page = PageDrawingView()
+        let view = page.canvas
         view.drawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
         view.backgroundColor = .clear
         view.isOpaque = false
@@ -176,18 +178,22 @@ struct DrawingCanvas: UIViewRepresentable {
         view.tool = tool
         view.drawing = initialDrawing
         view.delegate = context.coordinator
+        context.coordinator.page = page
+        page.setAdjustmentEnabled(adjustsSelection, controller: controller)
 
         if #available(iOS 12.1, *) {
             let interaction = UIPencilInteraction()
             interaction.delegate = context.coordinator
-            view.addInteraction(interaction)
+            page.addInteraction(interaction)
             context.coordinator.pencilInteraction = interaction
         }
-        return view
+        return page
     }
 
-    func updateUIView(_ view: PKCanvasView, context: Context) {
+    func updateUIView(_ page: PageDrawingView, context: Context) {
+        let view = page.canvas
         applyToolIfChanged(tool, to: view)
+        page.setAdjustmentEnabled(adjustsSelection, controller: controller)
         let policy: PKCanvasViewDrawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
         if view.drawingPolicy != policy {
             view.drawingPolicy = policy
@@ -202,14 +208,85 @@ struct DrawingCanvas: UIViewRepresentable {
         }
     }
 
-    private final class PageCanvasView: PKCanvasView {
+    final class PageCanvasView: PKCanvasView {
         private let pageUndoManager = UndoManager()
         override var undoManager: UndoManager? { pageUndoManager }
+    }
+
+    final class PageDrawingView: UIView {
+        let canvas = PageCanvasView()
+        private var transformOverlay: LassoTransformOverlay?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            addSubview(canvas)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func setAdjustmentEnabled(_ enabled: Bool, controller: CanvasController) {
+            if !enabled {
+                guard let transformOverlay else { return }
+                transformOverlay.removeFromSuperview()
+                self.transformOverlay = nil
+                canvas.isUserInteractionEnabled = true
+                canvas.accessibilityElementsHidden = false
+                return
+            }
+            guard transformOverlay == nil else { return }
+
+            var indices = IndexSet()
+            if #available(iOS 27.0, *), controller.canvas === canvas {
+                let selectedIDs = canvas.selection
+                let strokes = canvas.drawing.strokes
+                indices = IndexSet(strokes.indices.filter { selectedIDs.contains(strokes[$0].id) })
+                canvas.selection = []
+            }
+            let overlay = LassoTransformOverlay(frame: bounds)
+            overlay.updateDrawing(canvas.drawing, selectedIndices: indices)
+            overlay.onTransform = { [weak self, weak controller] indices, transform in
+                guard let self, let controller else { return }
+                var updated = self.canvas.drawing
+                var strokes = updated.strokes
+                for index in indices where strokes.indices.contains(index) {
+                    strokes[index].transform = strokes[index].transform.concatenating(transform)
+                }
+                updated.strokes = strokes
+                controller.canvas = self.canvas
+                self.applyAdjustment(updated)
+                controller.bump()
+            }
+            addSubview(overlay)
+            transformOverlay = overlay
+            canvas.isUserInteractionEnabled = false
+            canvas.accessibilityElementsHidden = true
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            canvas.frame = bounds
+            transformOverlay?.frame = bounds
+        }
+
+        private func applyAdjustment(_ updated: PKDrawing) {
+            let previous = canvas.drawing
+            canvas.undoManager?.registerUndo(withTarget: self) { page in
+                page.applyAdjustment(previous)
+            }
+            canvas.undoManager?.setActionName("调整笔迹")
+            transformOverlay?.updateDrawing(updated)
+            canvas.drawing = updated
+        }
+
+        func drawingDidChange() {
+            transformOverlay?.updateAfterExternalEdit(canvas.drawing)
+        }
     }
 
     final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate {
         var onPencilChanged: (() -> Void)?
         weak var pencilInteraction: UIPencilInteraction?
+        weak var page: PageDrawingView?
         private let controller: CanvasController
         private let onDrawingChanged: (PKDrawing) -> Void
 
@@ -233,6 +310,7 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+            page?.drawingDidChange()
             onDrawingChanged(canvasView.drawing)
             controller.bump()
         }
