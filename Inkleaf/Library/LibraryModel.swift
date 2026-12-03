@@ -199,6 +199,19 @@ struct TrashedNotebook: Codable, Identifiable, Hashable {
     var id: UUID { notebook.id }
 }
 
+/// 名称搜索的命中项：笔记本本身，以及它所在的文件夹路径（从根目录到该文件夹）。
+struct NotebookSearchResult: Identifiable, Hashable {
+    var notebook: Notebook
+    var folderPath: [Folder]
+
+    var id: UUID { notebook.id }
+
+    /// 面包屑文本；位于书架根目录时显示“书架”。
+    var folderPathText: String {
+        folderPath.isEmpty ? "书架" : folderPath.map(\.name).joined(separator: " / ")
+    }
+}
+
 /// 负责读写 Documents/library.json。
 struct LibraryStore {
     static let currentVersion = 2
@@ -312,6 +325,29 @@ final class LibraryModel {
     /// 收藏的笔记本。
     var favorites: [Notebook] {
         Self.sorted(notebooks.filter(\.isFavorite), by: sort)
+    }
+
+    /// 按名称搜索全部笔记本，跨文件夹并忽略收藏状态。
+    /// 匹配忽略大小写、全半角与音标差异；结果按当前排序方式排列。
+    /// 空查询返回空数组，调用方据此回到普通书架。
+    func searchNotebooks(matching query: String) -> [NotebookSearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let matched = notebooks.filter { Self.name($0.name, contains: trimmed) }
+        return Self.sorted(matched, by: sort).map { notebook in
+            NotebookSearchResult(
+                notebook: notebook,
+                folderPath: path(to: notebook.folderID)
+            )
+        }
+    }
+
+    private static func name(_ name: String, contains query: String) -> Bool {
+        name.range(
+            of: query,
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+            locale: .current
+        ) != nil
     }
 
     /// 编辑器返回后重新读取笔记本目录里的页面数。

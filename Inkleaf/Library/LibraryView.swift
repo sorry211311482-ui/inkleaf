@@ -10,6 +10,7 @@ struct LibraryView: View {
     @State private var showingNewNotebook = false
     @State private var showingNewFolder = false
     @State private var newFolderName = ""
+    @State private var searchText = ""
     @AppStorage("library.listView") private var isListView = false
 
     private var currentFolders: [Folder] {
@@ -27,26 +28,17 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if !isFavoritesScope, folderID == nil, !library.favorites.isEmpty {
-                    favoriteStrip
-                }
-
-                if currentFolders.isEmpty && currentNotebooks.isEmpty {
-                    emptyState
-                } else {
-                    if !currentFolders.isEmpty {
-                        folderRow
-                    }
-                    if isListView {
-                        notebookList
-                    } else {
-                        notebookGrid
-                    }
-                }
+        Group {
+            if showsSearch {
+                shelfContent
+                    .searchable(
+                        text: $searchText,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "搜索笔记本名称"
+                    )
+            } else {
+                shelfContent
             }
-            .padding(20)
         }
         .navigationTitle(title)
         .accessibilityIdentifier("library.shelf")
@@ -108,6 +100,92 @@ struct LibraryView: View {
                 _ = library.createFolder(name: newFolderName, parentID: folderID)
             }
             .accessibilityIdentifier("newFolder.create")
+        }
+    }
+
+    // MARK: 书架内容
+
+    /// 只有书架根目录提供跨文件夹的名称搜索；子文件夹与“收藏”页保持原有浏览方式。
+    private var showsSearch: Bool {
+        folderID == nil && !isFavoritesScope
+    }
+
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var shelfContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if isSearching {
+                    searchResultList
+                } else {
+                    if !isFavoritesScope, folderID == nil, !library.favorites.isEmpty {
+                        favoriteStrip
+                    }
+
+                    if currentFolders.isEmpty && currentNotebooks.isEmpty {
+                        emptyState
+                    } else {
+                        if !currentFolders.isEmpty {
+                            folderRow
+                        }
+                        if isListView {
+                            notebookList
+                        } else {
+                            notebookGrid
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+
+    /// 搜索结果：名称 + 所在文件夹路径，点按直接进入编辑器。
+    private var searchResultList: some View {
+        let results = library.searchNotebooks(matching: searchText)
+        return VStack(alignment: .leading, spacing: 12) {
+            if results.isEmpty {
+                ContentUnavailableView {
+                    Label("没有找到笔记本", systemImage: "magnifyingglass")
+                } description: {
+                    Text("换个名称试试，或检查是否输入了错别字。")
+                }
+                .accessibilityIdentifier("library.search.empty")
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
+            } else {
+                Text("找到 \(results.count) 个笔记本")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("library.search.count")
+
+                LazyVStack(spacing: 0) {
+                    ForEach(results) { result in
+                        NavigationLink(value: result.notebook) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(result.notebook.name)
+                                    .font(.headline)
+                                    .lineLimit(1)
+                                    .foregroundStyle(.primary)
+                                Label(result.folderPathText, systemImage: "folder")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("library.search.result.\(result.notebook.name)")
+
+                        if result.id != results.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+            }
         }
     }
 
