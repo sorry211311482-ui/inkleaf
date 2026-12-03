@@ -1,0 +1,71 @@
+import SwiftUI
+
+struct PageElementsView: View {
+    let elements: [PageElement]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(elements) { element in
+                switch element {
+                case .shape(let shape):
+                    ShapePathView(path: shape.path, color: shape.stroke.color, lineWidth: shape.lineWidth)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ShapeDrawingSurface: View {
+    let kind: ShapeKind
+    let pen: PenSettings
+    let onCreate: (ShapeElement) -> Void
+
+    @Environment(\.self) private var environment
+    @GestureState private var drag: DragGesture.Value?
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let drag {
+                    ShapePathView(path: kind.path(from: drag.startLocation, to: point(drag.location, in: geometry.size)),
+                                  color: pen.color, lineWidth: pen.width)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3)
+                .updating($drag) { value, state, _ in state = value }
+                .onEnded { value in
+                    let start = value.startLocation
+                    let end = point(value.location, in: geometry.size)
+                    let dx = end.x - start.x
+                    let dy = end.y - start.y
+                    guard hypot(dx, dy) >= 3, !kind.isClosed || (abs(dx) >= 3 && abs(dy) >= 3) else { return }
+                    onCreate(ShapeElement(kind: kind, start: start, end: end,
+                                          stroke: ElementColor(pen.color.resolve(in: environment)), lineWidth: pen.width))
+                })
+        }
+    }
+
+    private func point(_ point: CGPoint, in size: CGSize) -> CGPoint {
+        CGPoint(x: min(max(0, point.x), size.width), y: min(max(0, point.y), size.height))
+    }
+}
+
+private struct ShapePathView: View {
+    let path: Path
+    let color: Color
+    let lineWidth: CGFloat
+
+    var body: some View {
+        let bounds = path.boundingRect.insetBy(dx: -lineWidth, dy: -lineWidth)
+        let localPath = path.applying(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+        localPath.stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+            .frame(width: bounds.width, height: bounds.height)
+            .position(x: bounds.midX, y: bounds.midY)
+            .allowsHitTesting(false)
+    }
+}

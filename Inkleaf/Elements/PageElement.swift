@@ -1,0 +1,98 @@
+import SwiftUI
+
+enum PageElement: Codable, Hashable, Identifiable {
+    case shape(ShapeElement)
+
+    var id: UUID {
+        switch self {
+        case .shape(let shape): return shape.id
+        }
+    }
+}
+
+struct ElementColor: Codable, Hashable {
+    private let red: Float
+    private let green: Float
+    private let blue: Float
+    private let opacity: Float
+
+    init(_ color: Color.Resolved) {
+        red = color.linearRed
+        green = color.linearGreen
+        blue = color.linearBlue
+        opacity = color.opacity
+    }
+
+    var color: Color {
+        Color(.sRGBLinear, red: Double(red), green: Double(green), blue: Double(blue), opacity: Double(opacity))
+    }
+}
+
+enum ShapeKind: String, Codable, CaseIterable, Identifiable {
+    case line, rectangle, ellipse, triangle, arrow
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .line: return "直线"
+        case .rectangle: return "矩形"
+        case .ellipse: return "椭圆"
+        case .triangle: return "三角形"
+        case .arrow: return "箭头"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .line: return "line.diagonal"
+        case .rectangle: return "rectangle"
+        case .ellipse: return "oval"
+        case .triangle: return "triangle"
+        case .arrow: return "arrow.up.right"
+        }
+    }
+
+    var isClosed: Bool { self != .line && self != .arrow }
+
+    func path(from start: CGPoint, to end: CGPoint) -> Path {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let rect = CGRect(x: start.x, y: start.y, width: dx, height: dy).standardized
+        return Path { path in
+            switch self {
+            case .line, .arrow:
+                path.move(to: start)
+                path.addLine(to: end)
+                if self == .arrow {
+                    let direction = atan2(dy, dx)
+                    let size = min(24, hypot(dx, dy) * 0.35)
+                    for angle in [direction - .pi / 6, direction + .pi / 6] {
+                        path.move(to: end)
+                        path.addLine(to: CGPoint(x: end.x - size * cos(angle), y: end.y - size * sin(angle)))
+                    }
+                }
+            case .rectangle:
+                path.addRect(rect)
+            case .ellipse:
+                path.addEllipse(in: rect)
+            case .triangle:
+                path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+                path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+                path.closeSubpath()
+            }
+        }
+    }
+}
+
+struct ShapeElement: Codable, Hashable, Identifiable {
+    var id = UUID()
+    let kind: ShapeKind
+    let start: CGPoint
+    let end: CGPoint
+    let stroke: ElementColor
+    let lineWidth: CGFloat
+
+    var path: Path { kind.path(from: start, to: end) }
+}
