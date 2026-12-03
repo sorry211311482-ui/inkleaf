@@ -167,3 +167,12 @@ Inkleaf 进度日志
 
 - 用滚动位置更新当前页，导航栏显示当前页和总页数。缩略图跳转和新建页定位共用同一个滚动位置。
 - 在 iPadOS 27.2 模拟器对三页笔记本做实际上下滑动，页码依次变化，页间距约 18 pt。另核对缩略图跳转和重新打开时的位置。
+
+## 2026-12-03 · 书架按名称搜索（#83）
+
+- 根书架新增名称搜索框；子文件夹与“收藏”页保持原有浏览方式。输入即跨全部文件夹过滤，匹配忽略大小写、全半角与音标差异；结果按当前排序显示名称与所在文件夹路径，点按直接进入编辑器，清空后回到普通书架。
+- LibraryModel 新增 searchNotebooks(matching:) 与 NotebookSearchResult（含 folderPathText）；「最近删除」中的笔记本不参与搜索。
+- 测试：LibraryModelTests 新增 8 个（子串、大小写/全角、嵌套文件夹路径、根目录路径、当前排序、无结果、空查询、排除最近删除），UI 测试新增 1 个（两本笔记本只命中一本，清空恢复，点按进编辑器）。
+- 验证环境：iPadOS 27.2 模拟器（iPad (A16)，SIM_UDID=866504D5-53F3-4D72-AF9C-6200F9A1905F）。新增用例全部通过。
+- 已知基线失败（与本次改动无关，在 090c27a 的干净基线上复现）：LibraryModelTests.testSnapshotRoundTrip、LibraryModelTests.testSortByNameAndCreated，以及依赖 library.emptyState.create 的若干 UI 测试在 iOS 27 上找不到该标识（空状态按钮标识为 library.emptyState）。页面排序测试已由 #7 修复。
+- 只改书架层：Inkleaf/Library/LibraryModel.swift、Inkleaf/Library/LibraryView.swift、InkleafTests/LibraryModelTests.swift、InkleafUITests/InkleafUITests.swift。

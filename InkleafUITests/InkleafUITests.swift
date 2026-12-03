@@ -443,6 +443,41 @@ final class InkleafUITests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end)
         XCTAssertNotEqual(try paperSample(), blank, "切回钢笔后，同一手势应能正常书写")
     }
+
+    // MARK: - 按名称搜索
+
+    func testSearchNotebooksByName() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Linear Algebra", in: app)
+        createNotebook(named: "Physical Chemistry", in: app)
+
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "根书架应有搜索框")
+        field.tap()
+        field.typeText("Algebra")
+
+        let hit = app.descendants(matching: .any)["library.search.result.Linear Algebra"]
+        XCTAssertTrue(hit.waitForExistence(timeout: 5), "应命中名称包含 Algebra 的笔记本")
+        XCTAssertFalse(
+            app.descendants(matching: .any)["library.search.result.Physical Chemistry"].exists,
+            "不匹配的笔记本不应出现在结果里"
+        )
+
+        field.clearText()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["library.notebook.Physical Chemistry"].waitForExistence(timeout: 5),
+            "清空搜索后应回到普通书架"
+        )
+
+        field.tap()
+        field.typeText("Algebra")
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        hit.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5),
+            "点按搜索结果应进入编辑器"
+        )
+    }
 }
 
 extension XCUIElement {

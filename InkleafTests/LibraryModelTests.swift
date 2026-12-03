@@ -392,4 +392,92 @@ final class LibraryModelTests: XCTestCase {
 
         XCTAssertEqual(model.notebooks[0].cover, .forest)
     }
+
+    // MARK: - 按名称搜索
+
+    func testSearchMatchesNameSubstring() {
+        let model = makeModel()
+        model.createNotebook(name: "数学分析", cover: .forest, paper: .lined)
+        model.createNotebook(name: "高等数学", cover: .forest, paper: .lined)
+        model.createNotebook(name: "英语笔记", cover: .forest, paper: .lined)
+
+        let results = model.searchNotebooks(matching: "数学")
+
+        XCTAssertEqual(Set(results.map(\.notebook.name)), ["数学分析", "高等数学"])
+    }
+
+    func testSearchIgnoresCaseAndWidth() {
+        let model = makeModel()
+        model.createNotebook(name: "Math Notes", cover: .forest, paper: .lined)
+
+        XCTAssertEqual(model.searchNotebooks(matching: "math").count, 1, "应忽略大小写")
+        XCTAssertEqual(model.searchNotebooks(matching: "Ｍａｔｈ").count, 1, "应忽略全角与半角")
+        XCTAssertEqual(model.searchNotebooks(matching: "  Math  ").count, 1, "应忽略首尾空白")
+    }
+
+    func testSearchFindsNotebooksInsideNestedFolders() {
+        let model = makeModel()
+        let course = model.createFolder(name: "课程")!
+        let autumn = model.createFolder(name: "2026 秋", parentID: course.id)!
+        model.createNotebook(name: "线性代数讲义", cover: .forest, paper: .lined, folderID: autumn.id)
+
+        let results = model.searchNotebooks(matching: "线性代数")
+
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].folderPath.map(\.name), ["课程", "2026 秋"])
+        XCTAssertEqual(results[0].folderPathText, "课程 / 2026 秋")
+    }
+
+    func testSearchResultAtRootShowsShelfPath() {
+        let model = makeModel()
+        model.createNotebook(name: "根目录笔记", cover: .forest, paper: .lined)
+
+        let results = model.searchNotebooks(matching: "根目录")
+
+        XCTAssertEqual(results.first?.folderPathText, "书架")
+    }
+
+    func testSearchResultsFollowCurrentSort() {
+        let model = makeModel()
+        model.createNotebook(name: "项目 C", cover: .forest, paper: .lined)
+        model.createNotebook(name: "项目 A", cover: .forest, paper: .lined)
+        model.createNotebook(name: "项目 B", cover: .forest, paper: .lined)
+
+        model.setSort(.modified)
+        XCTAssertEqual(
+            model.searchNotebooks(matching: "项目").map(\.notebook.name),
+            ["项目 B", "项目 A", "项目 C"],
+            "应按最近修改排列"
+        )
+
+        model.setSort(.name)
+        XCTAssertEqual(
+            model.searchNotebooks(matching: "项目").map(\.notebook.name),
+            ["项目 A", "项目 B", "项目 C"],
+            "应按名称排列"
+        )
+    }
+
+    func testSearchWithoutMatchReturnsEmpty() {
+        let model = makeModel()
+        model.createNotebook(name: "英语笔记", cover: .forest, paper: .lined)
+
+        XCTAssertTrue(model.searchNotebooks(matching: "数学").isEmpty)
+    }
+
+    func testSearchWithBlankQueryReturnsEmpty() {
+        let model = makeModel()
+        model.createNotebook(name: "笔记", cover: .forest, paper: .lined)
+
+        XCTAssertTrue(model.searchNotebooks(matching: "").isEmpty)
+        XCTAssertTrue(model.searchNotebooks(matching: "   ").isEmpty)
+    }
+
+    func testSearchExcludesTrashedNotebooks() {
+        let model = makeModel()
+        let notebook = model.createNotebook(name: "待删除笔记", cover: .forest, paper: .lined)
+        model.delete(id: notebook.id)
+
+        XCTAssertTrue(model.searchNotebooks(matching: "待删除").isEmpty, "最近删除中的笔记本不参与搜索")
+    }
 }
