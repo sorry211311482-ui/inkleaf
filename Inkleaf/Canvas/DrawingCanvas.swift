@@ -64,6 +64,18 @@ struct PenSettings: Equatable {
     }
 }
 
+/// 是否运行在模拟器上。模拟器无法提供 Apple Pencil，需要允许鼠标/手指绘图，
+/// 否则只能在真机上测试书写。
+enum RuntimeEnvironment {
+    static var isSimulator: Bool {
+        #if targetEnvironment(simulator)
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
 /// 编辑器的书写工具状态。
 @Observable
 final class DrawingToolState {

@@ -115,7 +115,7 @@ struct EditorView: View {
                 pageID: page.id,
                 initialDrawing: model.drawing(for: page.id),
                 tool: tools.tool,
-                fingerDrawingEnabled: false
+                fingerDrawingEnabled: RuntimeEnvironment.isSimulator
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id)
             }
