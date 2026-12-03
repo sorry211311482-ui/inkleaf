@@ -18,12 +18,21 @@ struct PageElementsView: View {
                             .frame(width: bounds.width, height: bounds.height)
                             .position(x: bounds.midX, y: bounds.midY)
                     }
+                case .text(let box):
+                    Text(box.text)
+                        .font(.system(size: TextElement.fontSize))
+                        .foregroundStyle(box.color.color)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 8)
+                        .frame(width: box.width, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .offset(x: box.origin.x, y: box.origin.y)
+                        .accessibilityIdentifier("page.text.\(box.id.uuidString)")
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
