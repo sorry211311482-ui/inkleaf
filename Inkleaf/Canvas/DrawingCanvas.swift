@@ -249,7 +249,7 @@ struct DrawingCanvas: UIViewRepresentable {
                 var updated = self.canvas.drawing
                 var strokes = updated.strokes
                 for index in indices where strokes.indices.contains(index) {
-                    strokes[index].transform = strokes[index].transform.concatenating(transform)
+                    strokes[index] = self.transformedStroke(strokes[index], by: transform)
                 }
                 updated.strokes = strokes
                 controller.canvas = self.canvas
@@ -260,6 +260,18 @@ struct DrawingCanvas: UIViewRepresentable {
             transformOverlay = overlay
             canvas.isUserInteractionEnabled = false
             canvas.accessibilityElementsHidden = true
+        }
+
+        private func transformedStroke(_ original: PKStroke, by transform: CGAffineTransform) -> PKStroke {
+            var adjusted = original
+            adjusted.transform = adjusted.transform.concatenating(transform)
+            // PencilKit can reuse rendered ink for an existing ID even when its transform changes.
+            if #available(iOS 27.0, *) {
+                adjusted.id = UUID()
+                return adjusted
+            }
+            return PKStroke(ink: adjusted.ink, path: adjusted.path, transform: adjusted.transform,
+                            mask: adjusted.mask, randomSeed: adjusted.randomSeed)
         }
 
         override func layoutSubviews() {
