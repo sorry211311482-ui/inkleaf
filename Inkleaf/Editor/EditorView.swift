@@ -130,6 +130,7 @@ struct EditorView: View {
         GeometryReader { geometry in
             let pageWidth = max(1, geometry.size.width - 40)
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
+                           historyController: controller,
                            scrollEnabled: tools.mode != .transform,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled) {
                 LazyVStack(spacing: 18) {
