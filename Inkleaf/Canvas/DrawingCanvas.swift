@@ -64,6 +64,14 @@ struct PenSettings: Equatable {
     }
 }
 
+enum InkPalette {
+    static let presets: [(name: String, color: Color)] = [
+        ("黑色", .black), ("深灰色", .init(white: 0.4)), ("浅灰色", .init(white: 0.62)), ("白色", .white),
+        ("红色", .red), ("橙色", .orange), ("黄色", .yellow), ("绿色", .green),
+        ("青色", .teal), ("蓝色", .blue), ("靛蓝色", .indigo), ("紫色", .purple)
+    ]
+}
+
 /// 是否运行在模拟器上。模拟器无法提供 Apple Pencil，需要允许鼠标/手指绘图，
 /// 否则只能在真机上测试书写。
 enum RuntimeEnvironment {
@@ -256,6 +264,11 @@ struct DrawingCanvas: UIViewRepresentable {
                 self.applyAdjustment(updated)
                 controller.bump()
             }
+            overlay.onRecolor = { [weak self, weak controller] indices, color in
+                guard let self, let controller, self.recolorSelection(indices, with: color) else { return }
+                controller.canvas = self.canvas
+                controller.bump()
+            }
             addSubview(overlay)
             transformOverlay = overlay
             canvas.isUserInteractionEnabled = false
@@ -274,18 +287,53 @@ struct DrawingCanvas: UIViewRepresentable {
                             mask: adjusted.mask, randomSeed: adjusted.randomSeed)
         }
 
+        private func recolorSelection(_ indices: IndexSet, with color: UIColor) -> Bool {
+            let resolvedColor = color.resolvedColor(with: traitCollection)
+            let colorSpace = CGColorSpace(name: CGColorSpace.extendedSRGB)
+            func rgbComponents(of color: UIColor) -> ArraySlice<CGFloat>? {
+                guard let colorSpace else { return nil }
+                return color.cgColor.converted(to: colorSpace, intent: .defaultIntent, options: nil)?.components?.prefix(3)
+            }
+            let chosenRGB = rgbComponents(of: resolvedColor)
+            var updated = canvas.drawing
+            var strokes = updated.strokes
+            var changed = false
+            for index in indices where strokes.indices.contains(index) {
+                var stroke = strokes[index]
+                let originalColor = stroke.ink.color
+                // PencilKit can round the stored color and return it in a different color space.
+                if let chosenRGB, let originalRGB = rgbComponents(of: originalColor),
+                   zip(chosenRGB, originalRGB).allSatisfy({ abs($0.0 - $0.1) < 0.00001 }) {
+                    continue
+                }
+                stroke.ink.color = resolvedColor.withAlphaComponent(originalColor.cgColor.alpha)
+                if #available(iOS 27.0, *) {
+                    stroke.id = UUID()
+                } else {
+                    stroke = PKStroke(ink: stroke.ink, path: stroke.path, transform: stroke.transform,
+                                      mask: stroke.mask, randomSeed: stroke.randomSeed)
+                }
+                strokes[index] = stroke
+                changed = true
+            }
+            guard changed else { return false }
+            updated.strokes = strokes
+            applyAdjustment(updated, actionName: "更改笔迹颜色")
+            return true
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
             canvas.frame = bounds
             transformOverlay?.frame = bounds
         }
 
-        private func applyAdjustment(_ updated: PKDrawing) {
+        private func applyAdjustment(_ updated: PKDrawing, actionName: String = "调整笔迹") {
             let previous = canvas.drawing
             canvas.undoManager?.registerUndo(withTarget: self) { page in
-                page.applyAdjustment(previous)
+                page.applyAdjustment(previous, actionName: actionName)
             }
-            canvas.undoManager?.setActionName("调整笔迹")
+            canvas.undoManager?.setActionName(actionName)
             transformOverlay?.updateDrawing(updated)
             canvas.drawing = updated
         }
