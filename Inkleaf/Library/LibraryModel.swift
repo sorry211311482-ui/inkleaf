@@ -314,6 +314,23 @@ final class LibraryModel {
         Self.sorted(notebooks.filter(\.isFavorite), by: sort)
     }
 
+    /// 编辑器返回后重新读取笔记本目录里的页面数。
+    func refreshFromDisk() {
+        var changed = false
+        for index in notebooks.indices {
+            let store = NotebookStore(notebookID: notebooks[index].id)
+            let url = store.directory.appendingPathComponent("notebook.json")
+            guard let data = try? Data(contentsOf: url),
+                  let document = try? JSONDecoder.library.decode(NotebookDocument.self, from: data)
+            else { continue }
+            if notebooks[index].pageCount != document.pages.count {
+                notebooks[index].pageCount = document.pages.count
+                changed = true
+            }
+        }
+        if changed { persist() }
+    }
+
     func folder(id: UUID) -> Folder? {
         folders.first { $0.id == id }
     }
@@ -394,8 +411,27 @@ final class LibraryModel {
         } else {
             notebooks.insert(copy, at: 0)
         }
+        copyNotebookData(from: original.id, to: copy.id)
         persist()
         return copy
+    }
+
+    /// 复制笔记本的数据目录（页面与笔迹）。失败不影响元数据复制。
+    private func copyNotebookData(from sourceID: UUID, to destinationID: UUID) {
+        let source = NotebookStore.directory(for: sourceID)
+        let destination = NotebookStore.directory(for: destinationID)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            // 尚未打开过的笔记本没有目录，新建一个空文档即可。
+            return
+        }
+        try? FileManager.default.copyItem(at: source, to: destination)
+        let store = NotebookStore(directory: destination)
+        guard let data = try? Data(contentsOf: destination.appendingPathComponent("notebook.json")),
+              var document = try? JSONDecoder.library.decode(NotebookDocument.self, from: data)
+        else { return }
+        document.id = destinationID
+        document.lastOpenedPageID = nil
+        try? store.save(document)
     }
 
     /// 重命名笔记本。重名允许存在，因为 id 才是唯一标识。
@@ -437,6 +473,7 @@ final class LibraryModel {
     func delete(id: UUID, now: Date = Date()) {
         guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
         let notebook = notebooks.remove(at: index)
+        // 数据目录暂时保留，恢复时可直接使用；永久删除时才清理。
         trash.insert(TrashedNotebook(notebook: notebook, deletedAt: now), at: 0)
         trash = Self.purgeExpired(trash, now: now)
         persist()
@@ -453,13 +490,18 @@ final class LibraryModel {
     /// 永久删除。
     func permanentlyDelete(id: UUID) {
         guard let index = trash.firstIndex(where: { $0.id == id }) else { return }
+        let id = trash[index].id
         trash.remove(at: index)
+        try? NotebookStore(notebookID: id).delete()
         persist()
     }
 
     /// 清空「最近删除」。
     func emptyTrash() {
         guard !trash.isEmpty else { return }
+        for item in trash {
+            try? NotebookStore(notebookID: item.id).delete()
+        }
         trash.removeAll()
         persist()
     }

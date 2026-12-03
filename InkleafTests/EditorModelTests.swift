@@ -1,0 +1,188 @@
+import XCTest
+import PencilKit
+@testable import Inkleaf
+
+/// 编辑器与笔记本存储的单元测试。
+final class EditorModelTests: XCTestCase {
+    private var tempRoot: URL!
+    private var notebook: Notebook!
+
+    override func setUpWithError() throws {
+        tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        notebook = Notebook(name: "测试本", cover: .forest, paper: .lined)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: tempRoot)
+    }
+
+    private func makeStore() -> NotebookStore {
+        NotebookStore(directory: tempRoot.appendingPathComponent("\(notebook.id.uuidString).inkleaf"))
+    }
+
+    private func makeModel(loadDrawings: Bool = true) -> EditorModel {
+        EditorModel(notebook: notebook, store: makeStore(), loadDrawings: loadDrawings)
+    }
+
+    // MARK: 存储
+
+    func testLoadOrCreateMakesOnePage() throws {
+        let store = makeStore()
+        let document = try store.loadOrCreate(name: "新本", defaultTemplate: .grid)
+
+        XCTAssertEqual(document.name, "新本")
+        XCTAssertEqual(document.pages.count, 1)
+        XCTAssertEqual(document.pages[0].template, .grid)
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: store.directory.appendingPathComponent("notebook.json").path
+        ))
+    }
+
+    func testLoadOrCreateIsIdempotent() throws {
+        let store = makeStore()
+        let first = try store.loadOrCreate(name: "本子", defaultTemplate: .lined)
+        let second = try store.loadOrCreate(name: "别的名字", defaultTemplate: .grid)
+
+        XCTAssertEqual(first.id, second.id)
+        XCTAssertEqual(second.name, "本子", "已存在的文档不应被新名称覆盖")
+        XCTAssertEqual(second.pages.count, 1)
+    }
+
+    func testDrawingRoundTrip() throws {
+        let store = makeStore()
+        let pageID = UUID()
+        let drawing = PKDrawing(strokes: [])
+        try store.saveDrawing(drawing, pageID: pageID)
+
+        let loaded = store.loadDrawing(pageID: pageID)
+
+        XCTAssertEqual(loaded.strokes.count, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.drawingURL(pageID: pageID).path))
+    }
+
+    func testMissingDrawingLoadsEmpty() {
+        let store = makeStore()
+        XCTAssertTrue(store.loadDrawing(pageID: UUID()).strokes.isEmpty)
+    }
+
+    func testDocumentDecodingFromVersion1WithoutLastOpenedPage() throws {
+        let json = """
+        {
+          "version": 1,
+          "id": "22222222-2222-2222-2222-222222222222",
+          "name": "旧文档",
+          "pages": [
+            { "id": "33333333-3333-3333-3333-333333333333", "template": "dotted",
+              "createdAt": "2026-01-01T00:00:00Z", "modifiedAt": "2026-01-01T00:00:00Z" }
+          ]
+        }
+        """
+        let document = try JSONDecoder.library.decode(NotebookDocument.self, from: Data(json.utf8))
+
+        XCTAssertEqual(document.pages.count, 1)
+        XCTAssertEqual(document.pages[0].template, .dotted)
+        XCTAssertNil(document.lastOpenedPageID)
+    }
+
+    // MARK: 页面操作
+
+    func testInitialModelHasOnePageAndSelectsIt() {
+        let model = makeModel()
+
+        XCTAssertEqual(model.pages.count, 1)
+        XCTAssertEqual(model.currentPageID, model.pages[0].id)
+        XCTAssertNil(model.lastError)
+    }
+
+    func testAddPageAfterCurrent() {
+        let model = makeModel()
+        let first = model.pages[0]
+
+        let page = model.addPage(after: first.id, template: .cornell)
+
+        XCTAssertEqual(model.pages.count, 2)
+        XCTAssertEqual(model.pages[1].id, page.id)
+        XCTAssertEqual(model.pages[1].template, .cornell)
+        XCTAssertEqual(model.currentPageID, page.id)
+    }
+
+    func testDeletePageRemovesDrawingFile() {
+        let model = makeModel()
+        let second = model.addPage(after: model.pages[0].id, template: .grid)
+        let store = makeStore()
+        try? store.saveDrawing(PKDrawing(), pageID: second.id)
+
+        model.deletePage(second.id)
+
+        XCTAssertEqual(model.pages.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.drawingURL(pageID: second.id).path))
+    }
+
+    func testCannotDeleteLastPage() {
+        let model = makeModel()
+        model.deletePage(model.pages[0].id)
+
+        XCTAssertEqual(model.pages.count, 1, "笔记本至少保留一页")
+    }
+
+    func testDuplicatePageCopiesTemplateAndDrawing() {
+        let model = makeModel()
+        model.setTemplate(.dotted, for: model.pages[0].id)
+
+        let copy = model.duplicatePage(model.pages[0].id)
+
+        XCTAssertEqual(model.pages.count, 2)
+        XCTAssertEqual(copy?.template, .dotted)
+        XCTAssertNotEqual(copy?.id, model.pages[0].id)
+    }
+
+    func testMovePageReorders() {
+        let model = makeModel()
+        let second = model.addPage(after: model.pages[0].id, template: .grid)
+        let third = model.addPage(after: second.id, template: .blank)
+
+        model.movePage(from: third.id, toIndex: 0)
+
+        XCTAssertEqual(model.pages.map(\.id), [third.id, model.pages[0].id, second.id])
+    }
+
+    // MARK: 保存
+
+    func testSaveNowWritesDocumentAndDrawings() {
+        let model = makeModel()
+        let pageID = model.pages[0].id
+        model.updateDrawing(PKDrawing(), pageID: pageID)
+
+        model.saveNow()
+
+        let store = makeStore()
+        XCTAssertFalse(model.isDirty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.drawingURL(pageID: pageID).path))
+
+        let reloaded = makeModel()
+        XCTAssertEqual(reloaded.pages.count, 1)
+    }
+
+    func testLastOpenedPagePersists() {
+        let model = makeModel()
+        let second = model.addPage(after: model.pages[0].id, template: .grid)
+        model.saveNow()
+
+        let reloaded = makeModel()
+
+        XCTAssertEqual(reloaded.currentPageID, second.id, "重开应回到上次浏览的页面")
+    }
+
+    func testPageOrderPersists() {
+        let model = makeModel()
+        let second = model.addPage(after: model.pages[0].id, template: .grid)
+        model.saveNow()
+
+        let reloaded = makeModel()
+
+        XCTAssertEqual(reloaded.pages.map(\.id), model.pages.map(\.id))
+        XCTAssertEqual(reloaded.pages[1].id, second.id)
+    }
+}

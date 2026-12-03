@@ -11,6 +11,9 @@ struct RootView: View {
             LibraryView()
                 .navigationDestination(for: Notebook.self) { notebook in
                     EditorView(notebook: notebook)
+                        .onDisappear {
+                            library.refreshFromDisk()
+                        }
                 }
         }
         .environment(library)

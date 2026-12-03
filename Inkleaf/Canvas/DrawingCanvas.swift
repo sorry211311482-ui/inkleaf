@@ -1,0 +1,166 @@
+import SwiftUI
+import Observation
+import PencilKit
+
+// MARK: - 工具状态
+
+/// 画笔种类。橡皮擦单独用 isEraser 表示，避免与 PKInkingTool 混淆。
+enum PenKind: String, CaseIterable, Identifiable {
+    case pen
+    case ballpoint
+    case pencil
+    case marker
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .pen: return "钢笔"
+        case .ballpoint: return "圆珠笔"
+        case .pencil: return "铅笔"
+        case .marker: return "荧光笔"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .pen: return "pencil.tip"
+        case .ballpoint: return "pen.line.tool"
+        case .pencil: return "pencil"
+        case .marker: return "highlighter"
+        }
+    }
+
+    var inkType: PKInkingTool.InkType {
+        switch self {
+        case .pen: return .pen
+        case .ballpoint: return .ballpoint
+        case .pencil: return .pencil
+        case .marker: return .marker
+        }
+    }
+}
+
+/// 画笔设置：种类、颜色、粗细。每种笔各自记住颜色与粗细。
+struct PenSettings: Equatable {
+    var color: Color
+    /// 线宽，单位与 PencilKit 一致。
+    var width: CGFloat
+
+    static let defaults: [PenKind: PenSettings] = [
+        .pen: PenSettings(color: .black, width: 3),
+        .ballpoint: PenSettings(color: .black, width: 2),
+        .pencil: PenSettings(color: .init(white: 0.25), width: 4),
+        .marker: PenSettings(color: .yellow, width: 18)
+    ]
+
+    static func presetWidths(for kind: PenKind) -> [CGFloat] {
+        switch kind {
+        case .pen: return [1.5, 3, 6]
+        case .ballpoint: return [1, 2, 4]
+        case .pencil: return [2, 4, 8]
+        case .marker: return [10, 18, 28]
+        }
+    }
+}
+
+/// 编辑器的书写工具状态。
+@Observable
+final class DrawingToolState {
+    var kind: PenKind = .pen
+    var isEraser = false
+    var eraserWidth: CGFloat = 20
+
+    private var settings: [PenKind: PenSettings] = PenSettings.defaults
+
+    func settings(for kind: PenKind) -> PenSettings {
+        settings[kind] ?? PenSettings.defaults[kind] ?? PenSettings(color: .black, width: 3)
+    }
+
+    func update(color: Color, for kind: PenKind) {
+        var current = settings(for: kind)
+        current.color = color
+        settings[kind] = current
+    }
+
+    func update(width: CGFloat, for kind: PenKind) {
+        var current = settings(for: kind)
+        current.width = width
+        settings[kind] = current
+    }
+
+    /// 当前应使用的 PencilKit 工具。
+    var tool: any PKTool {
+        if isEraser {
+            return PKEraserTool(.bitmap, width: eraserWidth)
+        }
+        let s = settings(for: kind)
+        return PKInkingTool(kind.inkType, color: UIColor(s.color), width: s.width)
+    }
+
+    /// 选一块颜色或笔时，自动切回书写状态。
+    func select(_ kind: PenKind) {
+        self.kind = kind
+        isEraser = false
+    }
+}
+
+// MARK: - 画布
+
+/// PencilKit 画布的 SwiftUI 封装。
+/// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
+/// - 手指绘图可在设置中开启。
+struct DrawingCanvas: UIViewRepresentable {
+    let pageID: UUID
+    let initialDrawing: PKDrawing
+    let tool: any PKTool
+    var fingerDrawingEnabled: Bool
+    let onDrawingChanged: (PKDrawing) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onDrawingChanged: onDrawingChanged)
+    }
+
+    func makeUIView(context: Context) -> PKCanvasView {
+        let view = PKCanvasView()
+        view.delegate = context.coordinator
+        view.drawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.alwaysBounceVertical = false
+        view.alwaysBounceHorizontal = false
+        view.minimumZoomScale = 1
+        view.maximumZoomScale = 1
+        view.isScrollEnabled = false         // 滚动交给外层 ScrollView
+        view.tool = tool
+        view.drawing = initialDrawing
+        context.coordinator.canvas = view
+        context.coordinator.pageID = pageID
+        return view
+    }
+
+    func updateUIView(_ view: PKCanvasView, context: Context) {
+        view.tool = tool
+        let policy: PKCanvasViewDrawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
+        if view.drawingPolicy != policy {
+            view.drawingPolicy = policy
+        }
+        if context.coordinator.pageID != pageID {
+            context.coordinator.pageID = pageID
+        }
+    }
+
+    final class Coordinator: NSObject, PKCanvasViewDelegate {
+        var canvas: PKCanvasView?
+        var pageID: UUID?
+        private let onDrawingChanged: (PKDrawing) -> Void
+
+        init(onDrawingChanged: @escaping (PKDrawing) -> Void) {
+            self.onDrawingChanged = onDrawingChanged
+        }
+
+        func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+            onDrawingChanged(canvasView.drawing)
+        }
+    }
+}

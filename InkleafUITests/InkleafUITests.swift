@@ -303,6 +303,77 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["library.notebook.Covered"].exists)
     }
 
+    // MARK: - 编辑器
+
+    func testOpenEditorShowsPageAndToolbar() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Editable", in: app)
+        app.descendants(matching: .any)["library.notebook.Editable"].tap()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5),
+            "编辑器应显示第一页"
+        )
+        for tool in ["tool.pen", "tool.ballpoint", "tool.pencil", "tool.marker", "tool.eraser"] {
+            XCTAssertTrue(app.buttons[tool].exists, "工具栏应有 \(tool)")
+        }
+        XCTAssertTrue(app.buttons["tool.color"].exists)
+        XCTAssertTrue(app.buttons["tool.width"].exists)
+    }
+
+    func testAddPageFromEditor() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Paging", in: app)
+        app.descendants(matching: .any)["library.notebook.Paging"].tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.addPage"].tap()
+        app.buttons["newPage.template.grid"].tap()
+        app.buttons["newPage.add"].tap()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5),
+            "添加后应出现第二页"
+        )
+    }
+
+    func testPagesPanelJumpsAndDuplicates() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Panels", in: app)
+        app.descendants(matching: .any)["library.notebook.Panels"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.addPage"].tap()
+        app.buttons["newPage.add"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.pages"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["pages.page.1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["pages.page.2"].exists)
+
+        app.buttons["pages.duplicate.1"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["pages.page.3"].waitForExistence(timeout: 5))
+    }
+
+    func testEditorPageCountReflectedOnShelf() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Counter", in: app)
+        app.descendants(matching: .any)["library.notebook.Counter"].tap()
+
+        app.buttons["editor.addPage"].tap()
+        app.buttons["newPage.add"].tap()
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["library.toggleView"].tap()
+
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '2 页'")).firstMatch
+                .waitForExistence(timeout: 5),
+            "返回书架后列表视图应显示 2 页"
+        )
+    }
+
 extension XCUIElement {
     func clearText() {
         guard let current = value as? String, !current.isEmpty else { return }

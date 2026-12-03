@@ -1,0 +1,184 @@
+import Foundation
+import Observation
+import PencilKit
+
+/// 编辑器模型：加载笔记本文档、管理页面与笔迹、负责自动保存。
+@Observable
+final class EditorModel {
+    let notebookID: UUID
+    private(set) var document: NotebookDocument
+    private(set) var drawings: [UUID: PKDrawing] = [:]
+    private(set) var currentPageID: UUID?
+    private(set) var lastError: String?
+    /// 有未落盘的修改。
+    private(set) var isDirty = false
+
+    @ObservationIgnored private let store: NotebookStore
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var dirtyPages: Set<UUID> = []
+
+    init(
+        notebook: Notebook,
+        store: NotebookStore? = nil,
+        loadDrawings: Bool = true
+    ) {
+        self.notebookID = notebook.id
+        let resolvedStore = store ?? NotebookStore(notebookID: notebook.id)
+        self.store = resolvedStore
+
+        do {
+            let document = try resolvedStore.loadOrCreate(
+                name: notebook.name,
+                defaultTemplate: notebook.paper
+            )
+            self.document = document
+            self.currentPageID = document.lastOpenedPageID ?? document.pages.first?.id
+            if loadDrawings {
+                var loaded: [UUID: PKDrawing] = [:]
+                for page in document.pages {
+                    loaded[page.id] = resolvedStore.loadDrawing(pageID: page.id)
+                }
+                self.drawings = loaded
+            }
+        } catch {
+            let fallback = NotebookDocument(
+                id: notebook.id,
+                name: notebook.name,
+                pages: [Page(template: notebook.paper)]
+            )
+            self.document = fallback
+            self.currentPageID = fallback.pages.first?.id
+            self.lastError = "无法打开笔记本：\(error.localizedDescription)"
+        }
+    }
+
+    var pages: [Page] { document.pages }
+
+    func drawing(for pageID: UUID) -> PKDrawing {
+        drawings[pageID] ?? PKDrawing()
+    }
+
+    func index(of pageID: UUID) -> Int? {
+        document.pages.firstIndex(where: { $0.id == pageID })
+    }
+
+    // MARK: 编辑
+
+    func updateDrawing(_ drawing: PKDrawing, pageID: UUID) {
+        drawings[pageID] = drawing
+        if let index = index(of: pageID) {
+            document.pages[index].modifiedAt = Date()
+        }
+        dirtyPages.insert(pageID)
+        isDirty = true
+        scheduleSave()
+    }
+
+    func setCurrentPage(_ pageID: UUID) {
+        guard currentPageID != pageID else { return }
+        currentPageID = pageID
+        document.lastOpenedPageID = pageID
+        scheduleSave()
+    }
+
+    /// 在当前页之后插入新页。
+    @discardableResult
+    func addPage(after pageID: UUID?, template: PaperTemplate) -> Page {
+        let page = Page(template: template)
+        if let pageID, let index = index(of: pageID) {
+            document.pages.insert(page, at: index + 1)
+        } else {
+            document.pages.append(page)
+        }
+        drawings[page.id] = PKDrawing()
+        currentPageID = page.id
+        document.lastOpenedPageID = page.id
+        markStructureChanged()
+        return page
+    }
+
+    /// 删除页面；至少保留一页。
+    func deletePage(_ pageID: UUID) {
+        guard document.pages.count > 1,
+              let index = index(of: pageID)
+        else { return }
+        let resolvedStore = store
+        document.pages.remove(at: index)
+        drawings[pageID] = nil
+        try? FileManager.default.removeItem(at: resolvedStore.drawingURL(pageID: pageID))
+        if currentPageID == pageID {
+            currentPageID = document.pages[min(index, document.pages.count - 1)].id
+        }
+        document.lastOpenedPageID = currentPageID
+        markStructureChanged()
+    }
+
+    /// 复制页面（连同笔迹）。
+    @discardableResult
+    func duplicatePage(_ pageID: UUID) -> Page? {
+        guard let index = index(of: pageID) else { return nil }
+        var copy = document.pages[index]
+        copy.id = UUID()
+        copy.createdAt = Date()
+        copy.modifiedAt = copy.createdAt
+        document.pages.insert(copy, at: index + 1)
+        drawings[copy.id] = drawing(for: pageID)
+        dirtyPages.insert(copy.id)
+        currentPageID = copy.id
+        document.lastOpenedPageID = copy.id
+        markStructureChanged()
+        return copy
+    }
+
+    /// 调整页面顺序。
+    func movePage(from source: UUID, toIndex targetIndex: Int) {
+        guard let from = index(of: source),
+              document.pages.indices.contains(targetIndex),
+              from != targetIndex
+        else { return }
+        let page = document.pages.remove(at: from)
+        document.pages.insert(page, at: min(targetIndex, document.pages.count))
+        markStructureChanged()
+    }
+
+    func setTemplate(_ template: PaperTemplate, for pageID: UUID) {
+        guard let index = index(of: pageID) else { return }
+        document.pages[index].template = template
+        document.pages[index].modifiedAt = Date()
+        markStructureChanged()
+    }
+
+    // MARK: 保存
+
+    private func markStructureChanged() {
+        isDirty = true
+        scheduleSave()
+    }
+
+    /// 防抖：最后一次修改 1 秒后写盘。
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    /// 立即写盘（应用进入后台或离开编辑器时调用）。
+    func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        do {
+            try store.save(document)
+            for pageID in dirtyPages {
+                try store.saveDrawing(drawing(for: pageID), pageID: pageID)
+            }
+            dirtyPages.removeAll()
+            isDirty = false
+            lastError = nil
+        } catch {
+            lastError = "保存失败：\(error.localizedDescription)"
+        }
+    }
+}

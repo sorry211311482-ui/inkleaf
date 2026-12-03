@@ -1,33 +1,312 @@
 import SwiftUI
+import PencilKit
 
-/// 编辑器占位页。纸张渲染与书写功能见 feature_list.json 的「编辑器」「书写」部分。
+/// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
     let notebook: Notebook
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var model: EditorModel
+    @State private var tools = DrawingToolState()
+    @State private var showingNewPage = false
+    @State private var showingPages = false
+    @State private var scrollTarget: UUID?
+
+    init(notebook: Notebook) {
+        self.notebook = notebook
+        _model = State(initialValue: EditorModel(notebook: notebook))
+    }
 
     var body: some View {
-        ZStack {
-            Color(uiColor: .secondarySystemBackground).ignoresSafeArea()
+        VStack(spacing: 0) {
+            pagesScrollView
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .navigationTitle(model.document.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    showingPages = true
+                } label: {
+                    Label("页面", systemImage: "square.grid.2x2")
+                }
+                .accessibilityIdentifier("editor.pages")
 
-            VStack(spacing: 12) {
-                CoverView(cover: notebook.cover)
-                    .frame(width: 120, height: 160)
-                Text(notebook.name)
-                    .font(.title2.bold())
-                Text("纸张：\(notebook.paper.title)")
-                    .foregroundStyle(.secondary)
-                Text("编辑器将在下一批功能中实现")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                Button {
+                    showingNewPage = true
+                } label: {
+                    Label("添加页面", systemImage: "plus.rectangle.on.rectangle")
+                }
+                .accessibilityIdentifier("editor.addPage")
             }
         }
-        .navigationTitle(notebook.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("editor.placeholder")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ToolBar(tools: tools)
+        }
+        .sheet(isPresented: $showingNewPage) {
+            NewPageSheet { template in
+                model.addPage(after: model.currentPageID, template: template)
+            }
+        }
+        .sheet(isPresented: $showingPages) {
+            PagesPanel(model: model) { pageID in
+                model.setCurrentPage(pageID)
+                scrollTarget = pageID
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { model.saveNow() }
+        }
+        .onDisappear { model.saveNow() }
+        .overlay(alignment: .bottom) {
+            if let error = model.lastError {
+                Text(error)
+                    .font(.footnote)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.red.opacity(0.15), in: Capsule())
+                    .padding(.bottom, 80)
+                    .accessibilityIdentifier("editor.error")
+            }
+        }
+    }
+
+    private var pagesScrollView: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                LazyVStack(spacing: 18) {
+                    ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                        pageView(page: page, index: index)
+                            .id(page.id)
+                    }
+
+                    Button {
+                        showingNewPage = true
+                    } label: {
+                        Label("添加页面", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 22)
+                            .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .padding(.horizontal, 20)
+                    .accessibilityIdentifier("editor.addPageInline")
+                }
+                .padding(.vertical, 16)
+            }
+            .onChange(of: scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .top) }
+                scrollTarget = nil
+            }
+        }
+    }
+
+    private func pageView(page: Page, index: Int) -> some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(uiColor: .systemBackground))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+
+            PaperBackground(template: page.template)
+
+            DrawingCanvas(
+                pageID: page.id,
+                initialDrawing: model.drawing(for: page.id),
+                tool: tools.tool,
+                fingerDrawingEnabled: false
+            ) { drawing in
+                model.updateDrawing(drawing, pageID: page.id)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .aspectRatio(0.707, contentMode: .fit)   // A4 竖版
+        .padding(.horizontal, 20)
+        .onAppear {
+            if model.currentPageID == nil {
+                model.setCurrentPage(page.id)
+            }
+        }
+        .accessibilityIdentifier("editor.page.\(index + 1)")
     }
 }
 
-#Preview {
-    NavigationStack {
-        EditorView(notebook: Notebook(name: "示例笔记本"))
+/// 底部工具栏：笔、橡皮擦、颜色、粗细。
+struct ToolBar: View {
+    @Bindable var tools: DrawingToolState
+    @State private var showingColors = false
+
+    private var current: PenSettings { tools.settings(for: tools.kind) }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(PenKind.allCases) { kind in
+                toolButton(
+                    title: kind.title,
+                    systemImage: kind.systemImage,
+                    isSelected: tools.kind == kind && !tools.isEraser,
+                    identifier: "tool.\(kind.rawValue)"
+                ) {
+                    tools.select(kind)
+                }
+            }
+
+            Divider().frame(height: 26)
+
+            toolButton(
+                title: "橡皮擦",
+                systemImage: "eraser",
+                isSelected: tools.isEraser,
+                identifier: "tool.eraser"
+            ) {
+                tools.isEraser = true
+            }
+
+            Button {
+                showingColors = true
+            } label: {
+                Circle()
+                    .fill(current.color)
+                    .frame(width: 26, height: 26)
+                    .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("tool.color")
+            .popover(isPresented: $showingColors) {
+                ColorPalette(selected: current.color) { color in
+                    tools.update(color: color, for: tools.kind)
+                    showingColors = false
+                }
+            }
+
+            Menu {
+                if tools.isEraser {
+                    ForEach([10.0, 20.0, 40.0], id: \.self) { width in
+                        Button("\(Int(width)) pt") { tools.eraserWidth = width }
+                    }
+                } else {
+                    ForEach(PenSettings.presetWidths(for: tools.kind), id: \.self) { width in
+                        Button("\(width, specifier: "%.1f") pt") {
+                            tools.update(width: width, for: tools.kind)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "lineweight")
+                    .frame(width: 34, height: 34)
+            }
+            .accessibilityIdentifier("tool.width")
+
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private func toolButton(
+        title: String,
+        systemImage: String,
+        isSelected: Bool,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18))
+                .frame(width: 40, height: 36)
+                .background(
+                    isSelected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: 6)
+                )
+                .foregroundStyle(isSelected ? .primary : .secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// 颜色选择：预设色 + 系统取色器。
+struct ColorPalette: View {
+    let selected: Color
+    let onPick: (Color) -> Void
+
+    private let presets: [Color] = [
+        .black, .init(white: 0.4), .init(white: 0.62), .white,
+        .red, .orange, .yellow, .green,
+        .teal, .blue, .indigo, .purple
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 6), spacing: 10) {
+                ForEach(Array(presets.enumerated()), id: \.offset) { _, color in
+                    Button {
+                        onPick(color)
+                    } label: {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 30, height: 30)
+                            .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("color.\(color.description)")
+                }
+            }
+
+            ColorPicker("自定义颜色", selection: Binding(
+                get: { selected },
+                set: { onPick($0) }
+            ), supportsOpacity: false)
+                .accessibilityIdentifier("color.custom")
+        }
+        .padding(18)
+        .frame(width: 300)
+    }
+}
+
+/// 添加页面的纸张选择。
+struct NewPageSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var template: PaperTemplate = .lined
+    let onConfirm: (PaperTemplate) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("纸张") {
+                    ForEach(PaperTemplate.allCases) { option in
+                        Button {
+                            template = option
+                        } label: {
+                            HStack {
+                                Label(option.title, systemImage: option.systemImage)
+                                Spacer()
+                                if template == option { Image(systemName: "checkmark") }
+                            }
+                        }
+                        .accessibilityIdentifier("newPage.template.\(option.rawValue)")
+                    }
+                }
+            }
+            .navigationTitle("添加页面")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("添加") {
+                        onConfirm(template)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("newPage.add")
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }

@@ -96,3 +96,20 @@ Inkleaf 进度日志
 
 书架部分基本完成（#5–#18）。待验证：#17 #18
 下次会话入口：编辑器 #22 起 —— PencilKit 画布、纸张渲染、页面模型与保存。
+
+## 2026-12-03 · 会话 6（编辑器第一批：画布与页面）
+
+完成：
+- Storage/NotebookStore：Documents/Notebooks/<id>.inkleaf/ 下 notebook.json + pages/<pageID>.drawing
+- NotebookDocument / Page 模型，兼容 v1 数据
+- Canvas/PaperBackground：空白、横线、方格、点阵、康奈尔五种模板（Canvas 矢量绘制）
+- Canvas/DrawingCanvas：PKCanvasView 封装，pencilOnly 防误触，pencilOnly/anyInput 可切换
+- DrawingToolState：钢笔/圆珠笔/铅笔/荧光笔，各自记住颜色与粗细；橡皮擦
+- EditorModel：加载、页面增删复制排序、防抖自动保存（1 秒）、saveNow
+- EditorView：垂直滚动多页、底部工具栏、颜色面板、粗细菜单、添加页面
+- PagesPanel：缩略图跳转、复制、删除
+- LibraryModel.refreshFromDisk：返回书架后更新页数；永久删除时清理目录；复制时复制内容目录
+- 测试：EditorModelTests 16 个，UI 测试新增 4 个（共 19 个）
+
+未实现：纸张颜色/尺寸（#24 #25）、拖拽排序（#27）、悬停与 Pencil 手势（#45–#48）
+下次会话入口：纸张颜色与尺寸（#24 #25），或直接做撤销重做与 Pencil 双击（#42–#44）

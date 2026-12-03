@@ -270,7 +270,8 @@
       "选择“方格”纸张",
       "确认新页面为方格，原页面不受影响"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "添加页面可选纸张（NewPageSheet），待验证"
   },
   {
     "id": 23,
@@ -280,7 +281,8 @@
       "分别用 5 种模板新建页面",
       "确认每种模板的线条/点阵渲染正确，放大后仍清晰"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "五种纸张模板（PaperBackground），待验证"
   },
   {
     "id": 24,
@@ -291,7 +293,8 @@
       "确认背景为深色且模板线条可见",
       "在深色纸张上用黑笔书写，确认笔迹颜色自动适配或给出提示"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "未实现（纸张颜色/尺寸/拖拽排序）"
   },
   {
     "id": 25,
@@ -302,7 +305,8 @@
       "确认页面比例正确",
       "在长卷模式中向下书写，确认页面自动向下延伸"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "未实现（纸张颜色/尺寸/拖拽排序）"
   },
   {
     "id": 26,
@@ -314,7 +318,8 @@
       "点击第 3 页缩略图",
       "确认编辑器跳转到第 3 页"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "页面面板可跳转与复制（PagesPanel），待验证"
   },
   {
     "id": 27,
@@ -326,7 +331,8 @@
       "确认页面顺序改变，内容跟随移动",
       "重启应用后顺序保持"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "未实现（纸张颜色/尺寸/拖拽排序）"
   },
   {
     "id": 28,
