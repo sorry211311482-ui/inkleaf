@@ -72,7 +72,7 @@ struct EditorView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ToolBar(tools: tools, controller: controller)
+            ToolBar(tools: tools, controller: controller, settings: settings)
         }
 
         .sheet(isPresented: $showingNewPage) {
@@ -192,6 +192,8 @@ struct EditorView: View {
 struct ToolBar: View {
     @Bindable var tools: DrawingToolState
     let controller: CanvasController
+    let settings: AppSettings
+    @Environment(\.self) private var environment
     @State private var showingColors = false
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
@@ -323,6 +325,40 @@ struct ToolBar: View {
             }
             .disabled(showsLassoControls)
             .accessibilityIdentifier("tool.width")
+
+            Divider().frame(height: 26)
+
+            Button("添加到收藏笔", systemImage: "star") {
+                settings.addFavoritePen(FavoritePen(kind: tools.kind, width: current.width,
+                                                    color: current.color.resolve(in: environment)))
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .frame(width: 40, height: 36)
+            .disabled(tools.mode != .ink)
+            .accessibilityIdentifier("tool.favorite.add")
+
+            ForEach(settings.favoritePens) { favorite in
+                Button {
+                    tools.select(favorite)
+                } label: {
+                    Image(systemName: favorite.kind.systemImage)
+                        .frame(width: 40, height: 36)
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle().fill(favorite.color)
+                                .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                                .frame(width: 11, height: 11)
+                                .padding(3)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("收藏笔，\(favorite.kind.title)")
+                .accessibilityValue("\(favorite.width, specifier: "%g") pt")
+                .accessibilityIdentifier("tool.favorite.\(favorite.id.uuidString)")
+                .contextMenu {
+                    Button("取消收藏", role: .destructive) { settings.removeFavoritePen(favorite.id) }
+                }
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

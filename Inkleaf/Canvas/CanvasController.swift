@@ -55,6 +55,7 @@ final class AppSettings {
         static let fingerDrawing = "settings.fingerDrawing"
         static let pencilDoubleTap = "settings.pencilDoubleTap"
         static let scrollDirection = "settings.scrollDirection"
+        static let favoritePens = "settings.favoritePens"
     }
 
     /// 允许手指绘图（真机默认关闭，模拟器默认开启）。
@@ -67,10 +68,20 @@ final class AppSettings {
         didSet { defaults.set(pencilDoubleTap.rawValue, forKey: Key.pencilDoubleTap) }
     }
 
+    private(set) var favoritePens: [FavoritePen] {
+        didSet {
+            if let data = try? JSONEncoder().encode(favoritePens) {
+                defaults.set(data, forKey: Key.favoritePens)
+            }
+        }
+    }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        favoritePens = defaults.data(forKey: Key.favoritePens)
+            .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []
         if defaults.object(forKey: Key.fingerDrawing) == nil {
             fingerDrawingEnabled = RuntimeEnvironment.isSimulator
         } else {
@@ -78,5 +89,14 @@ final class AppSettings {
         }
         let raw = defaults.string(forKey: Key.pencilDoubleTap) ?? ""
         pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .toggleEraser
+    }
+
+    func addFavoritePen(_ pen: FavoritePen) {
+        guard !favoritePens.contains(where: { $0.hasSameSettings(as: pen) }) else { return }
+        favoritePens.append(pen)
+    }
+
+    func removeFavoritePen(_ id: UUID) {
+        favoritePens.removeAll { $0.id == id }
     }
 }
