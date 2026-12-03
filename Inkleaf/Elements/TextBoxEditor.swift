@@ -64,6 +64,7 @@ struct TextBoxSelection: View {
     let pageID: UUID
     let pageSize: CGSize
     let onChange: (TextElement) -> Void
+    let onEdit: () -> Void
 
     @GestureState private var movement: CGSize = .zero
     @GestureState private var widthChange: CGFloat = 0
@@ -73,6 +74,7 @@ struct TextBoxSelection: View {
         TextBoxLabel(box: preview)
             .contentShape(Rectangle())
             .gesture(drag)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { onEdit() })
             .accessibilityIdentifier("editor.text.selected")
             .overlay(Rectangle().strokeBorder(Color.accentColor))
             .overlay(alignment: .trailing) {
@@ -122,6 +124,7 @@ struct TextBoxEditor: UIViewRepresentable {
         view.font = .systemFont(ofSize: TextElement.fontSize)
         view.textColor = UIColor(box.color.color)
         view.attributedText = box.attributedText
+        view.selectedRange = NSRange(location: box.text.utf16.count, length: 0)
         view.backgroundColor = .clear
         view.isScrollEnabled = false
         view.delegate = context.coordinator

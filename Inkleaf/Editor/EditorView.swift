@@ -26,6 +26,7 @@ struct EditorView: View {
     private struct TextDraft {
         let pageID: UUID
         var element: TextElement
+        var replacesExisting = false
     }
 
     init(notebook: Notebook) {
@@ -154,7 +155,7 @@ struct EditorView: View {
         GeometryReader { geometry in
             let pageWidth = max(1, geometry.size.width - 40)
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
-                           historyController: controller,
+                           historyController: textDraft == nil ? controller : nil,
                            scrollEnabled: tools.mode != .transform && tools.mode != .shape && textSelection == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled) {
                 LazyVStack(spacing: 18) {
@@ -187,6 +188,11 @@ struct EditorView: View {
     private func pageView(page: Page, index: Int, width: CGFloat) -> some View {
         let currentIndex = scrollPageID.flatMap(model.index(of:)) ?? 0
         let renderingZoom = abs(currentIndex - index) <= 1 ? zoom : 1
+        let editingID = textDraft?.pageID == page.id ? textDraft?.element.id : nil
+        let hasText = page.elements.contains {
+            if case .text = $0 { return true }
+            return false
+        }
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(page.paperFormat.color.surface)
@@ -199,7 +205,7 @@ struct EditorView: View {
 
             PageElementsView(elements: page.elements,
                              selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [],
-                             hiddenTextID: selectedText(on: page)?.id)
+                             hiddenTextID: editingID ?? selectedText(on: page)?.id)
 
             DrawingCanvas(
                 pageID: page.id,
@@ -213,7 +219,9 @@ struct EditorView: View {
                 controller: controller,
                 onPencilTap: handlePencilTap,
                 onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
-                onLassoTrace: tools.mode == .lasso ? { selectShapes(on: page.id, enclosedBy: $0) } : nil
+                onLassoTrace: tools.mode == .lasso ? { selectShapes(on: page.id, enclosedBy: $0) } : nil,
+                textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
+                onEditText: { editText($0, on: page.id) }
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
             }
@@ -243,6 +251,16 @@ struct EditorView: View {
         return box
     }
 
+    private func textBox(on page: Page, at point: CGPoint) -> TextElement? {
+        for element in page.elements.reversed() {
+            if case .text(let box) = element,
+               CGRect(origin: box.origin, size: CGSize(width: box.width, height: box.displayHeight)).contains(point) {
+                return box
+            }
+        }
+        return nil
+    }
+
     private func textLayer(on page: Page, width: CGFloat) -> some View {
         let selected = selectedText(on: page)
         return ZStack(alignment: .topLeading) {
@@ -255,26 +273,30 @@ struct EditorView: View {
                 })
 
             ForEach(page.elements) { element in
-                if case .text(let box) = element, box.id != selected?.id {
+                if case .text(let box) = element, box.id != selected?.id, box.id != textDraft?.element.id {
                     Color.clear
                         .frame(width: box.width, height: box.displayHeight)
                         .contentShape(Rectangle())
-                        .onTapGesture {
-                            finishText()
-                            textSelection = (page.id, box.id)
-                        }
+                        .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { taps in
+                            switch taps {
+                            case .first: editText(box, on: page.id)
+                            case .second:
+                                finishText()
+                                textSelection = (page.id, box.id)
+                            }
+                        })
                         .offset(x: box.origin.x, y: box.origin.y)
                 }
             }
 
             if let selected {
                 TextBoxSelection(box: selected, pageID: page.id,
-                                 pageSize: CGSize(width: width, height: page.height(forWidth: width))) { box in
+                                 pageSize: CGSize(width: width, height: page.height(forWidth: width)), onChange: { box in
                     let canvas = canvasViewport.canvas(for: page.id)
                     model.updateElement(.text(box), on: page.id, undoManager: canvas?.undoManager)
                     controller.canvas = canvas
                     controller.bump()
-                }
+                }, onEdit: { editText(selected, on: page.id) })
             }
 
             if let draft = textDraft, draft.pageID == page.id {
@@ -299,10 +321,27 @@ struct EditorView: View {
         textDraft = TextDraft(pageID: page.id, element: element)
     }
 
+    private func editText(_ box: TextElement, on pageID: UUID) {
+        finishText()
+        tools.select(.text)
+        textSelection = nil
+        textDraft = TextDraft(pageID: pageID, element: box, replacesExisting: true)
+    }
+
     private func finishText() {
         guard let draft = textDraft else { return }
         textDraft = nil
-        if !draft.element.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let empty = draft.element.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if draft.replacesExisting {
+            let canvas = canvasViewport.canvas(for: draft.pageID)
+            if empty {
+                model.removeElement(draft.element.id, on: draft.pageID, undoManager: canvas?.undoManager)
+            } else {
+                model.updateElement(.text(draft.element), on: draft.pageID, undoManager: canvas?.undoManager)
+            }
+            controller.canvas = canvas
+            controller.bump()
+        } else if !empty {
             addElement(.text(draft.element), to: draft.pageID)
         }
     }
@@ -396,7 +435,7 @@ struct ToolBar: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
-            .disabled(!(controller.revision >= 0 && controller.canUndo))
+            .disabled(textFormatting != nil || !(controller.revision >= 0 && controller.canUndo))
             .accessibilityLabel("撤销")
             .accessibilityIdentifier("tool.undo")
 
@@ -407,7 +446,7 @@ struct ToolBar: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
-            .disabled(!(controller.revision >= 0 && controller.canRedo))
+            .disabled(textFormatting != nil || !(controller.revision >= 0 && controller.canRedo))
             .accessibilityLabel("重做")
             .accessibilityIdentifier("tool.redo")
 

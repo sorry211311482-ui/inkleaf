@@ -243,3 +243,8 @@ Inkleaf 进度日志
 - 验证环境：iPadOS 27.2 模拟器（iPad (A16)，SIM_UDID=866504D5-53F3-4D72-AF9C-6200F9A1905F）。新增用例全部通过。
 - 已知基线失败（与本次改动无关，在 090c27a 的干净基线上复现）：LibraryModelTests.testSnapshotRoundTrip、LibraryModelTests.testSortByNameAndCreated，以及依赖 library.emptyState.create 的若干 UI 测试在 iOS 27 上找不到该标识（空状态按钮标识为 library.emptyState）。页面排序测试已由 #7 修复。
 - 只改书架层：Inkleaf/Library/LibraryModel.swift、Inkleaf/Library/LibraryView.swift、InkleafTests/LibraryModelTests.swift、InkleafUITests/InkleafUITests.swift。
+
+## 2026-12-03 · 编辑已有文本框（#68）
+
+- 在钢笔或文本模式下双击已有文本框可就地编辑。修改沿用原元素和已有格式，完成后可撤销和重做。输入时暂停页面撤销和重做。
+- iPadOS 27.2 模拟器验证双击、向已有富文本追加字符、原位置和六项样式保留、撤销和重做、退出后重开、正常书写和已选中文本框的双击入口。
