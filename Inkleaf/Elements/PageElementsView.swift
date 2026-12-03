@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PageElementsView: View {
     let elements: [PageElement]
+    let imageURL: (UUID) -> URL
     var selectedIDs: Set<UUID> = []
     var hiddenTextID: UUID?
 
@@ -25,6 +26,8 @@ struct PageElementsView: View {
                             .offset(x: box.origin.x, y: box.origin.y)
                             .accessibilityIdentifier("page.text.\(box.id.uuidString)")
                     }
+                case .image(let image):
+                    PageImageView(image: image, assetURL: imageURL(image.assetID))
                 }
             }
         }

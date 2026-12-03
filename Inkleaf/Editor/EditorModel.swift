@@ -70,6 +70,16 @@ final class EditorModel {
         replaceElements(document.pages[index].elements + [element], on: pageID, undoManager: undoManager)
     }
 
+    func imageURL(assetID: UUID) -> URL { store.imageURL(assetID: assetID) }
+
+    func insertImage(_ data: Data, frame: CGRect, on pageID: UUID, undoManager: UndoManager?) throws -> ImageElement? {
+        guard index(of: pageID) != nil else { return nil }
+        let image = ImageElement(assetID: UUID(), frame: frame)
+        try store.saveImage(data, assetID: image.assetID)
+        addElement(.image(image), to: pageID, undoManager: undoManager)
+        return image
+    }
+
     func updateElement(_ element: PageElement, on pageID: UUID, undoManager: UndoManager?) {
         guard let index = index(of: pageID) else { return }
         var elements = document.pages[index].elements

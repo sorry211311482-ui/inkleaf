@@ -123,7 +123,7 @@ enum RuntimeEnvironment {
 @Observable
 final class DrawingToolState {
     enum Mode {
-        case ink, eraser, lasso, transform, shape, text
+        case ink, eraser, lasso, transform, shape, text, image
     }
 
     private(set) var kind: PenKind = .pen
@@ -159,7 +159,7 @@ final class DrawingToolState {
             return PKInkingTool(kind.inkType, color: UIColor(pen.inkColor(on: paperColor)), width: pen.width)
         case .eraser:
             return PKEraserTool(.bitmap, width: eraserWidth)
-        case .lasso, .transform, .shape, .text:
+        case .lasso, .transform, .shape, .text, .image:
             return PKLassoTool()
         }
     }
@@ -216,6 +216,12 @@ final class CanvasViewport {
 
     func canvas(for pageID: UUID) -> PKCanvasView? {
         pages.allObjects.first { $0.pageID == pageID }?.canvas
+    }
+
+    func visibleRegion(for pageID: UUID) -> CGRect? {
+        guard let page = pages.allObjects.first(where: { $0.pageID == pageID }) else { return nil }
+        let region = visibleRegion(in: page)
+        return region.isEmpty ? nil : region
     }
 
     func updateDrawingRegions() {

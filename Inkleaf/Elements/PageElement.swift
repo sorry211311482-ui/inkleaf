@@ -3,11 +3,13 @@ import SwiftUI
 enum PageElement: Codable, Hashable, Identifiable {
     case shape(ShapeElement)
     case text(TextElement)
+    case image(ImageElement)
 
     var id: UUID {
         switch self {
         case .shape(let shape): return shape.id
         case .text(let text): return text.id
+        case .image(let image): return image.id
         }
     }
 }

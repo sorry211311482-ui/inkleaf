@@ -1,5 +1,7 @@
 import SwiftUI
 import PencilKit
+import PhotosUI
+import ImageIO
 
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
@@ -22,6 +24,17 @@ struct EditorView: View {
     @State private var textDraft: TextDraft?
     @State private var textSelection: (pageID: UUID, id: UUID)?
     @State private var textFormatting = TextFormattingController()
+    @State private var imageSelection: (pageID: UUID, id: UUID)?
+    @State private var imageTarget: ImageInsertionTarget?
+    @State private var showingPhotoPicker = false
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var showingImageError = false
+
+    private struct ImageInsertionTarget {
+        let pageID: UUID
+        let region: CGRect
+        let previousMode: DrawingToolState.Mode
+    }
 
     private struct TextDraft {
         let pageID: UUID
@@ -59,6 +72,15 @@ struct EditorView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("editor.zoom")
 
+                Menu {
+                    Button("照片", systemImage: "photo", action: choosePhoto)
+                        .accessibilityIdentifier("editor.insert.photo")
+                } label: {
+                    Label("插入", systemImage: "plus.circle")
+                }
+                .disabled(selectedPhoto != nil)
+                .accessibilityIdentifier("editor.insert")
+
                 Button {
                     showingPages = true
                 } label: {
@@ -85,6 +107,16 @@ struct EditorView: View {
             ToolBar(tools: tools, controller: controller, settings: settings,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
                     textFormatting: textDraft == nil ? nil : textFormatting)
+        }
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto,
+                      matching: .images, preferredItemEncoding: .current)
+        .task(id: selectedPhoto) {
+            if let selectedPhoto, let imageTarget {
+                await importPhoto(selectedPhoto, target: imageTarget)
+            }
+        }
+        .alert("无法插入图片", isPresented: $showingImageError) {
+            Button("好", role: .cancel) {}
         }
 
         .sheet(isPresented: $showingNewPage) {
@@ -115,6 +147,7 @@ struct EditorView: View {
         }
         .onChange(of: tools.mode) { _, mode in
             if mode != .lasso { shapeSelection = nil }
+            if mode != .image { imageSelection = nil }
             if mode != .text {
                 finishText()
                 textSelection = nil
@@ -182,6 +215,7 @@ struct EditorView: View {
             if let pageID { model.setCurrentPage(pageID) }
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
             if pageID != textSelection?.pageID { textSelection = nil }
+            if pageID != imageSelection?.pageID { imageSelection = nil }
         }
     }
 
@@ -203,7 +237,7 @@ struct EditorView: View {
 
             PaperBackground(template: page.template, color: page.paperFormat.color)
 
-            PageElementsView(elements: page.elements,
+            PageElementsView(elements: page.elements, imageURL: model.imageURL(assetID:),
                              selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [],
                              hiddenTextID: editingID ?? selectedText(on: page)?.id)
 
@@ -238,9 +272,87 @@ struct EditorView: View {
             if tools.mode == .text {
                 textLayer(on: page, width: width)
             }
+
+            if tools.mode == .image {
+                imageLayer(on: page)
+            }
         }
         .frame(width: width, height: page.height(forWidth: width))
         .frame(maxWidth: .infinity)
+    }
+
+    private func choosePhoto() {
+        guard let pageID = scrollPageID ?? model.currentPageID, let region = canvasViewport.visibleRegion(for: pageID) else {
+            return
+        }
+        finishText()
+        imageTarget = ImageInsertionTarget(pageID: pageID, region: region, previousMode: tools.mode)
+        showingPhotoPicker = true
+    }
+
+    private func importPhoto(_ photo: PhotosPickerItem, target: ImageInsertionTarget) async {
+        defer {
+            if selectedPhoto == photo { selectedPhoto = nil }
+        }
+        do {
+            guard let data = try await photo.loadTransferable(type: Data.self) else {
+                showingImageError = true
+                return
+            }
+            let size = await Task.detached(priority: .userInitiated) { () -> CGSize? in
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let preview = ImageElement.preview(from: source, maximumSize: 512) else { return nil }
+                return CGSize(width: preview.width, height: preview.height)
+            }.value
+            try Task.checkCancellation()
+            guard let size else {
+                showingImageError = true
+                return
+            }
+            let region = target.region
+            let scale = min(region.width * 0.6 / size.width, region.height * 0.6 / size.height)
+            let width = size.width * scale
+            let height = size.height * scale
+            let frame = CGRect(x: region.midX - width / 2, y: region.midY - height / 2, width: width, height: height)
+            let canvas = canvasViewport.canvas(for: target.pageID)
+            guard let image = try model.insertImage(data, frame: frame, on: target.pageID,
+                                                    undoManager: canvas?.undoManager) else { return }
+            if (scrollPageID ?? model.currentPageID) == target.pageID {
+                if tools.mode == target.previousMode && textDraft == nil {
+                    tools.select(.image)
+                    imageSelection = (target.pageID, image.id)
+                }
+                controller.canvas = canvas
+                controller.bump()
+            }
+        } catch {
+            if !Task.isCancelled { showingImageError = true }
+        }
+    }
+
+    private func imageLayer(on page: Page) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear.contentShape(Rectangle()).onTapGesture { imageSelection = nil }
+
+            ForEach(page.elements) { element in
+                if case .image(let image) = element {
+                    let selected = imageSelection?.pageID == page.id && imageSelection?.id == image.id
+                    Button {
+                        imageSelection = (page.id, image.id)
+                    } label: {
+                        Rectangle()
+                            .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: image.frame.width, height: image.frame.height)
+                    .accessibilityLabel("选取图片")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("editor.image.\(image.id.uuidString)")
+                    .position(x: image.frame.midX, y: image.frame.midY)
+                }
+            }
+        }
     }
 
     private func selectedText(on page: Page) -> TextElement? {
@@ -532,6 +644,9 @@ struct ToolBar: View {
 
             toolButton(title: "文本工具", systemImage: "textformat", isSelected: tools.mode == .text,
                        identifier: "tool.text") { tools.select(.text) }
+
+            toolButton(title: "选取图片", systemImage: "photo.on.rectangle", isSelected: tools.mode == .image,
+                       identifier: "tool.image") { tools.select(.image) }
 
             if let textFormatting {
                 textFormatButtons(textFormatting)

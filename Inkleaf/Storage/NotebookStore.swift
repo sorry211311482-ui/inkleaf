@@ -143,6 +143,17 @@ struct NotebookStore {
         try drawing.dataRepresentation().write(to: drawingURL(pageID: pageID), options: .atomic)
     }
 
+    private var assetsDirectory: URL { directory.appendingPathComponent("assets", isDirectory: true) }
+
+    func imageURL(assetID: UUID) -> URL {
+        assetsDirectory.appendingPathComponent(assetID.uuidString)
+    }
+
+    func saveImage(_ data: Data, assetID: UUID) throws {
+        try FileManager.default.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
+        try data.write(to: imageURL(assetID: assetID), options: .atomic)
+    }
+
     /// 页面缩略图缓存目录。
     var thumbnailsDirectory: URL { directory.appendingPathComponent("thumbs", isDirectory: true) }
 
