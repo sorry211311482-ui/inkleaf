@@ -5,7 +5,7 @@ import PencilKit
 // MARK: - 工具状态
 
 /// 书写时可用的画笔种类。
-enum PenKind: String, CaseIterable, Identifiable {
+enum PenKind: String, CaseIterable, Codable, Identifiable {
     case pen
     case ballpoint
     case pencil
@@ -61,6 +61,37 @@ struct PenSettings: Equatable {
         case .pencil: return [2, 4, 8]
         case .marker: return [10, 18, 28]
         }
+    }
+}
+
+struct FavoritePen: Codable, Identifiable {
+    let id: UUID
+    let kind: PenKind
+    let width: CGFloat
+    private let red: Float
+    private let green: Float
+    private let blue: Float
+    private let opacity: Float
+
+    init(kind: PenKind, width: CGFloat, color: Color.Resolved) {
+        id = UUID()
+        self.kind = kind
+        self.width = width
+        red = color.linearRed
+        green = color.linearGreen
+        blue = color.linearBlue
+        opacity = color.opacity
+    }
+
+    var color: Color {
+        if red == 0, green == 0, blue == 0, opacity == 1 { return .black }
+        return Color(.sRGBLinear, red: Double(red), green: Double(green), blue: Double(blue),
+                     opacity: Double(opacity))
+    }
+
+    func hasSameSettings(as other: FavoritePen) -> Bool {
+        kind == other.kind && width == other.width && red == other.red
+            && green == other.green && blue == other.blue && opacity == other.opacity
     }
 }
 
@@ -135,6 +166,11 @@ final class DrawingToolState {
             kind = pen
         }
         mode = .ink
+    }
+
+    func select(_ favorite: FavoritePen) {
+        settings[favorite.kind] = PenSettings(color: favorite.color, width: favorite.width)
+        select(favorite.kind)
     }
 
     func select(_ nextMode: Mode) {
