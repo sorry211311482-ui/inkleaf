@@ -128,9 +128,10 @@ struct DrawingCanvas: UIViewRepresentable {
     let tool: any PKTool
     var fingerDrawingEnabled: Bool
     let controller: CanvasController
-    let onDrawingChanged: (PKDrawing) -> Void
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
+    /// 放在 onDrawingChanged 之前，保证尾随闭包绑定到 onDrawingChanged。
     var onPencilTap: (() -> Void)? = nil
+    let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(controller: controller, onPencilChanged: onPencilTap, onDrawingChanged: onDrawingChanged)

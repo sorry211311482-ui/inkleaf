@@ -131,3 +131,5 @@ Inkleaf 进度日志
 下次会话入口：#49 Pencil 悬停预览，或做套索 #53 起
 - 修复：CanvasController.swift 缺少 import PencilKit（PKCanvasView 找不到）。
   教训：含 UIKit/PencilKit 类型的文件都要显式 import，不能依赖其他文件的 import。
+- 修复：DrawingCanvas 的 onPencilTap 声明在 onDrawingChanged 之后，导致尾随闭包绑定到 onPencilTap。
+  已把 onPencilTap 移到 onDrawingChanged 之前。
