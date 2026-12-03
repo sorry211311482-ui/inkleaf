@@ -7,14 +7,36 @@ import PencilKit
 struct Page: Codable, Identifiable, Hashable {
     var id: UUID
     var template: PaperTemplate
+    var paperFormat: PaperFormat
+    var rollHeight: CGFloat?
     var createdAt: Date
     var modifiedAt: Date
 
-    init(template: PaperTemplate, now: Date = Date()) {
+    init(template: PaperTemplate, paperFormat: PaperFormat = PaperFormat(), now: Date = Date()) {
         self.id = UUID()
         self.template = template
+        self.paperFormat = paperFormat
         self.createdAt = now
         self.modifiedAt = now
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, template, paperFormat, rollHeight, createdAt, modifiedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        template = try container.decode(PaperTemplate.self, forKey: .template)
+        paperFormat = try container.decodeIfPresent(PaperFormat.self, forKey: .paperFormat) ?? PaperFormat()
+        rollHeight = try container.decodeIfPresent(CGFloat.self, forKey: .rollHeight)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let baseHeight = width / paperFormat.size.aspectRatio
+        return paperFormat.size == .roll ? max(baseHeight, rollHeight ?? 0) : baseHeight
     }
 }
 
@@ -78,7 +100,8 @@ struct NotebookStore {
     private var pagesDirectory: URL { directory.appendingPathComponent("pages", isDirectory: true) }
 
     /// 打开笔记本；文件不存在时按给定名称创建只有一页的新文档并写入。
-    func loadOrCreate(name: String, defaultTemplate: PaperTemplate) throws -> NotebookDocument {
+    func loadOrCreate(name: String, defaultTemplate: PaperTemplate,
+                      paperFormat: PaperFormat = PaperFormat()) throws -> NotebookDocument {
         let exists = FileManager.default.fileExists(atPath: documentURL.path)
         if exists {
             let data = try Data(contentsOf: documentURL)
@@ -87,7 +110,7 @@ struct NotebookStore {
         let document = NotebookDocument(
             id: UUID(),
             name: name,
-            pages: [Page(template: defaultTemplate)]
+            pages: [Page(template: defaultTemplate, paperFormat: paperFormat)]
         )
         try save(document)
         return document

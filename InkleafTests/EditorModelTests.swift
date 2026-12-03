@@ -83,6 +83,8 @@ final class EditorModelTests: XCTestCase {
 
         XCTAssertEqual(document.pages.count, 1)
         XCTAssertEqual(document.pages[0].template, .dotted)
+        XCTAssertEqual(document.pages[0].paperFormat, PaperFormat())
+        XCTAssertNil(document.pages[0].rollHeight)
         XCTAssertNil(document.lastOpenedPageID)
     }
 

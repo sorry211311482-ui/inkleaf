@@ -116,11 +116,12 @@ final class DrawingToolState {
     }
 
     /// 当前应使用的 PencilKit 工具。
-    var tool: any PKTool & Equatable {
+    func tool(on paperColor: PaperColor) -> any PKTool & Equatable {
         switch mode {
         case .ink:
             let pen = settings(for: kind)
-            return PKInkingTool(kind.inkType, color: UIColor(pen.color), width: pen.width)
+            let color = paperColor == .dark && pen.color == .black ? Color.white : pen.color
+            return PKInkingTool(kind.inkType, color: UIColor(color), width: pen.width)
         case .eraser:
             return PKEraserTool(.bitmap, width: eraserWidth)
         case .lasso, .transform:
@@ -169,7 +170,7 @@ final class CanvasViewport {
     }
 
     func updateDrawingRegions() {
-        for page in pages.allObjects where page.isMagnified {
+        for page in pages.allObjects where page.needsViewportLayout {
             page.layoutCanvas()
         }
     }
@@ -189,6 +190,7 @@ struct DrawingCanvas: UIViewRepresentable {
     let adjustsSelection: Bool
     let viewportZoom: CGFloat
     let viewport: CanvasViewport
+    let isRoll: Bool
     var fingerDrawingEnabled: Bool
     let controller: CanvasController
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
@@ -202,6 +204,7 @@ struct DrawingCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PageDrawingView {
         let page = PageDrawingView()
+        page.isRoll = isRoll
         let view = page.canvas
         view.drawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
         view.backgroundColor = .clear
@@ -262,7 +265,8 @@ struct DrawingCanvas: UIViewRepresentable {
         private var renderedPageSize = CGSize.zero
         weak var viewport: CanvasViewport?
 
-        var isMagnified: Bool { renderingZoom > 1 }
+        var isRoll = false
+        var needsViewportLayout: Bool { renderingZoom > 1 || isRoll }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -376,13 +380,15 @@ struct DrawingCanvas: UIViewRepresentable {
 
         func layoutCanvas() {
             guard !bounds.isEmpty else { return }
-            let visible = isMagnified ? viewport?.visibleRegion(in: self) ?? .null : .null
+            let visible = needsViewportLayout ? viewport?.visibleRegion(in: self) ?? .null : .null
+            if isRoll, visible.isEmpty { return }
             let scale = visible.isEmpty ? 1 : max(1, min(renderingZoom, viewport?.maximumBackingZoom ?? 1))
+            let cropsCanvas = scale > 1 || isRoll
             if scale == canvas.zoomScale, renderedPageSize == bounds.size,
-               (scale == 1 || renderedRegion.contains(visible)) { return }
+               (!cropsCanvas || renderedRegion.contains(visible)) { return }
 
             // The extra margin avoids resizing the PencilKit surface on every small pan.
-            let region = scale > 1 ? visible.insetBy(dx: -32, dy: -32).intersection(bounds) : bounds
+            let region = cropsCanvas ? visible.insetBy(dx: -32, dy: -32).intersection(bounds) : bounds
             let renderedSize = CGSize(width: region.width * scale, height: region.height * scale)
             canvas.bounds.size = renderedSize
             canvas.center = CGPoint(x: region.midX, y: region.midY)

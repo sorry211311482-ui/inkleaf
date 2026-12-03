@@ -91,6 +91,7 @@ struct Notebook: Codable, Identifiable, Hashable {
     var name: String
     var cover: CoverStyle
     var paper: PaperTemplate
+    var paperFormat: PaperFormat
     var createdAt: Date
     var modifiedAt: Date
     var isFavorite: Bool
@@ -102,6 +103,7 @@ struct Notebook: Codable, Identifiable, Hashable {
         name: String,
         cover: CoverStyle = .forest,
         paper: PaperTemplate = .lined,
+        paperFormat: PaperFormat = PaperFormat(),
         folderID: UUID? = nil,
         now: Date = Date()
     ) {
@@ -109,6 +111,7 @@ struct Notebook: Codable, Identifiable, Hashable {
         self.name = name
         self.cover = cover
         self.paper = paper
+        self.paperFormat = paperFormat
         self.createdAt = now
         self.modifiedAt = now
         self.isFavorite = false
@@ -117,7 +120,7 @@ struct Notebook: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, cover, paper, createdAt, modifiedAt, isFavorite, pageCount, folderID
+        case id, name, cover, paper, paperFormat, createdAt, modifiedAt, isFavorite, pageCount, folderID
     }
 
     /// 手动解码：早期版本没有 folderID 字段，缺失时按根目录处理。
@@ -127,6 +130,7 @@ struct Notebook: Codable, Identifiable, Hashable {
         name = try container.decode(String.self, forKey: .name)
         cover = try container.decode(CoverStyle.self, forKey: .cover)
         paper = try container.decode(PaperTemplate.self, forKey: .paper)
+        paperFormat = try container.decodeIfPresent(PaperFormat.self, forKey: .paperFormat) ?? PaperFormat()
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
         isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
@@ -408,6 +412,7 @@ final class LibraryModel {
         name: String,
         cover: CoverStyle,
         paper: PaperTemplate,
+        paperFormat: PaperFormat = PaperFormat(),
         folderID: UUID? = nil
     ) -> Notebook {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -415,6 +420,7 @@ final class LibraryModel {
             name: trimmed.isEmpty ? "未命名笔记本" : trimmed,
             cover: cover,
             paper: paper,
+            paperFormat: paperFormat,
             folderID: folderID
         )
         notebooks.insert(notebook, at: 0)

@@ -83,11 +83,12 @@ struct LibraryView: View {
             }
         }
         .sheet(isPresented: $showingNewNotebook) {
-            NewNotebookSheet { name, cover, paper in
+            NewNotebookSheet { name, cover, paper, paperFormat in
                 _ = library.createNotebook(
                     name: name,
                     cover: cover,
                     paper: paper,
+                    paperFormat: paperFormat,
                     folderID: folderID
                 )
             }

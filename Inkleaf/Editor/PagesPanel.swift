@@ -53,10 +53,10 @@ struct PagesPanel: View {
             } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(Color(uiColor: .systemBackground))
-                    PaperBackground(template: page.template)
+                        .fill(page.paperFormat.color.surface)
+                    PaperBackground(template: page.template, color: page.paperFormat.color)
                 }
-                .aspectRatio(0.707, contentMode: .fit)
+                .aspectRatio(page.paperFormat.size.aspectRatio, contentMode: .fit)
                 .overlay {
                     RoundedRectangle(cornerRadius: 4)
                         .strokeBorder(isCurrent ? Color.accentColor : Color.secondary.opacity(0.25),
