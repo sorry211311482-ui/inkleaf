@@ -70,6 +70,14 @@ final class EditorModel {
         replaceElements(document.pages[index].elements + [element], on: pageID, undoManager: undoManager)
     }
 
+    func updateElement(_ element: PageElement, on pageID: UUID, undoManager: UndoManager?) {
+        guard let index = index(of: pageID) else { return }
+        var elements = document.pages[index].elements
+        guard let target = elements.firstIndex(where: { $0.id == element.id }), elements[target] != element else { return }
+        elements[target] = element
+        replaceElements(elements, on: pageID, undoManager: undoManager)
+    }
+
     func fillShapes(_ ids: Set<UUID>, on pageID: UUID, with color: ElementColor?, undoManager: UndoManager?) {
         guard let index = index(of: pageID) else { return }
         let previous = document.pages[index].elements

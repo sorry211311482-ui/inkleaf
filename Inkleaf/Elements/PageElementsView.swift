@@ -3,6 +3,7 @@ import SwiftUI
 struct PageElementsView: View {
     let elements: [PageElement]
     var selectedIDs: Set<UUID> = []
+    var hiddenTextID: UUID?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -19,15 +20,11 @@ struct PageElementsView: View {
                             .position(x: bounds.midX, y: bounds.midY)
                     }
                 case .text(let box):
-                    Text(box.text)
-                        .font(.system(size: TextElement.fontSize))
-                        .foregroundStyle(box.color.color)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 8)
-                        .frame(width: box.width, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .offset(x: box.origin.x, y: box.origin.y)
-                        .accessibilityIdentifier("page.text.\(box.id.uuidString)")
+                    if box.id != hiddenTextID {
+                        TextBoxLabel(box: box)
+                            .offset(x: box.origin.x, y: box.origin.y)
+                            .accessibilityIdentifier("page.text.\(box.id.uuidString)")
+                    }
                 }
             }
         }
