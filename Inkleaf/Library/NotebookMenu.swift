@@ -104,6 +104,7 @@ struct NotebookMenu: View {
 struct MoveDestinationSheet: View {
     let notebook: Notebook
     @Environment(LibraryModel.self) private var library
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -111,6 +112,7 @@ struct MoveDestinationSheet: View {
                 Section {
                     Button {
                         library.move(id: notebook.id, to: nil)
+                        dismiss()
                     } label: {
                         HStack {
                             Label("书架", systemImage: "books.vertical")
@@ -127,6 +129,7 @@ struct MoveDestinationSheet: View {
                     ForEach(library.folders.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending })) { folder in
                         Button {
                             library.move(id: notebook.id, to: folder.id)
+                            dismiss()
                         } label: {
                             HStack {
                                 Label(folder.name, systemImage: "folder")

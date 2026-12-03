@@ -288,7 +288,6 @@ struct LibraryView: View {
                 .accessibilityIdentifier("library.emptyState.create")
             }
         }
-        .accessibilityIdentifier("library.emptyState")
         .frame(maxWidth: .infinity)
         .padding(.top, 60)
     }
