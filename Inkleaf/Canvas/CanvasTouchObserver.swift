@@ -1,13 +1,15 @@
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// Observes the final pause without competing with PencilKit's drawing gesture.
-final class PencilHoldObserver: UIGestureRecognizer {
+/// Observes ink pauses and lasso paths without replacing PencilKit's own gestures.
+final class CanvasTouchObserver: UIGestureRecognizer {
     var onContact: (() -> Void)?
     var onLift: ((Bool) -> Void)?
+    var onLassoTrace: (([CGPoint]) -> Void)?
     private var activeTouch: UITouch?
     private var lastPoint: CGPoint = .zero
     private var lastMotion: TimeInterval = 0
+    private var trace: [CGPoint] = []
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -15,6 +17,7 @@ final class PencilHoldObserver: UIGestureRecognizer {
     override func reset() {
         super.reset()
         activeTouch = nil
+        trace.removeAll(keepingCapacity: true)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -26,7 +29,8 @@ final class PencilHoldObserver: UIGestureRecognizer {
         activeTouch = touch
         lastPoint = touch.location(in: view?.window)
         lastMotion = touch.timestamp
-        onContact?()
+        if onLassoTrace != nil { trace = [touch.location(in: view?.superview)] }
+        else { onContact?() }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -38,6 +42,7 @@ final class PencilHoldObserver: UIGestureRecognizer {
         super.touchesEnded(touches, with: event)
         guard let touch = activeTouch, touches.contains(touch) else { return }
         trackMotion(of: touch)
+        onLassoTrace?(trace)
         finish(held: touch.timestamp - lastMotion >= 0.5)
     }
 
@@ -51,12 +56,13 @@ final class PencilHoldObserver: UIGestureRecognizer {
         if hypot(point.x - lastPoint.x, point.y - lastPoint.y) >= 3 {
             lastMotion = touch.timestamp
             lastPoint = point
+            if onLassoTrace != nil { trace.append(touch.location(in: view?.superview)) }
         }
     }
 
     private func finish(held: Bool) {
         activeTouch = nil
-        onLift?(held)
+        if onLassoTrace == nil { onLift?(held) }
         state = .failed
     }
 }
