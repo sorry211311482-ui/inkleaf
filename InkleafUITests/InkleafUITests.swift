@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// UI 测试：模拟用户操作做端到端验证。
@@ -116,7 +117,7 @@ final class InkleafUITests: XCTestCase {
     }
 
     private func openMenu(for name: String, in app: XCUIApplication) {
-        let menus = app.buttons["notebook.menu"]
+        let menus = app.buttons.matching(identifier: "notebook.menu")
         XCTAssertGreaterThan(menus.count, 0, "每个笔记本应有操作菜单")
         menus.element(boundBy: 0).tap()
     }
@@ -176,7 +177,6 @@ final class InkleafUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["最近删除为空"].waitForExistence(timeout: 5))
     }
-}
 
     // MARK: - 文件夹 / 排序 / 收藏 / 复制
 
@@ -402,6 +402,48 @@ final class InkleafUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["settings.pencilDoubleTap"].exists, "应有 Pencil 双击设置")
     }
+
+    func testLassoSwitchesToolsAndDoesNotInkEmptyPaper() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-settings.fingerDrawing", "YES"]
+        app.launch()
+        let name = "Lasso-" + UUID().uuidString.prefix(8)
+        createNotebook(named: name, in: app)
+        app.descendants(matching: .any)["library.notebook.\(name)"].firstMatch.tap()
+
+        let lasso = app.buttons["tool.lasso"]
+        let pen = app.buttons["tool.pen"]
+        let eraser = app.buttons["tool.eraser"]
+        XCTAssertTrue(lasso.waitForExistence(timeout: 5))
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.38))
+        let start = center.withOffset(CGVector(dx: -36, dy: 0))
+        let end = center.withOffset(CGVector(dx: 36, dy: 0))
+        func paperSample() throws -> Data {
+            let image = XCUIScreen.main.screenshot().image
+            let point = center.screenPoint
+            let region = CGRect(x: point.x - 18, y: point.y - 8, width: 36, height: 16)
+            let pixels = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+            let crop = try XCTUnwrap(image.cgImage?.cropping(to: pixels))
+            return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+        }
+
+        let blank = try paperSample()
+        lasso.tap()
+        XCTAssertTrue(lasso.isSelected)
+        XCTAssertFalse(pen.isSelected)
+        start.press(forDuration: 0.05, thenDragTo: end)
+        eraser.tap()
+        XCTAssertTrue(eraser.isSelected)
+        XCTAssertFalse(lasso.isSelected)
+        XCTAssertEqual(try paperSample(), blank, "套索划过空白页不应留下笔迹")
+
+        pen.tap()
+        XCTAssertTrue(pen.isSelected)
+        XCTAssertFalse(eraser.isSelected)
+        start.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertNotEqual(try paperSample(), blank, "切回钢笔后，同一手势应能正常书写")
+    }
+}
 
 extension XCUIElement {
     func clearText() {

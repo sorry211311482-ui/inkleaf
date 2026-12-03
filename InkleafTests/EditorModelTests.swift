@@ -186,6 +186,36 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(reloaded.pages[1].id, second.id)
     }
 
+    // MARK: 工具切换
+
+    func testToggleEraserReturnsToLasso() {
+        let tools = DrawingToolState()
+        tools.select(.lasso)
+        tools.toggleEraser()
+        XCTAssertEqual(tools.mode, .eraser)
+        tools.toggleEraser()
+        XCTAssertEqual(tools.mode, .lasso)
+    }
+
+    func testToolbarEraserRemembersLassoAndPenHistory() {
+        let tools = DrawingToolState()
+        tools.select(.marker)
+        tools.select(.pencil)
+        tools.select(.lasso)
+        tools.select(.eraser)
+        tools.select(.eraser)
+        tools.toggleEraser()
+        XCTAssertEqual(tools.mode, .lasso)
+
+        tools.selectPreviousPen()
+        XCTAssertEqual(tools.mode, .ink)
+        XCTAssertEqual(tools.kind, .pencil)
+        tools.selectPreviousPen()
+        XCTAssertEqual(tools.kind, .marker)
+        tools.selectPreviousPen()
+        XCTAssertEqual(tools.kind, .pencil)
+    }
+
     // MARK: 设置
 
     func testSettingsDefaultsPerEnvironment() {
