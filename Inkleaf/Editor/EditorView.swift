@@ -218,8 +218,8 @@ struct ToolBar: View {
                 .font(.system(size: 18))
                 .frame(width: 40, height: 36)
                 .background(
-                    isSelected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
                 )
                 .foregroundStyle(isSelected ? .primary : .secondary)
         }

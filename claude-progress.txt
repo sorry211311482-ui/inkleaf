@@ -113,3 +113,4 @@ Inkleaf 进度日志
 
 未实现：纸张颜色/尺寸（#24 #25）、拖拽排序（#27）、悬停与 Pencil 手势（#45–#48）
 下次会话入口：纸张颜色与尺寸（#24 #25），或直接做撤销重做与 Pencil 双击（#42–#44）
+- 修复：PKInkingTool.InkType 没有 .ballpoint，圆珠笔先用 .pen；工具栏选中态改用 Color.accentColor 避免 AnyShapeStyle 推断问题。

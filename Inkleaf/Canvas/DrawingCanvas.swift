@@ -34,7 +34,7 @@ enum PenKind: String, CaseIterable, Identifiable {
     var inkType: PKInkingTool.InkType {
         switch self {
         case .pen: return .pen
-        case .ballpoint: return .ballpoint
+        case .ballpoint: return .pen   // PencilKit 没有独立圆珠笔；见 PenKind.monolineNote
         case .pencil: return .pencil
         case .marker: return .marker
         }
