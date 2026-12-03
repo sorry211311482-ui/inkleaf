@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// 页面缩略图面板：跳转、复制、删除页面。
+/// 页面缩略图面板：跳转、拖动排序、复制和删除页面。
 struct PagesPanel: View {
     @Bindable var model: EditorModel
     @Environment(\.dismiss) private var dismiss
     let onSelect: (UUID) -> Void
 
     @State private var pendingDelete: Page?
+    @State private var dropTarget: UUID?
 
     var body: some View {
         NavigationStack {
@@ -46,6 +47,7 @@ struct PagesPanel: View {
 
     private func cell(page: Page, index: Int) -> some View {
         let isCurrent = model.currentPageID == page.id
+        let isDropTarget = dropTarget == page.id
         return VStack(spacing: 6) {
             Button {
                 onSelect(page.id)
@@ -59,12 +61,24 @@ struct PagesPanel: View {
                 .aspectRatio(page.paperFormat.size.aspectRatio, contentMode: .fit)
                 .overlay {
                     RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder(isCurrent ? Color.accentColor : Color.secondary.opacity(0.25),
-                                      lineWidth: isCurrent ? 3 : 1)
+                        .strokeBorder(isCurrent || isDropTarget ? Color.accentColor : Color.secondary.opacity(0.25),
+                                      lineWidth: isDropTarget ? 5 : isCurrent ? 3 : 1)
                 }
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pages.page.\(index + 1)")
+            .accessibilityHint("长按并拖动可调整页面顺序")
+            .draggable(page.id.uuidString)
+            .dropDestination(for: String.self) { items, _ in
+                guard items.count == 1, let value = items.first, let source = UUID(uuidString: value),
+                      source != page.id, model.index(of: source) != nil,
+                      let target = model.index(of: page.id) else { return false }
+                withAnimation { model.movePage(from: source, toIndex: target) }
+                return true
+            } isTargeted: { targeted in
+                if targeted { dropTarget = page.id }
+                else if dropTarget == page.id { dropTarget = nil }
+            }
 
             HStack(spacing: 8) {
                 Text("第 \(index + 1) 页")

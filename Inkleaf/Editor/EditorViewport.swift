@@ -119,7 +119,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.fingerDrawingEnabled = fingerDrawingEnabled
             host.rootView = DocumentContent(content: content) { [weak self] frames in
                 guard let self else { return }
+                let previousFrame = visiblePageID.flatMap { self.pageFrames[$0] }
                 pageFrames = frames
+                if requestedPageID == nil, let visiblePageID, let previousFrame,
+                   let frame = frames[visiblePageID], abs(frame.minY - previousFrame.minY) > 1 {
+                    requestedPageID = visiblePageID
+                }
                 applyRequestedPage()
                 if let visiblePageID, frames[visiblePageID] == nil { reportVisiblePage() }
             }
