@@ -129,3 +129,5 @@ Inkleaf 进度日志
 
 未实现：#44 收藏笔、#46 双指轻点撤销、#48 Pencil Pro 捏压
 下次会话入口：#49 Pencil 悬停预览，或做套索 #53 起
+- 修复：CanvasController.swift 缺少 import PencilKit（PKCanvasView 找不到）。
+  教训：含 UIKit/PencilKit 类型的文件都要显式 import，不能依赖其他文件的 import。

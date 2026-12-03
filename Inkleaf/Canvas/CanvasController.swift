@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PencilKit
 import Observation
 
 /// 画布控制：把 PKCanvasView 的能力（撤销/重做）暴露给 SwiftUI 工具栏。
