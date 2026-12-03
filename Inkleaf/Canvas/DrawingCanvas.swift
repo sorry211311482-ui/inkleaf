@@ -234,6 +234,7 @@ struct DrawingCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ page: PageDrawingView, context: Context) {
+        context.coordinator.onDrawingChanged = onDrawingChanged
         let view = page.canvas
         applyToolIfChanged(tool, to: view)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
@@ -423,10 +424,10 @@ struct DrawingCanvas: UIViewRepresentable {
 
     final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate {
         var onPencilChanged: (() -> Void)?
+        var onDrawingChanged: (PKDrawing) -> Void
         weak var pencilInteraction: UIPencilInteraction?
         weak var page: PageDrawingView?
         private let controller: CanvasController
-        private let onDrawingChanged: (PKDrawing) -> Void
 
         init(
             controller: CanvasController,
