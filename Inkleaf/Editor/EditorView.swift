@@ -17,6 +17,7 @@ struct EditorView: View {
     @State private var canvasViewport = CanvasViewport()
     @State private var settings = AppSettings.shared
     @State private var showingPalette = false
+    @State private var paletteRequest = 0
     @State private var showingSettings = false
     @State private var showingNewPage = false
     @State private var showingPages = false
@@ -140,6 +141,7 @@ struct EditorView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ToolBar(tools: tools, controller: controller, settings: settings,
+                    showPaletteRequest: paletteRequest,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
                     onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
                     textFormatting: textDraft == nil ? nil : textFormatting,
@@ -347,6 +349,10 @@ struct EditorView: View {
                 fingerDrawingEnabled: settings.fingerDrawingEnabled,
                 controller: controller,
                 onPencilTap: handlePencilTap,
+                onPencilSqueeze: { _ in paletteRequest += 1 },
+                hoverPreviewWidth: tools.mode == .eraser
+                    ? tools.eraserWidth
+                    : tools.settings(for: tools.kind).width,
                 onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
                 onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                 textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
@@ -778,6 +784,7 @@ struct ToolBar: View {
     @Bindable var tools: DrawingToolState
     let controller: CanvasController
     let settings: AppSettings
+    var showPaletteRequest: Int = 0
     var onShapeFill: ((ElementColor?) -> Void)?
     var onCopyMixedSelection: (() -> Void)?
     var textFormatting: TextFormattingController?
@@ -810,6 +817,9 @@ struct ToolBar: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
         .background(.bar)
+        .onChange(of: showPaletteRequest) { _, _ in
+            showingColors = true
+        }
     }
 
     private var buttons: some View {
