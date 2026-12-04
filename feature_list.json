@@ -371,7 +371,8 @@
       "打开书签列表，点击该书签",
       "确认跳转到第 2 页"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：第 2 页加书签显示角标，书签列表点击跳回第 2 页"
   },
   {
     "id": 31,

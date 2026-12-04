@@ -433,6 +433,32 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["pages.page.3"].waitForExistence(timeout: 5))
     }
 
+    func testBookmarkPageAndJumpFromList() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Bookmarks", in: app)
+        app.descendants(matching: .any)["library.notebook.Bookmarks"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.addPage"].tap()
+        app.buttons["newPage.template.grid"].tap()
+        app.buttons["newPage.add"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.bookmark.toggle"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.bookmark.marker.2"].waitForExistence(timeout: 5),
+            "第 2 页角落应出现书签标记"
+        )
+
+        app.buttons["editor.bookmarks"].tap()
+        let entry = app.buttons["bookmarks.entry.1"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "书签列表应出现该书签")
+        entry.tap()
+
+        XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 2 页，共 2 页",
+                       "点击书签应跳转到第 2 页")
+    }
+
     func testFocusModeHidesToolbarsAndRestores() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Focus", in: app)

@@ -185,6 +185,29 @@ final class EditorModel {
         scheduleSave()
     }
 
+    // MARK: 书签
+
+    func isBookmarked(_ pageID: UUID) -> Bool {
+        document.bookmarks.contains(pageID)
+    }
+
+    /// 切换页面书签；返回切换后的状态。
+    @discardableResult
+    func toggleBookmark(_ pageID: UUID) -> Bool {
+        guard index(of: pageID) != nil else { return false }
+        if let position = document.bookmarks.firstIndex(of: pageID) {
+            document.bookmarks.remove(at: position)
+        } else {
+            document.bookmarks.append(pageID)
+        }
+        markStructureChanged()
+        return isBookmarked(pageID)
+    }
+
+    func bookmarkedPages() -> [Page] {
+        document.bookmarks.compactMap { id in document.pages.first { $0.id == id } }
+    }
+
     /// 在当前页之后插入新页；`atEnd` 为真时追加到末尾。
     @discardableResult
     func addPage(after pageID: UUID?, template: PaperTemplate, atEnd: Bool = false) -> Page {
@@ -208,6 +231,7 @@ final class EditorModel {
         else { return }
         let resolvedStore = store
         document.pages.remove(at: index)
+        document.bookmarks.removeAll { $0 == pageID }
         drawings[pageID] = nil
         try? FileManager.default.removeItem(at: resolvedStore.drawingURL(pageID: pageID))
         if currentPageID == pageID {

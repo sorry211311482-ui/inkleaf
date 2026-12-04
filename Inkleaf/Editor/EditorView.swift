@@ -34,6 +34,7 @@ struct EditorView: View {
     @State private var showingSettings = false
     @State private var showingNewPage = false
     @State private var showingPages = false
+    @State private var showingBookmarks = false
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
     @State private var isFocusMode = false
@@ -116,6 +117,14 @@ struct EditorView: View {
                         .accessibilityIdentifier("editor.pageIndicator")
                 }
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    showingBookmarks = true
+                } label: {
+                    Label("书签列表", systemImage: "bookmark")
+                }
+                .accessibilityIdentifier("editor.bookmarks")
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Text(zoom, format: .percent.precision(.fractionLength(0)))
                     .font(.subheadline.monospacedDigit())
@@ -170,6 +179,17 @@ struct EditorView: View {
                     Label("查找", systemImage: "magnifyingglass")
                 }
                 .accessibilityIdentifier("editor.find")
+
+                if let pageID = scrollPageID ?? model.currentPageID {
+                    Button {
+                        model.toggleBookmark(pageID)
+                    } label: {
+                        Label(model.isBookmarked(pageID) ? "移除书签" : "添加书签",
+                              systemImage: model.isBookmarked(pageID) ? "bookmark.fill" : "bookmark")
+                    }
+                    .accessibilityIdentifier("editor.bookmark.toggle")
+                    .accessibilityValue(model.isBookmarked(pageID) ? "已加书签" : "未加书签")
+                }
 
                 Button {
                     showingFind = false
@@ -284,6 +304,11 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showingPages) {
             PagesPanel(model: model) { pageID in
+                withAnimation { scrollPageID = pageID }
+            }
+        }
+        .sheet(isPresented: $showingBookmarks) {
+            BookmarksPanel(model: model) { pageID in
                 withAnimation { scrollPageID = pageID }
             }
         }
@@ -583,6 +608,17 @@ struct EditorView: View {
             }
         }
         .frame(width: pageSize.width, height: pageSize.height)
+        .overlay(alignment: .topTrailing) {
+            if model.isBookmarked(page.id) {
+                Image(systemName: "bookmark.fill")
+                    .font(.title3)
+                    .foregroundStyle(.orange)
+                    .padding(10)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel("书签")
+                    .accessibilityIdentifier("editor.bookmark.marker.\(index + 1)")
+            }
+        }
         .coordinateSpace(name: page.id)
         .onDrop(of: [.image, .fileURL], isTargeted: nil) { providers, location in
             let bounds = CGRect(origin: .zero, size: pageSize)
