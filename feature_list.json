@@ -1001,7 +1001,8 @@
       "确认结果列出所在笔记本和页码",
       "点击结果，跳转并高亮该词"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "文本框搜索已完成（与 #85 共用内容索引并有单测）；PDF 文字内容待 PDF 模型合并后接入同一索引，届时补验再改 true。"
   },
   {
     "id": 85,
@@ -1012,7 +1013,8 @@
       "等待几秒后在搜索中输入“Inkleaf”",
       "确认结果中出现该页，点击后跳转并高亮手写位置"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：退出编辑器时后台重建内容索引（文本框 + Vision 手写 OCR），书架内容搜索按关键词命中页并显示页码；点击结果进入对应页并带查找词。索引构建与内容搜索由 testIndexBuilderIncludesTextAndOCR、testLibrarySearchContentFindsIndexedText 覆盖。"
   },
   {
     "id": 86,

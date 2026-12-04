@@ -89,11 +89,13 @@ struct EditorView: View {
         var replacesExisting = false
     }
 
-    init(notebook: Notebook) {
+    init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil) {
         self.notebook = notebook
         let model = EditorModel(notebook: notebook)
         _model = State(initialValue: model)
-        _scrollPageID = State(initialValue: model.currentPageID)
+        _scrollPageID = State(initialValue: initialPageID ?? model.currentPageID)
+        _findQuery = State(initialValue: initialSearchQuery ?? "")
+        _showingFind = State(initialValue: initialSearchQuery != nil)
     }
 
     var body: some View {
@@ -279,9 +281,21 @@ struct EditorView: View {
             imageDrop = nil
             finishText()
             model.saveNow()
+            let document = model.document
+            let drawings = model.drawings
+            let notebookID = model.notebookID
+            Task { @MainActor in
+                await NotebookTextIndexStore.rebuildAndSave(
+                    notebookID: notebookID,
+                    document: document,
+                    drawings: drawings
+                )
+            }
         }
         .onAppear {
             applyEraserSettings()
+            if let pageID = scrollPageID { model.setCurrentPage(pageID) }
+            if showingFind && !findQuery.isEmpty { updateFind() }
         }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }

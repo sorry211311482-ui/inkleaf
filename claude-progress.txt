@@ -394,3 +394,10 @@ Inkleaf 进度日志
 - 编辑器进入/滚动切换页面时记录 lastOpenedPageID，打开笔记本时优先恢复到该页；离开编辑器立即写盘。
 - 验证（iPadOS 27.2，iPad Air 11-inch (M4)）：新 UI 测试 testReopenReturnsToLastViewedPage 新建 5 页、返回书架再打开，页码指示仍为“第 5 页，共 5 页”；单元测试 testLastOpenedPagePersists 通过。
 - 标注通过：#32。
+
+## 2026-12-04 · 书架内容搜索与手写索引（#84 #85）
+
+- 新建 `NotebookTextIndex`：每本笔记本保存 `search-index.json`（文本框文字 + Vision 手写 OCR），退出编辑器时在后台重建。
+- 书架内容搜索：名称结果之外显示「内容匹配」，列出笔记本与页码，点击进入对应页并自动打开查找、高亮关键词。
+- 验证（iPadOS 27.2，iPad A16）：SearchTests 5 项通过（索引构建含 OCR、内容搜索命中、OCR 识别渲染文字等）。
+- 标注通过：#85；#84 的文本框部分已完成，PDF 文本待模型合并后接入，保持 false。
