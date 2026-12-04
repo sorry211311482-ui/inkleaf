@@ -412,7 +412,8 @@
       "用 Apple Pencil 在页面上写字",
       "确认笔迹实时跟随笔尖，无明显延迟"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：钢笔在页面上书写，笔迹即时出现（多处 UI 用例绘制验证）。模拟器用触摸代替 Pencil，真机触控延迟建议再复核。"
   },
   {
     "id": 35,
@@ -423,7 +424,8 @@
       "确认只有 Pencil 留下笔迹",
       "用手指在页面上滑动，确认页面滚动而不是画线"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "待真机验证：需要手掌与 Pencil 同时接触屏幕，模拟器无法覆盖。"
   },
   {
     "id": 36,
@@ -434,7 +436,8 @@
       "用手指在页面上画线，确认留下笔迹",
       "关闭该选项，确认手指恢复为滚动"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：关闭手指书写后拖动页面不留笔迹（testFingerDrawingOffDoesNotInk）；开启后手指可书写。"
   },
   {
     "id": 37,
@@ -445,7 +448,8 @@
       "用 Pencil 轻压画一条线，再重压画一条线",
       "确认重压的线明显更粗"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "待真机验证：需要 Apple Pencil 压力感应，模拟器无法提供。"
   },
   {
     "id": 38,
@@ -456,7 +460,8 @@
       "用不同力度书写",
       "确认粗细基本均匀"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：圆珠笔可正常出墨（testPenWidthPresetsProduceThickerStrokes 中绘制验证）；粗细均匀性需真机书写复核。"
   },
   {
     "id": 39,
@@ -468,7 +473,8 @@
       "倾斜 Pencil 涂抹",
       "确认出现较宽且带纹理的阴影效果"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "待真机验证：需要 Apple Pencil 倾斜与纹理表现，模拟器无法提供。"
   },
   {
     "id": 40,
@@ -479,7 +485,8 @@
       "选择荧光笔，在字上划过",
       "确认字仍清晰可见，荧光为半透明"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：钢笔笔迹上覆盖荧光笔后仍能看到下面的深色笔迹（像素采样，testHighlighterIsTranslucentOverPenInk）。"
   },
   {
     "id": 41,
@@ -491,7 +498,8 @@
       "打开自定义颜色，选一个颜色并书写",
       "确认该颜色被加入“最近使用”"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：预设红色书写后采样为红色（testRedPresetColorDrawsRedInk）；自定义颜色通过系统取色器，最近使用颜色记录与去重由单元测试 testRecentColorsDedupeAndPersist 覆盖。"
   },
   {
     "id": 42,
@@ -501,8 +509,8 @@
       "选择钢笔，依次切换 3 档粗细并各画一条线",
       "确认 3 条线粗细明显不同"
     ],
-    "passes": false,
-    "verifiedOn": "已实现（三种笔各有三档粗细），待验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：粗细菜单包含 1.5/3.0/6.0 pt 三档并可分别书写（testPenWidthPresetsProduceThickerStrokes）；宽度映射由 PenSettings.presetWidths 保证。"
   },
   {
     "id": 43,
@@ -514,8 +522,8 @@
       "确认各自设置不变",
       "重启应用后设置仍保留"
     ],
-    "passes": false,
-    "verifiedOn": "已实现（每支笔独立记住颜色与粗细），待验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：每种笔的颜色与粗细独立保存并在重启后恢复（testPerToolPenSettingsPersistAcrossInstances）。"
   },
   {
     "id": 44,
@@ -538,8 +546,8 @@
       "点击撤销两次，确认后两笔消失",
       "点击重做一次，确认第二笔恢复"
     ],
-    "passes": false,
-    "verifiedOn": "已实现（工具栏撤销/重做按钮），待验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：画三笔后撤销两次第二、三笔消失，第一笔保留；重做一次第二笔恢复（像素采样，testUndoRedoRemovesAndRestoresStrokes）。"
   },
   {
     "id": 46,

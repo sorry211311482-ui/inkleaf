@@ -137,6 +137,14 @@ final class DrawingToolState {
     private var previousPen: PenKind = .pen
     private var settings: [PenKind: PenSettings] = PenSettings.defaults
 
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let penSettingsKey = "tools.penSettings"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        loadSettings()
+    }
+
     func settings(for kind: PenKind) -> PenSettings {
         settings[kind] ?? PenSettings.defaults[kind] ?? PenSettings(color: .black, width: 3)
     }
@@ -145,12 +153,14 @@ final class DrawingToolState {
         var current = settings(for: kind)
         current.color = color
         settings[kind] = current
+        persistSettings()
     }
 
     func update(width: CGFloat, for kind: PenKind) {
         var current = settings(for: kind)
         current.width = width
         settings[kind] = current
+        persistSettings()
     }
 
     /// 当前应使用的 PencilKit 工具。
@@ -169,6 +179,37 @@ final class DrawingToolState {
         case .lasso, .transform, .shape, .text, .image:
             return PKLassoTool()
         }
+    }
+
+
+    /// 每种笔的颜色与粗细在重启后保留。
+    private func loadSettings() {
+        guard let raw = defaults.dictionary(forKey: Self.penSettingsKey) as? [String: [String: Double]] else {
+            return
+        }
+        for (rawKind, values) in raw {
+            guard let kind = PenKind(rawValue: rawKind),
+                  let r = values["r"], let g = values["g"], let b = values["b"],
+                  let a = values["a"], let w = values["w"]
+            else { continue }
+            settings[kind] = PenSettings(
+                color: Color(.sRGB, red: r, green: g, blue: b, opacity: a),
+                width: w
+            )
+        }
+    }
+
+    private func persistSettings() {
+        var raw: [String: [String: Double]] = [:]
+        for (kind, pen) in settings {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            guard UIColor(pen.color).getRed(&r, green: &g, blue: &b, alpha: &a) else { continue }
+            raw[kind.rawValue] = [
+                "r": Double(r), "g": Double(g), "b": Double(b),
+                "a": Double(a), "w": Double(pen.width)
+            ]
+        }
+        defaults.set(raw, forKey: Self.penSettingsKey)
     }
 
     func select(_ pen: PenKind) {

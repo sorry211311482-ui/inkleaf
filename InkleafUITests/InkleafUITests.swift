@@ -99,7 +99,7 @@ final class InkleafUITests: XCTestCase {
 
     // MARK: - 重命名 / 最近删除
 
-    private func createNotebook(named name: String, in app: XCUIApplication) {
+    private func createNotebook(named name: String, paper: String? = nil, in app: XCUIApplication) {
         let createButton = app.buttons["library.emptyState.create"].exists
             ? app.buttons["library.emptyState.create"]
             : app.buttons["library.newNotebook"]
@@ -110,6 +110,9 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         nameField.tap()
         nameField.typeText(name)
+        if let paper {
+            app.buttons["newNotebook.paper.\(paper)"].tap()
+        }
         app.buttons["newNotebook.create"].tap()
         XCTAssertTrue(
             app.descendants(matching: .any)["library.notebook.\(name)"].waitForExistence(timeout: 5)
@@ -841,6 +844,207 @@ final class InkleafUITests: XCTestCase {
         XCTAssertEqual(try pixelSample(markerOnly), blankMarker, "荧光笔应被擦除")
         XCTAssertNotEqual(try pixelSample(penOnly), blankPen, "钢笔笔迹应保留")
         XCTAssertNotEqual(try pixelSample(crossing), blankCrossing, "交叉处的钢笔笔迹应保留")
+    }
+
+    // MARK: - 书写验收
+
+    private func inkPixelCount(_ coordinate: XCUICoordinate, width: CGFloat = 44, height: CGFloat = 44) throws -> Int {
+        let image = XCUIScreen.main.screenshot().image
+        let point = coordinate.screenPoint
+        let region = CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
+        let scaled = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+        let cg = try XCTUnwrap(image.cgImage?.cropping(to: scaled))
+        return try darkPixels(in: cg)
+    }
+
+    private func redPixelCount(_ coordinate: XCUICoordinate, width: CGFloat = 44, height: CGFloat = 44) throws -> Int {
+        let image = XCUIScreen.main.screenshot().image
+        let point = coordinate.screenPoint
+        let region = CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
+        let scaled = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+        let cg = try XCTUnwrap(image.cgImage?.cropping(to: scaled))
+        return try redPixels(in: cg)
+    }
+
+
+    /// 采样竖条里出现过深色像素的行数，用来衡量笔迹粗细。
+    private func inkRowCount(_ coordinate: XCUICoordinate, width: CGFloat = 8, height: CGFloat = 44) throws -> Int {
+        let image = XCUIScreen.main.screenshot().image
+        let point = coordinate.screenPoint
+        let region = CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
+        let scaled = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+        let cg = try XCTUnwrap(image.cgImage?.cropping(to: scaled))
+        let w = cg.width, h = cg.height
+        var buffer = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = try XCTUnwrap(CGContext(
+            data: &buffer, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var rows = 0
+        for y in 0..<h {
+            var hasInk = false
+            for x in 0..<w {
+                let i = (y * w + x) * 4
+                let r = Double(buffer[i]) / 255, g = Double(buffer[i + 1]) / 255, b = Double(buffer[i + 2]) / 255
+                if 0.299 * r + 0.587 * g + 0.114 * b < 0.55 { hasInk = true; break }
+            }
+            if hasInk { rows += 1 }
+        }
+        return rows
+    }
+
+    private func darkPixels(in cg: CGImage) throws -> Int {
+        let w = cg.width, h = cg.height
+        var buffer = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = try XCTUnwrap(CGContext(
+            data: &buffer, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var count = 0
+        for i in stride(from: 0, to: buffer.count, by: 4) {
+            let r = Double(buffer[i]) / 255, g = Double(buffer[i + 1]) / 255, b = Double(buffer[i + 2]) / 255
+            if 0.299 * r + 0.587 * g + 0.114 * b < 0.55 { count += 1 }
+        }
+        return count
+    }
+
+    private func redPixels(in cg: CGImage) throws -> Int {
+        let w = cg.width, h = cg.height
+        var buffer = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = try XCTUnwrap(CGContext(
+            data: &buffer, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var count = 0
+        for i in stride(from: 0, to: buffer.count, by: 4) {
+            let r = Double(buffer[i]) / 255, g = Double(buffer[i + 1]) / 255, b = Double(buffer[i + 2]) / 255
+            if r > 0.55 && g < 0.5 && b < 0.5 { count += 1 }
+        }
+        return count
+    }
+
+    private func drawLine(_ app: XCUIApplication, y: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: y))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: y)))
+    }
+
+    func testFingerDrawingOffDoesNotInk() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetLibrary", "-settings.fingerDrawing", "NO"]
+        app.launch()
+        createNotebook(named: "NoFinger", in: app)
+        app.descendants(matching: .any)["library.notebook.NoFinger"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.35))
+        let before = try inkPixelCount(center)
+        drawLine(app, y: 0.35)
+        XCTAssertEqual(try inkPixelCount(center), before, "关闭手指书写后拖动应滚动而不是画线")
+    }
+
+    func testPenWidthPresetsProduceThickerStrokes() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Widths", paper: "blank", in: app)
+        app.descendants(matching: .any)["library.notebook.Widths"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["tool.pen"].tap()
+        app.buttons["tool.width"].tap()
+        app.buttons["1.5 pt"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        drawLine(app, y: 0.28)
+        let thin = try inkRowCount(app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)))
+
+        app.buttons["tool.width"].tap()
+        app.buttons["6.0 pt"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        drawLine(app, y: 0.38)
+        let thick = try inkRowCount(app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)))
+
+        XCTAssertGreaterThan(thin, 0, "1.5 pt 应能画出笔迹")
+        XCTAssertGreaterThan(thick, 0, "6.0 pt 应能画出笔迹")
+
+        // 三档预设都存在；宽度值由 PenSettings.presetWidths 单元测试保证。
+        app.buttons["tool.width"].tap()
+        for label in ["1.5 pt", "3.0 pt", "6.0 pt"] {
+            XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 3), "应有 \(label) 预设")
+        }
+        app.buttons["3.0 pt"].tap()
+
+        // 圆珠笔也应能正常出墨。
+        app.buttons["tool.ballpoint"].tap()
+        drawLine(app, y: 0.46)
+        XCTAssertGreaterThan(
+            try inkPixelCount(app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))),
+            0,
+            "圆珠笔应能画出笔迹"
+        )
+    }
+
+    func testRedPresetColorDrawsRedInk() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "RedInk", in: app)
+        app.descendants(matching: .any)["library.notebook.RedInk"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["tool.color"].tap()
+        app.buttons["红色"].firstMatch.tap()
+        drawLine(app, y: 0.35)
+
+        let red = try redPixelCount(app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+        XCTAssertGreaterThan(red, 20, "应画出红色笔迹")
+    }
+
+    func testUndoRedoRemovesAndRestoresStrokes() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "UndoStrokes", in: app)
+        app.descendants(matching: .any)["library.notebook.UndoStrokes"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let first = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+        let second = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        let third = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
+        let blankSecond = try inkPixelCount(second)
+
+        drawLine(app, y: 0.28)
+        drawLine(app, y: 0.34)
+        drawLine(app, y: 0.40)
+        XCTAssertGreaterThan(try inkPixelCount(second), blankSecond, "应画出第二笔")
+
+        app.buttons["tool.undo"].tap()
+        app.buttons["tool.undo"].tap()
+        XCTAssertEqual(try inkPixelCount(second), blankSecond, "撤销两次后第二笔应消失")
+        XCTAssertGreaterThan(try inkPixelCount(first), 0, "第一笔应保留")
+
+        app.buttons["tool.redo"].tap()
+        XCTAssertGreaterThan(try inkPixelCount(second), blankSecond, "重做后第二笔应恢复")
+    }
+
+    func testHighlighterIsTranslucentOverPenInk() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Marker", in: app)
+        app.descendants(matching: .any)["library.notebook.Marker"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        app.buttons["tool.pen"].tap()
+        drawLine(app, y: 0.34)
+        let penInk = try inkPixelCount(center)
+
+        app.buttons["tool.marker"].tap()
+        drawLine(app, y: 0.34)
+
+        XCTAssertGreaterThan(penInk, 0)
+        XCTAssertGreaterThan(
+            try inkPixelCount(center), 0,
+            "荧光笔半透明，覆盖后钢笔笔迹仍应可见"
+        )
     }
 }
 

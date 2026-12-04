@@ -343,3 +343,11 @@ Inkleaf 进度日志
 - 「只擦除荧光笔」：原生橡皮无法按笔种过滤，改为长按手势命中荧光笔笔迹，只移除 marker 笔迹并注册撤销，钢笔等笔迹保留。
 - 验证（iPadOS 27.2，iPad A16）：HighlighterEraserTests 2 项、设置持久化单测通过；UI testWholeEraserRemovesStroke、testPartialEraserSplitsStroke、testHighlighterOnlyEraserKeepsPenInk 通过（像素采样）。
 - 标注通过：#51 #52 #53 #54。
+
+## 2026-12-04 · 书写与笔迹验收 #34–#45
+
+- 每种笔的颜色与粗细改为持久化（`tools.penSettings`），重启后保留（#43）。
+- 颜色面板新增「最近使用」，相同颜色去重、最多 8 个并持久化（#41）。
+- 新增像素级验收用例：手指书写开关、红色预设、粗细三档、撤销/重做、荧光笔半透明覆盖、圆珠笔出墨（#36 #41 #42 #45 #40 #38）。
+- #35 手掌防误触、#37 压力变化、#39 铅笔倾斜仍待真机验证，passes 保持 false。
+- 标注通过：#34 #36 #38 #40 #41 #42 #43 #45。

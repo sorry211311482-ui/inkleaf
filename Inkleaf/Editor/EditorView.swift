@@ -964,7 +964,8 @@ struct ToolBar: View {
             .disabled(showsLassoControls)
             .accessibilityIdentifier("tool.color")
             .popover(isPresented: $showingColors) {
-                ColorPalette(selected: current.color) { color in
+                ColorPalette(selected: current.color, recentColors: settings.recentColors) { color in
+                    settings.addRecentColor(color)
                     tools.update(color: color, for: tools.kind)
                     showingColors = false
                 }
@@ -1103,6 +1104,7 @@ struct ToolBar: View {
 /// 颜色选择：预设色 + 系统取色器。
 struct ColorPalette: View {
     let selected: Color
+    var recentColors: [RecentInkColor] = []
     let onPick: (Color) -> Void
 
     var body: some View {
@@ -1120,6 +1122,26 @@ struct ColorPalette: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(preset.name)
                     .accessibilityIdentifier("color.\(preset.color.description)")
+                }
+            }
+
+            if !recentColors.isEmpty {
+                Text("最近使用")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 6), spacing: 10) {
+                    ForEach(recentColors) { entry in
+                        Button {
+                            onPick(entry.color)
+                        } label: {
+                            Circle()
+                                .fill(entry.color)
+                                .frame(width: 30, height: 30)
+                                .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("color.recent.\(entry.id.uuidString)")
+                    }
                 }
             }
 

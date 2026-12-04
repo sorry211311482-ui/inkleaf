@@ -1,5 +1,7 @@
 import XCTest
+import SwiftUI
 import PencilKit
+import UIKit
 @testable import Inkleaf
 
 /// 编辑器与笔记本存储的单元测试。
@@ -280,5 +282,40 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(reloaded.eraserMode, .whole)
         XCTAssertTrue(reloaded.eraseHighlighterOnly)
         XCTAssertEqual(EraserSize.large.width, 36)
+    }
+
+    func testPerToolPenSettingsPersistAcrossInstances() {
+        let suite = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let tools = DrawingToolState(defaults: suite)
+        let custom = Color(.sRGB, red: 0.2, green: 0.4, blue: 0.6, opacity: 1)
+
+        tools.update(color: custom, for: .pen)
+        tools.update(width: 6, for: .pen)
+        tools.update(color: .yellow, for: .marker)
+
+        let reloaded = DrawingToolState(defaults: suite)
+        XCTAssertEqual(reloaded.settings(for: .pen).width, 6, "钢笔粗细应保留")
+        XCTAssertEqual(reloaded.settings(for: .marker).width, 18, "荧光笔粗细互不影响")
+
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(reloaded.settings(for: .pen).color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        XCTAssertEqual(r, 0.2, accuracy: 0.03, "钢笔颜色应保留")
+        XCTAssertEqual(g, 0.4, accuracy: 0.03)
+        XCTAssertEqual(b, 0.6, accuracy: 0.03)
+    }
+
+    func testRecentColorsDedupeAndPersist() {
+        let suite = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let settings = AppSettings(defaults: suite)
+
+        settings.addRecentColor(.red)
+        settings.addRecentColor(.blue)
+        settings.addRecentColor(.red)
+
+        XCTAssertEqual(settings.recentColors.count, 2, "相同颜色应去重")
+        XCTAssertEqual(settings.recentColors.first?.red ?? 0, 1, accuracy: 0.05, "最近使用的应排在最前")
+
+        let reloaded = AppSettings(defaults: suite)
+        XCTAssertEqual(reloaded.recentColors.count, 2, "最近使用颜色应持久化")
     }
 }

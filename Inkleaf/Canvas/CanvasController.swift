@@ -72,6 +72,29 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+/// 最近使用的自定义颜色。
+struct RecentInkColor: Codable, Identifiable, Equatable {
+    let id: UUID
+    let red: Double
+    let green: Double
+    let blue: Double
+    let opacity: Double
+
+    init?(color: Color, id: UUID = UUID()) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        self.id = id
+        self.red = Double(r)
+        self.green = Double(g)
+        self.blue = Double(b)
+        self.opacity = Double(a)
+    }
+
+    var color: Color {
+        Color(.sRGB, red: red, green: green, blue: blue, opacity: opacity)
+    }
+}
+
 /// 橡皮擦模式。
 enum EraserMode: String, CaseIterable, Identifiable {
     case whole
@@ -126,6 +149,7 @@ final class AppSettings {
         static let eraserSize = "settings.eraserSize"
         static let eraserMode = "settings.eraserMode"
         static let eraseHighlighterOnly = "settings.eraseHighlighterOnly"
+        static let recentColors = "settings.recentColors"
     }
 
     /// 允许手指绘图（真机默认关闭，模拟器默认开启）。
@@ -158,6 +182,15 @@ final class AppSettings {
         didSet { defaults.set(eraseHighlighterOnly, forKey: Key.eraseHighlighterOnly) }
     }
 
+    /// 最近使用的颜色（最多 8 个，最近在前）。
+    private(set) var recentColors: [RecentInkColor] {
+        didSet {
+            if let data = try? JSONEncoder().encode(recentColors) {
+                defaults.set(data, forKey: Key.recentColors)
+            }
+        }
+    }
+
     private(set) var favoritePens: [FavoritePen] {
         didSet {
             if let data = try? JSONEncoder().encode(favoritePens) {
@@ -186,6 +219,22 @@ final class AppSettings {
         let modeRaw = defaults.string(forKey: Key.eraserMode) ?? ""
         eraserMode = EraserMode(rawValue: modeRaw) ?? .partial
         eraseHighlighterOnly = defaults.bool(forKey: Key.eraseHighlighterOnly)
+        recentColors = defaults.data(forKey: Key.recentColors)
+            .flatMap { try? JSONDecoder().decode([RecentInkColor].self, from: $0) } ?? []
+    }
+
+    /// 记录一次颜色选择；相同颜色去重并保持最近在前。
+    func addRecentColor(_ color: Color) {
+        guard let entry = RecentInkColor(color: color) else { return }
+        recentColors.removeAll {
+            abs($0.red - entry.red) < 0.005 &&
+            abs($0.green - entry.green) < 0.005 &&
+            abs($0.blue - entry.blue) < 0.005
+        }
+        recentColors.insert(entry, at: 0)
+        if recentColors.count > 8 {
+            recentColors = Array(recentColors.prefix(8))
+        }
     }
 
     func addFavoritePen(_ pen: FavoritePen) {
