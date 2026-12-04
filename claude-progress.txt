@@ -285,3 +285,8 @@ Inkleaf 进度日志
 - UI 测试：iOS 27 的系统 alert 文本框不再暴露 accessibilityIdentifier，改用 app.alerts.textFields.firstMatch；移除空状态父视图上覆盖子按钮的标识，恢复 library.emptyState.create；alert 按钮改用 app.alerts.buttons[...].firstMatch 避开重复节点；MoveDestinationSheet 选完目标后自动关闭；列表/网格切换与页码测试不再依赖 AppStorage 残留状态；编辑器入口断言改为 editor.page.1。
 - 全量验证：iPadOS 27.2 模拟器（iPad (A16)，SIM_UDID=866504D5-53F3-4D72-AF9C-6200F9A1905F），./init.sh test 输出 TEST SUCCEEDED，58 项单元测试与 23 项 UI 测试全部通过（约 6 分 43 秒）。
 - 标注通过：#3。
+
+## 2026-12-04 · 套索混合选区（#61）
+
+- 同一个套索可以选中笔迹、文本和图片，拖动按页面坐标统一移动。圈住图片或文本的边角才选中元素，纯笔迹圈选仍使用原生交互。
+- iPadOS 27.2 模拟器验证三类内容同移，外部笔迹、富文本格式和图片裁剪及旋转保持原样。一次撤销/重做覆盖整个选区，重开后位置保留。纯笔迹（包括图片上方的笔迹）移动与形状填充回归通过。

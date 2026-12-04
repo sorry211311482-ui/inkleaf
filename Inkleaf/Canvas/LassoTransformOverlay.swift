@@ -198,22 +198,7 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
         let loop = CGMutablePath()
         loop.addLines(between: trace)
         loop.closeSubpath()
-        let loopBounds = loop.boundingBox
-        let strokes = drawing.strokes
-
-        return IndexSet(strokes.indices.filter { index in
-            let stroke = strokes[index]
-            guard loopBounds.intersects(stroke.renderBounds) else { return false }
-            let mask = stroke.mask
-            func encloses(_ point: PKStrokePoint) -> Bool {
-                (mask?.contains(point.location) ?? true)
-                    && loop.contains(point.location.applying(stroke.transform), using: .evenOdd)
-            }
-            if stroke.path.count == 1, let point = stroke.path.first {
-                return encloses(point)
-            }
-            return stroke.path.interpolatedPoints(by: .distance(3)).contains(where: encloses)
-        })
+        return drawing.strokeIndices(inside: loop)
     }
 
     private func setSelection(_ indices: IndexSet) {
@@ -334,5 +319,25 @@ final class LassoTransformOverlay: UIView, UIGestureRecognizerDelegate {
 
         override func accessibilityIncrement() { adjust?(1) }
         override func accessibilityDecrement() { adjust?(-1) }
+    }
+}
+
+extension PKDrawing {
+    func strokeIndices(inside loop: CGPath) -> IndexSet {
+        let loopBounds = loop.boundingBox
+        let ink = strokes
+        return IndexSet(ink.indices.filter { index in
+            let stroke = ink[index]
+            guard loopBounds.intersects(stroke.renderBounds) else { return false }
+            let mask = stroke.mask
+            func encloses(_ point: PKStrokePoint) -> Bool {
+                (mask?.contains(point.location) ?? true)
+                    && loop.contains(point.location.applying(stroke.transform), using: .evenOdd)
+            }
+            if stroke.path.count == 1, let point = stroke.path.first {
+                return encloses(point)
+            }
+            return stroke.path.interpolatedPoints(by: .distance(3)).contains(where: encloses)
+        })
     }
 }

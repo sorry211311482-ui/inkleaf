@@ -23,6 +23,7 @@ struct EditorView: View {
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
+    @State private var mixedSelection: PageLassoSelection?
     @State private var textDraft: TextDraft?
     @State private var textSelection: (pageID: UUID, id: UUID)?
     @State private var textFormatting = TextFormattingController()
@@ -139,6 +140,7 @@ struct EditorView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ToolBar(tools: tools, controller: controller, settings: settings,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                    hasMixedSelection: activeMixedSelection != nil,
                     textFormatting: textDraft == nil ? nil : textFormatting,
                     onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
                     onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
@@ -211,7 +213,7 @@ struct EditorView: View {
             }
         }
         .onChange(of: tools.mode) { _, mode in
-            if mode != .lasso { shapeSelection = nil }
+            if mode != .lasso { clearPageSelection() }
             if mode != .image { imageSelection = nil }
             if mode != .text {
                 finishText()
@@ -256,7 +258,7 @@ struct EditorView: View {
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                            historyController: textDraft == nil ? controller : nil,
                            scrollEnabled: tools.mode != .transform && tools.mode != .shape
-                               && textSelection == nil && selectedImage == nil,
+                               && textSelection == nil && selectedImage == nil && activeMixedSelection == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled) {
                 LazyVStack(spacing: 18) {
                     ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
@@ -281,6 +283,7 @@ struct EditorView: View {
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
+            if pageID != mixedSelection?.pageID { mixedSelection = nil }
             if pageID != textSelection?.pageID { textSelection = nil }
             if pageID != imageSelection?.pageID { imageSelection = nil }
         }
@@ -324,7 +327,7 @@ struct EditorView: View {
                 controller: controller,
                 onPencilTap: handlePencilTap,
                 onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
-                onLassoTrace: tools.mode == .lasso ? { selectShapes(on: page.id, enclosedBy: $0) } : nil,
+                onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                 textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
                 onEditText: { editText($0, on: page.id) }
             ) { drawing in
@@ -346,6 +349,11 @@ struct EditorView: View {
 
             if tools.mode == .image {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
+            }
+
+            if mixedSelection?.pageID == page.id, let selection = activeMixedSelection {
+                PageLassoMoveSurface(selection: selection, onMove: { moveLassoSelection(selection, by: $0) },
+                                     onDeselect: clearPageSelection)
             }
         }
         .frame(width: pageSize.width, height: pageSize.height)
@@ -623,10 +631,22 @@ struct EditorView: View {
         return model.pages[index].elements.contains { selection.ids.contains($0.id) }
     }
 
-    private func selectShapes(on pageID: UUID, enclosedBy trace: [CGPoint]) {
+    private var activeMixedSelection: PageLassoSelection? {
+        guard tools.mode == .lasso, let selection = mixedSelection, let index = model.index(of: selection.pageID),
+              selection.drawing == model.drawing(for: selection.pageID),
+              selection.elements.allSatisfy({ model.pages[index].elements.contains($0) }) else { return nil }
+        return selection
+    }
+
+    private func clearPageSelection() {
+        shapeSelection = nil
+        mixedSelection = nil
+    }
+
+    private func selectPageContent(on pageID: UUID, enclosedBy trace: [CGPoint]) {
         guard trace.count >= 4, let first = trace.first, let last = trace.last,
               let index = model.index(of: pageID) else {
-            shapeSelection = nil
+            clearPageSelection()
             return
         }
         let loop = Path { path in
@@ -636,19 +656,56 @@ struct EditorView: View {
         let bounds = loop.boundingRect
         let gap = hypot(last.x - first.x, last.y - first.y)
         guard min(bounds.width, bounds.height) >= 12, gap <= hypot(bounds.width, bounds.height) * 0.3 else {
-            shapeSelection = nil
+            clearPageSelection()
             return
         }
-        let ids = Set(model.pages[index].elements.compactMap { element -> UUID? in
+        let elements = model.pages[index].elements.filter { $0.isEnclosed(in: loop) }
+        let ids = Set(elements.compactMap { element -> UUID? in
             guard case .shape(let shape) = element, shape.kind.isClosed else { return nil }
-            let shapeBounds = shape.path.boundingRect
-            return loop.contains(CGPoint(x: shapeBounds.midX, y: shapeBounds.midY)) ? shape.id : nil
+            return shape.id
         })
         shapeSelection = ids.isEmpty ? nil : (pageID, ids)
+
+        let includesTextOrImage = elements.contains { element in
+            if case .shape = element { return false }
+            return true
+        }
+        guard includesTextOrImage else {
+            mixedSelection = nil
+            return
+        }
+        let drawing = model.drawing(for: pageID)
+        mixedSelection = PageLassoSelection(pageID: pageID, elements: elements,
+                                           strokes: drawing.strokeIndices(inside: loop.cgPath), drawing: drawing)
+        // PencilKit may finish making its own ink selection after the passive touch observer returns.
+        DispatchQueue.main.async {
+            if mixedSelection?.pageID == pageID { canvasViewport.page(for: pageID)?.clearNativeLassoSelection() }
+        }
+    }
+
+    private func moveLassoSelection(_ selection: PageLassoSelection, by distance: CGSize) {
+        guard let page = canvasViewport.page(for: selection.pageID), page.canvas.drawing == selection.drawing,
+              activeMixedSelection == selection else {
+            clearPageSelection()
+            return
+        }
+        let undo = page.canvas.undoManager
+        undo?.beginUndoGrouping()
+        defer { undo?.endUndoGrouping() }
+        let ids = Set(selection.elements.map(\.id))
+        model.moveElements(ids, on: selection.pageID, by: distance, undoManager: undo)
+        page.moveLassoStrokes(selection.strokes, by: distance)
+        undo?.setActionName("移动套索选区")
+        mixedSelection = PageLassoSelection(pageID: selection.pageID,
+                                           elements: selection.elements.map { $0.translated(by: distance) },
+                                           strokes: selection.strokes, drawing: page.canvas.drawing)
+        controller.canvas = page.canvas
+        controller.bump()
     }
 
     private func fillSelectedShapes(_ color: ElementColor?) {
         guard let selection = shapeSelection else { return }
+        mixedSelection = nil
         let canvas = canvasViewport.canvas(for: selection.pageID)
         model.fillShapes(selection.ids, on: selection.pageID, with: color, undoManager: canvas?.undoManager)
         controller.canvas = canvas
@@ -662,6 +719,7 @@ struct ToolBar: View {
     let controller: CanvasController
     let settings: AppSettings
     var onShapeFill: ((ElementColor?) -> Void)?
+    var hasMixedSelection = false
     var textFormatting: TextFormattingController?
     var onCropImage: (() -> Void)?
     var onDeleteImage: (() -> Void)?
@@ -670,13 +728,16 @@ struct ToolBar: View {
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
     private var showsLassoControls: Bool { tools.mode == .lasso || tools.mode == .transform }
+    private var lassoHint: String {
+        if tools.mode == .transform { return "圈住要调整的笔迹。拖动手柄缩放或旋转，轻点“颜色”改色。" }
+        if hasMixedSelection { return "拖动选区可一起移动笔迹和页面元素。轻点选区取消选中。" }
+        return "轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsLassoControls {
-                Text(tools.mode == .transform
-                    ? "圈住要调整的笔迹。拖动手柄缩放或旋转，轻点“颜色”改色。"
-                    : "轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。")
+                Text(lassoHint)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
