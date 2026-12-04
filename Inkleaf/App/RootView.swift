@@ -3,7 +3,8 @@ import SwiftUI
 /// 根视图：承载书架导航。
 struct RootView: View {
     @State private var library = LibraryModel(
-        resetOnLaunch: ProcessInfo.processInfo.arguments.contains("-resetLibrary")
+        resetOnLaunch: ProcessInfo.processInfo.arguments.contains("-resetLibrary"),
+        seedPerformancePages: PerformanceProbe.seededPageCount
     )
     @State private var settings = AppSettings.shared
 

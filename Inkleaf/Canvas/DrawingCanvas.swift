@@ -303,6 +303,8 @@ enum HighlighterEraser {
 struct DrawingCanvas: UIViewRepresentable {
     let pageID: UUID
     let initialDrawing: PKDrawing
+    /// 该页笔迹是否已经按需读取；懒加载完成后由 updateUIView 应用到画布。
+    let drawingLoaded: Bool
     let tool: any PKTool & Equatable
     let adjustsSelection: Bool
     let viewportZoom: CGFloat
@@ -347,6 +349,7 @@ struct DrawingCanvas: UIViewRepresentable {
         view.contentInsetAdjustmentBehavior = .never
         view.tool = tool
         view.drawing = initialDrawing
+        page.appliedInitialDrawing = drawingLoaded
         view.delegate = context.coordinator
         context.coordinator.page = page
         view.addGestureRecognizer(context.coordinator.touchObserver)
@@ -393,6 +396,10 @@ struct DrawingCanvas: UIViewRepresentable {
     func updateUIView(_ page: PageDrawingView, context: Context) {
         context.coordinator.onDrawingChanged = onDrawingChanged
         let view = page.canvas
+        if drawingLoaded, !page.appliedInitialDrawing {
+            view.drawing = initialDrawing
+            page.appliedInitialDrawing = true
+        }
         applyToolIfChanged(tool, to: view)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
         page.setViewportZoom(viewportZoom)
@@ -430,6 +437,7 @@ struct DrawingCanvas: UIViewRepresentable {
     final class PageDrawingView: UIView {
         let canvas = PageCanvasView()
         var pageID: UUID?
+        var appliedInitialDrawing = false
         private var transformOverlay: LassoTransformOverlay?
         private var renderingZoom: CGFloat = 1
         private var renderedRegion = CGRect.null

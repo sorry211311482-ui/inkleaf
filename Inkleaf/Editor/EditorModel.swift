@@ -1,10 +1,16 @@
 import Foundation
 import Observation
 import PencilKit
+import UIKit
 
 /// 编辑器模型：加载笔记本文档、管理页面与笔迹、负责自动保存。
 @Observable
 final class EditorModel {
+    /// 内存定额：最多保留多少页已解码笔迹；超出后优先回收屏外干净页。
+    private static let drawingCacheLimit = 12
+    private static let drawingCacheBytes = 24 * 1024 * 1024
+    private static let previewLimit = 10
+
     let notebookID: UUID
     private let paperFormat: PaperFormat
     private(set) var document: NotebookDocument
@@ -13,10 +19,17 @@ final class EditorModel {
     private(set) var lastError: String?
     /// 有未落盘的修改。
     private(set) var isDirty = false
+    /// 屏外页面的轻量预览图（按页缓存，数量有上限）。
+    private(set) var previews: [UUID: UIImage] = [:]
 
     @ObservationIgnored private let store: NotebookStore
+    @ObservationIgnored private let loadsLazily: Bool
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var dirtyPages: Set<UUID> = []
+    @ObservationIgnored private var drawingBytes: [UUID: Int] = [:]
+    @ObservationIgnored private var drawingLRU: [UUID] = []
+    @ObservationIgnored private var previewLRU: [UUID] = []
+    @ObservationIgnored private var pinnedPages: Set<UUID> = []
 
     init(
         notebook: Notebook,
@@ -25,6 +38,7 @@ final class EditorModel {
     ) {
         self.notebookID = notebook.id
         self.paperFormat = notebook.paperFormat
+        self.loadsLazily = !loadDrawings
         let resolvedStore = store ?? NotebookStore(notebookID: notebook.id)
         self.store = resolvedStore
 
@@ -37,11 +51,14 @@ final class EditorModel {
             self.document = document
             self.currentPageID = document.lastOpenedPageID ?? document.pages.first?.id
             if loadDrawings {
-                var loaded: [UUID: PKDrawing] = [:]
                 for page in document.pages {
-                    loaded[page.id] = resolvedStore.loadDrawing(pageID: page.id)
+                    loadDrawing(page.id)
                 }
-                self.drawings = loaded
+            } else if let current = currentPageID, let index = index(of: current) {
+                // 只预读当前页及邻页，其余页面滚动到附近时再读。
+                for offset in -1...1 where document.pages.indices.contains(index + offset) {
+                    loadDrawing(document.pages[index + offset].id)
+                }
             }
         } catch {
             let fallback = NotebookDocument(
@@ -59,6 +76,79 @@ final class EditorModel {
 
     func drawing(for pageID: UUID) -> PKDrawing {
         drawings[pageID] ?? PKDrawing()
+    }
+
+    func isDrawingLoaded(_ pageID: UUID) -> Bool {
+        drawings[pageID] != nil
+    }
+
+    /// 按需读取页面笔迹；已加载时直接复用缓存。
+    func ensureDrawingLoaded(_ pageID: UUID) {
+        guard drawings[pageID] == nil, index(of: pageID) != nil else { return }
+        loadDrawing(pageID)
+    }
+
+    private func loadDrawing(_ pageID: UUID) {
+        let drawing = store.loadDrawing(pageID: pageID)
+        drawings[pageID] = drawing
+        drawingBytes[pageID] = max(1, drawing.dataRepresentation().count * 4)
+        touchDrawing(pageID)
+        evictDrawingsIfNeeded()
+    }
+
+    private func touchDrawing(_ pageID: UUID) {
+        drawingLRU.removeAll { $0 == pageID }
+        drawingLRU.append(pageID)
+    }
+
+    /// 正在显示的页面不能被回收。
+    func pinActivePages(_ pageIDs: Set<UUID>) {
+        pinnedPages = pageIDs
+        evictDrawingsIfNeeded()
+    }
+
+    private func evictDrawingsIfNeeded() {
+        guard loadsLazily else { return }
+        var bytes = drawingBytes.values.reduce(0, +)
+        while drawings.count > Self.drawingCacheLimit || bytes > Self.drawingCacheBytes {
+            guard let victim = drawingLRU.first(where: {
+                !pinnedPages.contains($0) && !dirtyPages.contains($0)
+            }) else { break }
+            bytes -= drawingBytes[victim] ?? 0
+            drawings[victim] = nil
+            drawingBytes[victim] = nil
+            drawingLRU.removeAll { $0 == victim }
+        }
+    }
+
+    /// 页面离开可视范围时缓存一张轻量预览图，避免回滚时重新挂载画布。
+    func capturePreview(for pageID: UUID, pageSize: CGSize, scale: CGFloat = 0.35) {
+        guard let drawing = drawings[pageID], !drawing.bounds.isEmpty else {
+            previews[pageID] = nil
+            previewLRU.removeAll { $0 == pageID }
+            return
+        }
+        let image = drawing.image(from: CGRect(origin: .zero, size: pageSize), scale: scale)
+        previews[pageID] = image
+        previewLRU.removeAll { $0 == pageID }
+        previewLRU.append(pageID)
+        while previewLRU.count > Self.previewLimit {
+            let victim = previewLRU.removeFirst()
+            previews[victim] = nil
+        }
+    }
+
+    func previewImage(for pageID: UUID) -> UIImage? {
+        previews[pageID]
+    }
+
+    /// 导出等需要完整数据的场景：按需从磁盘补读未加载的笔迹，不改动内存缓存。
+    func drawingsForExport(pageIDs: [UUID]) -> [UUID: PKDrawing] {
+        var result = drawings
+        for pageID in pageIDs where result[pageID] == nil {
+            result[pageID] = store.loadDrawing(pageID: pageID)
+        }
+        return result
     }
 
     func index(of pageID: UUID) -> Int? {
@@ -163,6 +253,8 @@ final class EditorModel {
 
     func updateDrawing(_ drawing: PKDrawing, pageID: UUID, pageWidth: CGFloat? = nil) {
         drawings[pageID] = drawing
+        drawingBytes[pageID] = max(1, drawing.dataRepresentation().count * 4)
+        touchDrawing(pageID)
         if let index = index(of: pageID) {
             document.pages[index].modifiedAt = Date()
             if let pageWidth, document.pages[index].paperFormat.size == .roll, !drawing.bounds.isEmpty {
@@ -251,6 +343,11 @@ final class EditorModel {
         document.pages.remove(at: index)
         document.bookmarks.removeAll { $0 == pageID }
         drawings[pageID] = nil
+        drawingBytes[pageID] = nil
+        drawingLRU.removeAll { $0 == pageID }
+        previews[pageID] = nil
+        previewLRU.removeAll { $0 == pageID }
+        pinnedPages.remove(pageID)
         try? FileManager.default.removeItem(at: resolvedStore.drawingURL(pageID: pageID))
         if currentPageID == pageID {
             currentPageID = document.pages[min(index, document.pages.count - 1)].id
@@ -269,6 +366,8 @@ final class EditorModel {
         copy.modifiedAt = copy.createdAt
         document.pages.insert(copy, at: index + 1)
         drawings[copy.id] = drawing(for: pageID)
+        drawingBytes[copy.id] = drawingBytes[pageID] ?? 1
+        touchDrawing(copy.id)
         dirtyPages.insert(copy.id)
         currentPageID = copy.id
         document.lastOpenedPageID = copy.id
@@ -323,6 +422,7 @@ final class EditorModel {
             dirtyPages.removeAll()
             isDirty = false
             lastError = nil
+            evictDrawingsIfNeeded()
         } catch {
             lastError = "保存失败：\(error.localizedDescription)"
         }
