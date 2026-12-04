@@ -24,6 +24,7 @@ struct EditorView: View {
     @State private var zoom: CGFloat = 1
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
     @State private var mixedSelection: PageLassoSelection?
+    @State private var selectionError: String?
     @State private var textDraft: TextDraft?
     @State private var textSelection: (pageID: UUID, id: UUID)?
     @State private var textFormatting = TextFormattingController()
@@ -140,7 +141,7 @@ struct EditorView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ToolBar(tools: tools, controller: controller, settings: settings,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                    hasMixedSelection: activeMixedSelection != nil,
+                    onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
                     textFormatting: textDraft == nil ? nil : textFormatting,
                     onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
                     onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
@@ -176,6 +177,13 @@ struct EditorView: View {
         .alert("无法插入图片", isPresented: Binding(get: { imageError != nil }, set: { presented in
             if !presented { imageError = nil }
         }), presenting: imageError) { _ in
+            Button("好", role: .cancel) {}
+        } message: { message in
+            Text(message)
+        }
+        .alert("套索操作失败", isPresented: Binding(get: { selectionError != nil }, set: { presented in
+            if !presented { selectionError = nil }
+        }), presenting: selectionError) { _ in
             Button("好", role: .cancel) {}
         } message: { message in
             Text(message)
@@ -329,7 +337,10 @@ struct EditorView: View {
                 onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
                 onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                 textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
-                onEditText: { editText($0, on: page.id) }
+                onEditText: { editText($0, on: page.id) },
+                onPasteSelection: tools.mode == .ink || tools.mode == .lasso ? {
+                    pastePageSelection(on: page.id, at: $0, pageSize: pageSize)
+                } : nil
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
             }
@@ -703,6 +714,40 @@ struct EditorView: View {
         controller.bump()
     }
 
+    private func copyMixedSelection() {
+        guard let selection = activeMixedSelection else { return }
+        do {
+            try PageSelectionClipboard.copy(selection, imageURL: model.imageURL(assetID:))
+        } catch {
+            selectionError = "无法复制选区。"
+        }
+    }
+
+    private func pastePageSelection(on pageID: UUID, at point: CGPoint, pageSize: CGSize) {
+        guard let page = canvasViewport.page(for: pageID) else { return }
+        do {
+            guard let clipboard = try PageSelectionClipboard.read() else { return }
+            let ink = try PKDrawing(data: clipboard.drawing)
+            let bounds = clipboard.bounds
+            let marginX = min(bounds.width, pageSize.width) / 2
+            let marginY = min(bounds.height, pageSize.height) / 2
+            let x = min(max(marginX, point.x), pageSize.width - marginX)
+            let y = min(max(marginY, point.y), pageSize.height - marginY)
+            let distance = CGSize(width: x - bounds.midX, height: y - bounds.midY)
+            let undo = page.canvas.undoManager
+            undo?.beginUndoGrouping()
+            defer { undo?.endUndoGrouping() }
+            try model.pasteElements(clipboard, on: pageID, by: distance, undoManager: undo)
+            page.pasteLassoStrokes(ink, by: distance)
+            undo?.setActionName("粘贴套索选区")
+            clearPageSelection()
+            controller.canvas = page.canvas
+            controller.bump()
+        } catch {
+            selectionError = "无法粘贴选区。"
+        }
+    }
+
     private func fillSelectedShapes(_ color: ElementColor?) {
         guard let selection = shapeSelection else { return }
         mixedSelection = nil
@@ -719,7 +764,7 @@ struct ToolBar: View {
     let controller: CanvasController
     let settings: AppSettings
     var onShapeFill: ((ElementColor?) -> Void)?
-    var hasMixedSelection = false
+    var onCopyMixedSelection: (() -> Void)?
     var textFormatting: TextFormattingController?
     var onCropImage: (() -> Void)?
     var onDeleteImage: (() -> Void)?
@@ -730,7 +775,7 @@ struct ToolBar: View {
     private var showsLassoControls: Bool { tools.mode == .lasso || tools.mode == .transform }
     private var lassoHint: String {
         if tools.mode == .transform { return "圈住要调整的笔迹。拖动手柄缩放或旋转，轻点“颜色”改色。" }
-        if hasMixedSelection { return "拖动选区可一起移动笔迹和页面元素。轻点选区取消选中。" }
+        if onCopyMixedSelection != nil { return "拖动选区可一起移动笔迹和页面元素，也可以复制选区。" }
         return "轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。"
     }
 
@@ -837,6 +882,14 @@ struct ToolBar: View {
                         .frame(height: 36)
                 }
                 .accessibilityIdentifier("tool.shape.fill")
+            }
+
+            if let onCopyMixedSelection {
+                Button(action: onCopyMixedSelection) {
+                    Label("复制", systemImage: "doc.on.doc")
+                        .frame(height: 36)
+                }
+                .accessibilityIdentifier("tool.lasso.copy")
             }
 
             Menu {

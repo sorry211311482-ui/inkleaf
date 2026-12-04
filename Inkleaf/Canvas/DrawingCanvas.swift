@@ -258,6 +258,7 @@ struct DrawingCanvas: UIViewRepresentable {
     var onLassoTrace: (([CGPoint]) -> Void)? = nil
     var textAtPoint: ((CGPoint) -> TextElement?)? = nil
     var onEditText: ((TextElement) -> Void)? = nil
+    var onPasteSelection: ((CGPoint) -> Void)? = nil
     let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -285,6 +286,10 @@ struct DrawingCanvas: UIViewRepresentable {
         view.addGestureRecognizer(context.coordinator.touchObserver)
         view.addGestureRecognizer(context.coordinator.textDoubleTap)
         view.drawingGestureRecognizer.require(toFail: context.coordinator.textDoubleTap)
+        view.addGestureRecognizer(context.coordinator.pastePress)
+        page.addInteraction(context.coordinator.pasteMenu)
+        view.drawingGestureRecognizer.require(toFail: context.coordinator.pastePress)
+        context.coordinator.onPasteSelection = onPasteSelection
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                                  fingerDrawingEnabled: fingerDrawingEnabled)
@@ -313,6 +318,7 @@ struct DrawingCanvas: UIViewRepresentable {
             view.drawingPolicy = policy
         }
         context.coordinator.onPencilChanged = onPencilTap
+        context.coordinator.onPasteSelection = onPasteSelection
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                                  fingerDrawingEnabled: fingerDrawingEnabled)
@@ -427,6 +433,14 @@ struct DrawingCanvas: UIViewRepresentable {
             applyAdjustment(updated, actionName: "移动套索选区")
         }
 
+        func pasteLassoStrokes(_ ink: PKDrawing, by distance: CGSize) {
+            guard !ink.strokes.isEmpty else { return }
+            let transform = CGAffineTransform(translationX: distance.width, y: distance.height)
+            var updated = canvas.drawing
+            updated.strokes += ink.strokes.map { transformedStroke($0, by: transform) }
+            applyAdjustment(updated, actionName: "粘贴套索选区")
+        }
+
         private func recolorSelection(_ indices: IndexSet, with color: UIColor) -> Bool {
             let resolvedColor = color.resolvedColor(with: traitCollection)
             let colorSpace = CGColorSpace(name: CGColorSpace.extendedSRGB)
@@ -511,11 +525,13 @@ struct DrawingCanvas: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate,
+                             UIEditMenuInteractionDelegate {
         var onPencilChanged: (() -> Void)?
         var onDrawingChanged: (PKDrawing) -> Void
         weak var pencilInteraction: UIPencilInteraction?
         weak var page: PageDrawingView?
+        var onPasteSelection: ((CGPoint) -> Void)?
         private let controller: CanvasController
         private var onRecognizedShape: ((ShapeElement) -> Void)?
         private var recognitionBaseline: PKDrawing?
@@ -530,6 +546,17 @@ struct DrawingCanvas: UIViewRepresentable {
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             tap.delegate = self
             return tap
+        }()
+
+        lazy var pasteMenu = UIEditMenuInteraction(delegate: self)
+
+        lazy var pastePress: UILongPressGestureRecognizer = {
+            let press = UILongPressGestureRecognizer(target: self, action: #selector(presentPasteMenu(_:)))
+            press.minimumPressDuration = 0.45
+            press.allowableMovement = 8
+            press.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            press.delegate = self
+            return press
         }()
 
         lazy var touchObserver: CanvasTouchObserver = {
@@ -586,8 +613,34 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer === pastePress {
+                return onPasteSelection != nil && PageSelectionClipboard.hasSelection
+            }
             guard gestureRecognizer === textDoubleTap, let page else { return false }
             return textAtPoint?(touch.location(in: page)) != nil
+        }
+
+        @objc private func presentPasteMenu(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, let page, onPasteSelection != nil,
+                  PageSelectionClipboard.hasSelection else { return }
+            // A hold to paste is not a handwriting pause. Discard the stroke-recognition baseline
+            // before the drawing delegate sees the pasted ink.
+            contactNumber &+= 1
+            recognitionBaseline = nil
+            heldBeforeLift = false
+            let config = UIEditMenuConfiguration(identifier: nil, sourcePoint: gesture.location(in: page))
+            pasteMenu.presentEditMenu(with: config)
+        }
+
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                                 suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard onPasteSelection != nil, PageSelectionClipboard.hasSelection else { return nil }
+            let location = configuration.sourcePoint
+            let action = UIAction(title: "粘贴", image: UIImage(systemName: "doc.on.clipboard"),
+                                  identifier: UIAction.Identifier("editor.lasso.paste")) { [weak self] _ in
+                self?.onPasteSelection?(location)
+            }
+            return UIMenu(children: [action])
         }
 
         @objc private func editText(_ gesture: UITapGestureRecognizer) {

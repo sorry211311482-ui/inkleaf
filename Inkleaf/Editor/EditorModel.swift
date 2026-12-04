@@ -101,6 +101,42 @@ final class EditorModel {
         replaceElements(updated, on: pageID, undoManager: undoManager)
     }
 
+    func pasteElements(_ clipboard: PageSelectionClipboard, on pageID: UUID, by distance: CGSize,
+                       undoManager: UndoManager?) throws {
+        guard let index = index(of: pageID), !clipboard.elements.isEmpty else { return }
+        var assetIDs: [UUID: UUID] = [:]
+        do {
+            let copied = try clipboard.elements.map { element -> PageElement in
+                switch element.translated(by: distance) {
+                case .shape(var shape):
+                    shape.id = UUID()
+                    return .shape(shape)
+                case .text(var box):
+                    box.id = UUID()
+                    return .text(box)
+                case .image(let image):
+                    let assetID: UUID
+                    if let existing = assetIDs[image.assetID] {
+                        assetID = existing
+                    } else {
+                        guard let data = clipboard.assets[image.assetID] else { throw CocoaError(.fileNoSuchFile) }
+                        assetID = UUID()
+                        try store.saveImage(data, assetID: assetID)
+                        assetIDs[image.assetID] = assetID
+                    }
+                    return .image(ImageElement(assetID: assetID, frame: image.frame,
+                                               rotation: image.rotation, crop: image.crop))
+                }
+            }
+            replaceElements(document.pages[index].elements + copied, on: pageID, undoManager: undoManager)
+        } catch {
+            for id in assetIDs.values {
+                try? FileManager.default.removeItem(at: store.imageURL(assetID: id))
+            }
+            throw error
+        }
+    }
+
     func fillShapes(_ ids: Set<UUID>, on pageID: UUID, with color: ElementColor?, undoManager: UndoManager?) {
         guard let index = index(of: pageID) else { return }
         let previous = document.pages[index].elements
