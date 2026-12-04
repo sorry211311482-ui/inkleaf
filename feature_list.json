@@ -1137,7 +1137,7 @@
       "确认无明显卡顿，内存不持续上涨"
     ],
     "passes": true,
-    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：200 页快速滚动，同时画布≤3，峰值内存 130.5 MB，滚动后 125.6 MB"
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：200 页快速滚动，同时画布≤3，峰值内存 131.9 MB，滚动后 124.8 MB"
   },
   {
     "id": 96,
