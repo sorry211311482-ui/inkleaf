@@ -427,3 +427,9 @@ Inkleaf 进度日志
 - 颜色/粗细按钮补充 VoiceOver 标签；主要工具栏按钮均有可朗读名称。
 - 验证（iPadOS 27.2，iPad A16）：testKeyboardUndoRedoShortcuts、testLandscapeAndPortraitEditorLayout、testToolbarButtonsHaveVoiceOverLabels 通过。
 - 标注通过：#100 #4 #103；分屏并排与真实 VoiceOver 朗读建议手动确认。
+
+## 2026-12-04 · 多窗口与 iCloud 回退（#102 #94）
+
+- #102：project.yml 开启 `UIApplicationSupportsMultipleScenes`（构建产物 Info.plist 为 true），SwiftUI WindowGroup 每个窗口独立 RootView；需在台前调度/分屏手动打开第二个窗口确认。
+- #94：新增 `CloudSync`：有 ubiquity 容器时用 `NSFileCoordinator` 把笔记本目录镜像到 iCloud，无容器时静默回退本地；退出编辑器后后台镜像。CloudSyncTests 2 项通过；iCloud 容器与双机同步需用户 Apple ID 真机验证，passes 保持 false。
+- 标注通过：#102；#94 保持 false。
