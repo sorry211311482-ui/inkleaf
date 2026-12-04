@@ -118,6 +118,10 @@ struct LibraryView: View {
     private var shelfContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if !isFavoritesScope, folderID != nil, !isSearching {
+                    breadcrumbRow
+                }
+
                 if isSearching {
                     searchResultList
                 } else {
@@ -141,6 +145,36 @@ struct LibraryView: View {
             }
             .padding(20)
         }
+    }
+
+    /// 文件夹路径：书架 › 课程 › 2026 秋，点按任一级可返回。
+    private var breadcrumbRow: some View {
+        let path = library.path(to: folderID)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                NavigationLink {
+                    LibraryView()
+                } label: {
+                    Text("书架")
+                }
+                .accessibilityIdentifier("library.breadcrumb.root")
+
+                ForEach(path) { folder in
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+
+                    NavigationLink {
+                        LibraryView(folderID: folder.id)
+                    } label: {
+                        Text(folder.name)
+                    }
+                    .accessibilityIdentifier("library.breadcrumb.\(folder.name)")
+                }
+            }
+            .font(.subheadline)
+        }
+        .accessibilityIdentifier("library.breadcrumb")
     }
 
     /// 搜索结果：名称 + 所在文件夹路径，点按直接进入编辑器。
