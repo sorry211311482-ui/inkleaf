@@ -31,6 +31,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     let historyController: CanvasController?
     let scrollEnabled: Bool
     let fingerDrawingEnabled: Bool
+    var onThreeFingerSwipeDown: (() -> Void)?
     @ViewBuilder let content: () -> Content
 
     func makeUIViewController(context: Context) -> Controller {
@@ -43,7 +44,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         controller.canvasViewport = canvasViewport
         controller.historyController = historyController
         controller.update(content: content(), pageID: pageID, scrollEnabled: scrollEnabled,
-                          fingerDrawingEnabled: fingerDrawingEnabled)
+                          fingerDrawingEnabled: fingerDrawingEnabled,
+                          onThreeFingerSwipeDown: onThreeFingerSwipeDown)
     }
 
     private struct DocumentContent: View {
@@ -60,6 +62,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     final class Controller: UIViewController, UIScrollViewDelegate {
         var onPageChanged: ((UUID) -> Void)?
         var onZoomChanged: ((CGFloat) -> Void)?
+        var onThreeFingerSwipeDown: (() -> Void)?
         weak var historyController: CanvasController?
         weak var canvasViewport: CanvasViewport? {
             didSet { canvasViewport?.scrollView = scroll }
@@ -95,6 +98,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.addGestureRecognizer(undoTap)
             scroll.addGestureRecognizer(redoTap)
 
+            let focusSwipe = UISwipeGestureRecognizer(target: self, action: #selector(exitFocusWithSwipe(_:)))
+            focusSwipe.numberOfTouchesRequired = 3
+            focusSwipe.direction = .down
+            focusSwipe.cancelsTouchesInView = false
+            scroll.addGestureRecognizer(focusSwipe)
+
             addChild(host)
             host.safeAreaRegions = []
             host.sizingOptions = .intrinsicContentSize
@@ -128,6 +137,10 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             historyController?.redo()
         }
 
+        @objc private func exitFocusWithSwipe(_ gesture: UISwipeGestureRecognizer) {
+            onThreeFingerSwipeDown?()
+        }
+
         private func selectCanvas(for gesture: UITapGestureRecognizer) {
             var target = scroll.hitTest(gesture.location(in: scroll), with: nil)
             while let view = target, view !== scroll {
@@ -146,7 +159,9 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             canvasViewport?.updateDrawingRegions()
         }
 
-        func update(content: Content, pageID: UUID?, scrollEnabled: Bool, fingerDrawingEnabled: Bool) {
+        func update(content: Content, pageID: UUID?, scrollEnabled: Bool, fingerDrawingEnabled: Bool,
+                    onThreeFingerSwipeDown: (() -> Void)?) {
+            self.onThreeFingerSwipeDown = onThreeFingerSwipeDown
             if pageID != bindingPageID {
                 bindingPageID = pageID
                 if pageID != visiblePageID { requestedPageID = pageID }

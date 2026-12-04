@@ -36,6 +36,7 @@ struct EditorView: View {
     @State private var showingPages = false
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
+    @State private var isFocusMode = false
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
     @State private var mixedSelection: PageLassoSelection?
     @State private var selectionError: String?
@@ -171,6 +172,14 @@ struct EditorView: View {
                 .accessibilityIdentifier("editor.find")
 
                 Button {
+                    showingFind = false
+                    withAnimation { isFocusMode = true }
+                } label: {
+                    Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityIdentifier("editor.focus")
+
+                Button {
                     showingSettings = true
                 } label: {
                     Label("设置", systemImage: "slider.horizontal.3")
@@ -178,18 +187,38 @@ struct EditorView: View {
                 .accessibilityIdentifier("editor.settings")
             }
         }
+        .toolbar(isFocusMode ? .hidden : .visible, for: .navigationBar)
         .overlay(alignment: .top) {
             if showingFind { findBar }
         }
+        .overlay(alignment: .topTrailing) {
+            if isFocusMode {
+                Button {
+                    withAnimation { isFocusMode = false }
+                } label: {
+                    Label("退出全屏", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 17))
+                        .padding(12)
+                        .background(.thinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(16)
+                .accessibilityIdentifier("editor.focus.exit")
+                .accessibilityHint("也可以三指下滑退出全屏")
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ToolBar(tools: tools, controller: controller, settings: settings,
-                    showPaletteRequest: paletteRequest,
-                    onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                    onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
-                    onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
-                    textFormatting: textDraft == nil ? nil : textFormatting,
-                    onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
+            if !isFocusMode {
+                ToolBar(tools: tools, controller: controller, settings: settings,
+                        showPaletteRequest: paletteRequest,
+                        onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                        onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                        onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                        textFormatting: textDraft == nil ? nil : textFormatting,
+                        onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
+                        onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
+            }
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto,
                       matching: .images, preferredItemEncoding: .current)
@@ -435,7 +464,10 @@ struct EditorView: View {
                            historyController: textDraft == nil ? controller : nil,
                            scrollEnabled: tools.mode != .transform && tools.mode != .shape
                                && textSelection == nil && selectedImage == nil && activeMixedSelection == nil,
-                           fingerDrawingEnabled: settings.fingerDrawingEnabled) {
+                           fingerDrawingEnabled: settings.fingerDrawingEnabled,
+                           onThreeFingerSwipeDown: {
+                               if isFocusMode { withAnimation { isFocusMode = false } }
+                           }) {
                 LazyVStack(spacing: 18) {
                     ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
                         pageView(page: page, index: index, width: pageWidth)
