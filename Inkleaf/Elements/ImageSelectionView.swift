@@ -26,7 +26,7 @@ struct ImageSelectionView: View {
                 .position(display.center)
 
             if isSelected {
-                ForEach(Corner.allCases, id: \.self) { corner in
+                ForEach(ImageCorner.allCases, id: \.self) { corner in
                     Circle()
                         .fill(.tint)
                         .frame(width: 12, height: 12)
@@ -97,7 +97,7 @@ struct ImageSelectionView: View {
                        y: min(max(marginY, point.y), pageSize.height - marginY))
     }
 
-    private func resized(_ drag: DragGesture.Value, corner: Corner) -> ImageElement {
+    private func resized(_ drag: DragGesture.Value, corner: ImageCorner) -> ImageElement {
         let moving = corner.position(in: image)
         let diagonal = CGPoint(x: 2 * (moving.x - image.center.x), y: 2 * (moving.y - image.center.y))
         let distanceSquared = diagonal.x * diagonal.x + diagonal.y * diagonal.y
@@ -127,14 +127,4 @@ struct ImageSelectionView: View {
         return updated
     }
 
-    private enum Corner: String, CaseIterable {
-        case topLeft, topRight, bottomLeft, bottomRight
-
-        func position(in image: ImageElement) -> CGPoint {
-            let left = self == .topLeft || self == .bottomLeft
-            let top = self == .topLeft || self == .topRight
-            return image.point(x: image.frame.width / (left ? -2 : 2),
-                               y: image.frame.height / (top ? -2 : 2))
-        }
-    }
 }

@@ -28,6 +28,7 @@ struct EditorView: View {
     @State private var textFormatting = TextFormattingController()
     @State private var imageSelection: (pageID: UUID, id: UUID)?
     @GestureState private var imageTransform: ImageTransformPreview?
+    @State private var croppingImage: SelectedImage?
     @State private var imageTarget: ImageInsertionTarget?
     @State private var showingPhotoPicker = false
     @State private var selectedPhoto: PhotosPickerItem?
@@ -58,6 +59,12 @@ struct EditorView: View {
         let id = UUID()
         let target: ImageInsertionTarget
         var data: Data?
+    }
+
+    private struct SelectedImage: Identifiable {
+        let pageID: UUID
+        let image: ImageElement
+        var id: UUID { image.id }
     }
 
     private struct TextDraft {
@@ -133,6 +140,7 @@ struct EditorView: View {
             ToolBar(tools: tools, controller: controller, settings: settings,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
                     textFormatting: textDraft == nil ? nil : textFormatting,
+                    onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
                     onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto,
@@ -189,6 +197,11 @@ struct EditorView: View {
         .sheet(isPresented: $showingPages) {
             PagesPanel(model: model) { pageID in
                 withAnimation { scrollPageID = pageID }
+            }
+        }
+        .sheet(item: $croppingImage) { target in
+            ImageCropView(image: target.image, assetURL: model.imageURL(assetID: target.image.assetID)) { image in
+                updateImage(image, on: target.pageID)
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -451,10 +464,18 @@ struct EditorView: View {
         }
     }
 
-    private var selectedImage: (pageID: UUID, id: UUID)? {
+    private var selectedImage: SelectedImage? {
         guard tools.mode == .image, let selection = imageSelection, let index = model.index(of: selection.pageID),
-              model.pages[index].elements.contains(where: { $0.id == selection.id }) else { return nil }
-        return selection
+              let element = model.pages[index].elements.first(where: { $0.id == selection.id }),
+              case .image(let image) = element else { return nil }
+        return SelectedImage(pageID: selection.pageID, image: image)
+    }
+
+    private func updateImage(_ image: ImageElement, on pageID: UUID) {
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.updateElement(.image(image), on: pageID, undoManager: canvas?.undoManager)
+        controller.canvas = canvas
+        controller.bump()
     }
 
     private func deleteSelectedImage() {
@@ -477,10 +498,7 @@ struct EditorView: View {
                                        pageID: page.id, pageSize: size, isSelected: selected, preview: $imageTransform) {
                         imageSelection = selected ? nil : (page.id, image.id)
                     } onChange: { updated in
-                        let canvas = canvasViewport.canvas(for: page.id)
-                        model.updateElement(.image(updated), on: page.id, undoManager: canvas?.undoManager)
-                        controller.canvas = canvas
-                        controller.bump()
+                        updateImage(updated, on: page.id)
                     }
                     .zIndex(selected ? 1 : 0)
                 }
@@ -645,6 +663,7 @@ struct ToolBar: View {
     let settings: AppSettings
     var onShapeFill: ((ElementColor?) -> Void)?
     var textFormatting: TextFormattingController?
+    var onCropImage: (() -> Void)?
     var onDeleteImage: (() -> Void)?
     @Environment(\.self) private var environment
     @State private var showingColors = false
@@ -781,6 +800,15 @@ struct ToolBar: View {
 
             toolButton(title: "选取图片", systemImage: "photo.on.rectangle", isSelected: tools.mode == .image,
                        identifier: "tool.image") { tools.select(.image) }
+
+            if let onCropImage {
+                Button(action: onCropImage) {
+                    Label("裁剪", systemImage: "crop")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityIdentifier("editor.image.crop")
+            }
 
             if let onDeleteImage {
                 Button(role: .destructive, action: onDeleteImage) {
