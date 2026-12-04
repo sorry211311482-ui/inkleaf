@@ -1,5 +1,12 @@
 import SwiftUI
 import PencilKit
+
+/// 当前笔记本内的查找命中。
+struct FindMatch: Identifiable, Equatable {
+    let id = UUID()
+    let pageID: UUID
+    let rect: CGRect
+}
 import PhotosUI
 import ImageIO
 import AVFoundation
@@ -18,6 +25,11 @@ struct EditorView: View {
     @State private var settings = AppSettings.shared
     @State private var showingPalette = false
     @State private var exportedFile: ExportedFile?
+    @State private var showingFind = false
+    @State private var findQuery = ""
+    @State private var findMatches: [FindMatch] = []
+    @State private var findIndex = 0
+    @State private var findHighlight: FindMatch?
     @State private var paletteRequest = 0
     @State private var showingSettings = false
     @State private var showingNewPage = false
@@ -149,6 +161,14 @@ struct EditorView: View {
                 .accessibilityIdentifier("editor.addPage")
 
                 Button {
+                    showingFind.toggle()
+                    if !showingFind { findQuery = "" }
+                } label: {
+                    Label("查找", systemImage: "magnifyingglass")
+                }
+                .accessibilityIdentifier("editor.find")
+
+                Button {
                     showingSettings = true
                 } label: {
                     Label("设置", systemImage: "slider.horizontal.3")
@@ -156,11 +176,15 @@ struct EditorView: View {
                 .accessibilityIdentifier("editor.settings")
             }
         }
+        .overlay(alignment: .top) {
+            if showingFind { findBar }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ToolBar(tools: tools, controller: controller, settings: settings,
                     showPaletteRequest: paletteRequest,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
                     onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                    onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
                     textFormatting: textDraft == nil ? nil : textFormatting,
                     onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
                     onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
@@ -273,6 +297,55 @@ struct EditorView: View {
                     .accessibilityIdentifier("editor.error")
             }
         }
+    }
+
+    // MARK: 查找
+
+    private var findBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("在当前笔记本中查找", text: $findQuery)
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: findQuery) { _, _ in updateFind() }
+                .accessibilityIdentifier("find.field")
+            Text(findMatches.isEmpty ? "0" : "\(findIndex + 1)/\(findMatches.count)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("find.count")
+            Button { stepFind(-1) } label: { Image(systemName: "chevron.up") }
+                .accessibilityIdentifier("find.prev")
+            Button { stepFind(1) } label: { Image(systemName: "chevron.down") }
+                .accessibilityIdentifier("find.next")
+            Button("完成") { showingFind = false }
+                .accessibilityIdentifier("find.done")
+        }
+        .padding(10)
+        .background(.bar, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
+    private func updateFind() {
+        findMatches = FindIndexer.matches(query: findQuery, pages: model.pages)
+        findIndex = 0
+        jumpToFind()
+    }
+
+    private func stepFind(_ delta: Int) {
+        guard !findMatches.isEmpty else { return }
+        findIndex = (findIndex + delta + findMatches.count) % findMatches.count
+        jumpToFind()
+    }
+
+    private func jumpToFind() {
+        guard findMatches.indices.contains(findIndex) else {
+            findHighlight = nil
+            return
+        }
+        let match = findMatches[findIndex]
+        scrollPageID = match.pageID
+        findHighlight = match
     }
 
     // MARK: 导出
@@ -448,6 +521,14 @@ struct EditorView: View {
 
             if tools.mode == .image {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
+            }
+
+            if let findHighlight, findHighlight.pageID == page.id {
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(Color.orange, lineWidth: 2)
+                    .frame(width: findHighlight.rect.width, height: findHighlight.rect.height)
+                    .position(x: findHighlight.rect.midX, y: findHighlight.rect.midY)
+                    .allowsHitTesting(false)
             }
 
             if mixedSelection?.pageID == page.id, let selection = activeMixedSelection {
@@ -737,6 +818,37 @@ struct EditorView: View {
         return selection
     }
 
+    /// 把套索选中的手写笔迹识别为文本，替换为文本框。
+    private func convertSelectionToText() {
+        guard let selection = activeMixedSelection, !selection.strokes.isEmpty else { return }
+        let strokes = selection.strokes.map { selection.drawing.strokes[$0] }
+        let ink = PKDrawing(strokes: strokes)
+        let bounds = ink.bounds.insetBy(dx: -12, dy: -12)
+        guard bounds.width >= 4, bounds.height >= 4 else { return }
+        let image = ink.image(from: bounds, scale: 2)
+
+        HandwritingRecognizer.recognize(in: image) { text in
+            guard let text else {
+                selectionError = "没有识别到文字"
+                return
+            }
+            let box = TextElement(
+                origin: CGPoint(x: bounds.minX, y: bounds.minY),
+                width: max(bounds.width, 200),
+                text: text,
+                color: ElementColor(Color.black.resolve(in: EnvironmentValues()))
+            )
+
+            var drawing = selection.drawing
+            drawing.strokes = drawing.strokes.enumerated()
+                .filter { !selection.strokes.contains($0.offset) }
+                .map(\.element)
+            model.updateDrawing(drawing, pageID: selection.pageID)
+            addElement(.text(box), to: selection.pageID)
+            clearPageSelection()
+        }
+    }
+
     private func clearPageSelection() {
         shapeSelection = nil
         mixedSelection = nil
@@ -854,6 +966,7 @@ struct ToolBar: View {
     var showPaletteRequest: Int = 0
     var onShapeFill: ((ElementColor?) -> Void)?
     var onCopyMixedSelection: (() -> Void)?
+    var onConvertToText: (() -> Void)?
     var textFormatting: TextFormattingController?
     var onCropImage: (() -> Void)?
     var onDeleteImage: (() -> Void)?
@@ -982,6 +1095,14 @@ struct ToolBar: View {
                         .frame(height: 36)
                 }
                 .accessibilityIdentifier("tool.lasso.copy")
+            }
+
+            if let onConvertToText {
+                Button(action: onConvertToText) {
+                    Label("转换为文本", systemImage: "textformat")
+                        .frame(height: 36)
+                }
+                .accessibilityIdentifier("tool.lasso.toText")
             }
 
             Menu {
