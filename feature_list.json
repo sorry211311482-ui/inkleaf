@@ -849,7 +849,7 @@
       "把一张图片拖到 Inkleaf 页面上",
       "确认图片插入到放下的位置"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": 73,
