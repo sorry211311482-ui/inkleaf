@@ -433,6 +433,28 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["pages.page.3"].waitForExistence(timeout: 5))
     }
 
+    func testReopenReturnsToLastViewedPage() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "LastPage", in: app)
+        app.descendants(matching: .any)["library.notebook.LastPage"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        for index in 2...5 {
+            app.buttons["editor.addPage"].tap()
+            app.buttons["newPage.add"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["editor.page.\(index)"].waitForExistence(timeout: 5))
+        }
+        XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 5 页，共 5 页")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["library.newNotebook"].waitForExistence(timeout: 5))
+        app.descendants(matching: .any)["library.notebook.LastPage"].tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.5"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 5 页，共 5 页",
+                       "重开笔记本应回到上次浏览的第 5 页")
+    }
+
     func testEditorPageCountReflectedOnShelf() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Counter", in: app)
