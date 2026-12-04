@@ -3,6 +3,7 @@ import PencilKit
 import PhotosUI
 import ImageIO
 import AVFoundation
+import UniformTypeIdentifiers
 
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
@@ -32,11 +33,30 @@ struct EditorView: View {
     @State private var showingCamera = false
     @State private var capturedPhoto: UIImage?
     @State private var imageError: String?
+    @State private var imageDrop: ImageDropRequest?
 
     private struct ImageInsertionTarget {
         let pageID: UUID
         let region: CGRect
         let previousMode: DrawingToolState.Mode
+        var drop: (point: CGPoint, pageBounds: CGRect)?
+
+        func frame(for imageSize: CGSize) -> CGRect {
+            let scale = min(region.width * 0.6 / imageSize.width, region.height * 0.6 / imageSize.height)
+            let width = imageSize.width * scale
+            let height = imageSize.height * scale
+            let center = drop?.point ?? CGPoint(x: region.midX, y: region.midY)
+            let bounds = drop?.pageBounds ?? region
+            return CGRect(x: min(max(bounds.minX, center.x - width / 2), bounds.maxX - width),
+                          y: min(max(bounds.minY, center.y - height / 2), bounds.maxY - height),
+                          width: width, height: height)
+        }
+    }
+
+    private struct ImageDropRequest {
+        let id = UUID()
+        let target: ImageInsertionTarget
+        var data: Data?
     }
 
     private struct TextDraft {
@@ -135,6 +155,12 @@ struct EditorView: View {
                 await importCapture(capturedPhoto, target: imageTarget)
             }
         }
+        .task(id: imageDrop?.data == nil ? nil : imageDrop?.id) {
+            if let imageDrop, let data = imageDrop.data {
+                await insertImage(data, target: imageDrop.target)
+                if self.imageDrop?.id == imageDrop.id { self.imageDrop = nil }
+            }
+        }
         .alert("无法插入图片", isPresented: Binding(get: { imageError != nil }, set: { presented in
             if !presented { imageError = nil }
         }), presenting: imageError) { _ in
@@ -178,6 +204,7 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            imageDrop = nil
             finishText()
             model.saveNow()
         }
@@ -302,7 +329,34 @@ struct EditorView: View {
             }
         }
         .frame(width: width, height: page.height(forWidth: width))
+        .onDrop(of: [.image, .fileURL], isTargeted: nil) { providers, location in
+            let bounds = CGRect(x: 0, y: 0, width: width, height: page.height(forWidth: width))
+            return receiveImageDrop(providers, on: page.id, at: location, pageBounds: bounds)
+        }
         .frame(maxWidth: .infinity)
+    }
+
+    private func receiveImageDrop(_ providers: [NSItemProvider], on pageID: UUID,
+                                  at point: CGPoint, pageBounds: CGRect) -> Bool {
+        guard imageDrop == nil else { return false }
+        let region = canvasViewport.visibleRegion(for: pageID) ?? pageBounds
+        let target = ImageInsertionTarget(pageID: pageID, region: region, previousMode: tools.mode,
+                                          drop: (point, pageBounds))
+        let request = ImageDropRequest(target: target)
+        imageDrop = request
+        let started = DroppedImageData.load(from: providers) { data in
+            Task { @MainActor in
+                guard imageDrop?.id == request.id else { return }
+                if let data {
+                    imageDrop?.data = data
+                } else {
+                    imageDrop = nil
+                    imageError = "无法读取拖入的图片。"
+                }
+            }
+        }
+        if !started { imageDrop = nil }
+        return started
     }
 
     private func choosePhoto() {
@@ -373,13 +427,8 @@ struct EditorView: View {
                 imageError = "无法读取这张图片。"
                 return
             }
-            let region = target.region
-            let scale = min(region.width * 0.6 / size.width, region.height * 0.6 / size.height)
-            let width = size.width * scale
-            let height = size.height * scale
-            let frame = CGRect(x: region.midX - width / 2, y: region.midY - height / 2, width: width, height: height)
             let canvas = canvasViewport.canvas(for: target.pageID)
-            guard let image = try model.insertImage(data, frame: frame, on: target.pageID,
+            guard let image = try model.insertImage(data, frame: target.frame(for: size), on: target.pageID,
                                                     undoManager: canvas?.undoManager) else { return }
             if (scrollPageID ?? model.currentPageID) == target.pageID {
                 if tools.mode == target.previousMode && textDraft == nil {
