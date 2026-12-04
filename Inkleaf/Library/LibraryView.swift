@@ -11,6 +11,7 @@ struct LibraryView: View {
     @State private var showingNewFolder = false
     @State private var newFolderName = ""
     @State private var searchText = ""
+    @State private var showingSettings = false
     @AppStorage("library.listView") private var isListView = false
 
     private var currentFolders: [Folder] {
@@ -81,6 +82,17 @@ struct LibraryView: View {
                 }
                 .accessibilityIdentifier("library.trash")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    showingSettings = true
+                } label: {
+                    Label("设置", systemImage: "gearshape")
+                }
+                .accessibilityIdentifier("library.settings")
+            }
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsView(settings: AppSettings.shared)
         }
         .sheet(isPresented: $showingNewNotebook) {
             NewNotebookSheet { name, cover, paper, paperFormat in

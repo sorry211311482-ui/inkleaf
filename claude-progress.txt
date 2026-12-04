@@ -329,3 +329,10 @@ Inkleaf 进度日志
 - AppIcon 使用单尺寸 1024；Info.plist 增加 UILaunchScreen（LaunchBackground + LaunchLogo）。
 - 验证：iPadOS 27.2 模拟器主屏与 Dock 显示新图标；启动瞬间截图显示深绿背景与居中 Logo；Assets.car 含 AppIcon/LaunchBackground/LaunchLogo；应用启动冒烟 UI 测试 testAppLaunchesToLibrary 通过。
 - 标注通过：#101。
+
+## 2026-12-04 · 设置与外观（#97 #98）
+
+- 书架工具栏新增齿轮入口，打开设置页：书写（手指书写开关）、橡皮擦（小/中/大）、Pencil 双击（四种动作）、外观（跟随系统/浅色/深色）。
+- 外观通过 preferredColorScheme 全局生效；橡皮擦大小接入编辑器工具状态。
+- 验证（iPadOS 27.2，iPad A16）：单元测试新增外观与橡皮擦大小持久化；UI 测试 testSettingsChangeAndPersist 覆盖修改与重启后保留；用 simctl 切换系统深色/浅色，截图核对书架、工具栏与搜索框。
+- 标注通过：#97 #98。

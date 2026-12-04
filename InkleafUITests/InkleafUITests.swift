@@ -692,6 +692,42 @@ final class InkleafUITests: XCTestCase {
             "其他笔记本应正常打开"
         )
     }
+
+    // MARK: - 设置
+
+    func testSettingsChangeAndPersist() throws {
+        var app = launchApp(resetLibrary: true)
+        XCTAssertTrue(app.buttons["library.settings"].waitForExistence(timeout: 10))
+        app.buttons["library.settings"].tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+
+        app.buttons["深色"].firstMatch.tap()
+        app.buttons["大"].firstMatch.tap()
+
+        // 手指书写默认值随环境/历史设置变化，按切换后的值验证持久化。
+        let fingerSwitch = app.switches["settings.fingerDrawing"]
+        let before = fingerSwitch.value as? String
+        fingerSwitch.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let expected = before == "1" ? "0" : "1"
+        XCTAssertEqual(fingerSwitch.value as? String, expected, "点击后开关应立即切换")
+        app.buttons["settings.done"].tap()
+
+        app.terminate()
+        app = launchApp(resetLibrary: false)
+        app.buttons["library.settings"].tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["深色"].firstMatch.isSelected, "外观应保持深色")
+        XCTAssertTrue(app.buttons["大"].firstMatch.isSelected, "橡皮擦大小应保持大")
+        XCTAssertEqual(
+            app.switches["settings.fingerDrawing"].value as? String,
+            expected,
+            "手指书写开关状态应保留"
+        )
+
+        // 恢复默认，避免影响后续用例。
+        app.buttons["跟随系统"].firstMatch.tap()
+        app.buttons["settings.done"].tap()
+    }
 }
 
 extension XCUIElement {

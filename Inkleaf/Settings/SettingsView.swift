@@ -1,0 +1,60 @@
+import SwiftUI
+
+/// 全局设置：书写、橡皮擦、Pencil 双击行为、外观。
+struct SettingsView: View {
+    @Bindable var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("书写") {
+                    Toggle("允许手指书写", isOn: $settings.fingerDrawingEnabled)
+                        .accessibilityIdentifier("settings.fingerDrawing")
+                }
+
+                Section("橡皮擦") {
+                    Picker("橡皮擦大小", selection: $settings.eraserSize) {
+                        ForEach(EraserSize.allCases) { size in
+                            Text(size.title).tag(size)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.eraserSize")
+                }
+
+                Section("Pencil 双击") {
+                    Picker("双击动作", selection: $settings.pencilDoubleTap) {
+                        ForEach(PencilDoubleTapAction.allCases) { action in
+                            Text(action.title).tag(action)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.pencilDoubleTap")
+                }
+
+                Section("外观") {
+                    Picker("外观", selection: $settings.appearance) {
+                        ForEach(AppAppearance.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.appearance")
+                }
+            }
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                        .accessibilityIdentifier("settings.done")
+                }
+            }
+        }
+        .accessibilityIdentifier("settings.sheet")
+    }
+}
+
+#Preview {
+    SettingsView(settings: AppSettings.shared)
+}

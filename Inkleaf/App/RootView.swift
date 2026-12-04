@@ -5,6 +5,7 @@ struct RootView: View {
     @State private var library = LibraryModel(
         resetOnLaunch: ProcessInfo.processInfo.arguments.contains("-resetLibrary")
     )
+    @State private var settings = AppSettings.shared
 
     var body: some View {
         NavigationStack {
@@ -17,6 +18,7 @@ struct RootView: View {
                 }
         }
         .environment(library)
+        .preferredColorScheme(settings.appearance.colorScheme)
         .overlay(alignment: .bottom) {
             if let error = library.lastError {
                 Text(error)

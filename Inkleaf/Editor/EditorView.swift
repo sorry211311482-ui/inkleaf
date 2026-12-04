@@ -233,6 +233,12 @@ struct EditorView: View {
             finishText()
             model.saveNow()
         }
+        .onAppear {
+            tools.eraserWidth = settings.eraserSize.width
+        }
+        .onChange(of: settings.eraserSize) { _, size in
+            tools.eraserWidth = size.width
+        }
         .overlay(alignment: .bottom) {
             if let error = model.lastError {
                 Text(error)

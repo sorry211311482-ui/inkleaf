@@ -260,4 +260,21 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(reloaded.fingerDrawingEnabled, settings.fingerDrawingEnabled)
         XCTAssertEqual(reloaded.pencilDoubleTap, .toggleLastTool)
     }
+
+    func testAppearanceAndEraserSizePersist() {
+        let suite = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let settings = AppSettings(defaults: suite)
+
+        XCTAssertEqual(settings.appearance, .system, "默认跟随系统")
+        XCTAssertEqual(settings.eraserSize, .medium, "橡皮擦默认中号")
+
+        settings.appearance = .dark
+        settings.eraserSize = .large
+
+        let reloaded = AppSettings(defaults: suite)
+
+        XCTAssertEqual(reloaded.appearance, .dark)
+        XCTAssertEqual(reloaded.eraserSize, .large)
+        XCTAssertEqual(EraserSize.large.width, 36)
+    }
 }

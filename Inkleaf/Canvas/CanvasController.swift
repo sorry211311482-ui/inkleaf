@@ -46,6 +46,57 @@ enum PencilDoubleTapAction: String, CaseIterable, Identifiable {
     }
 }
 
+
+/// 应用外观。
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+/// 橡皮擦大小预设。
+enum EraserSize: String, CaseIterable, Identifiable {
+    case small
+    case medium
+    case large
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .small: return "小"
+        case .medium: return "中"
+        case .large: return "大"
+        }
+    }
+
+    var width: CGFloat {
+        switch self {
+        case .small: return 12
+        case .medium: return 20
+        case .large: return 36
+        }
+    }
+}
+
 /// 用户设置。存于 UserDefaults，所有视图共享。
 @Observable
 final class AppSettings {
@@ -56,6 +107,8 @@ final class AppSettings {
         static let pencilDoubleTap = "settings.pencilDoubleTap"
         static let scrollDirection = "settings.scrollDirection"
         static let favoritePens = "settings.favoritePens"
+        static let appearance = "settings.appearance"
+        static let eraserSize = "settings.eraserSize"
     }
 
     /// 允许手指绘图（真机默认关闭，模拟器默认开启）。
@@ -66,6 +119,16 @@ final class AppSettings {
     /// Pencil 双击动作。
     var pencilDoubleTap: PencilDoubleTapAction {
         didSet { defaults.set(pencilDoubleTap.rawValue, forKey: Key.pencilDoubleTap) }
+    }
+
+    /// 应用外观。
+    var appearance: AppAppearance {
+        didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
+    }
+
+    /// 橡皮擦大小。
+    var eraserSize: EraserSize {
+        didSet { defaults.set(eraserSize.rawValue, forKey: Key.eraserSize) }
     }
 
     private(set) var favoritePens: [FavoritePen] {
@@ -89,6 +152,10 @@ final class AppSettings {
         }
         let raw = defaults.string(forKey: Key.pencilDoubleTap) ?? ""
         pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .toggleEraser
+        let appearanceRaw = defaults.string(forKey: Key.appearance) ?? ""
+        appearance = AppAppearance(rawValue: appearanceRaw) ?? .system
+        let eraserRaw = defaults.string(forKey: Key.eraserSize) ?? ""
+        eraserSize = EraserSize(rawValue: eraserRaw) ?? .medium
     }
 
     func addFavoritePen(_ pen: FavoritePen) {
