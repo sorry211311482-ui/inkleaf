@@ -212,9 +212,10 @@ struct LibraryView: View {
 
     /// 搜索结果：名称 + 所在文件夹路径，点按直接进入编辑器。
     private var searchResultList: some View {
-        let results = library.searchNotebooks(matching: searchText)
+        let nameResults = library.searchNotebooks(matching: searchText)
+        let contentResults = library.searchContent(matching: searchText)
         return VStack(alignment: .leading, spacing: 12) {
-            if results.isEmpty {
+            if nameResults.isEmpty && contentResults.isEmpty {
                 ContentUnavailableView {
                     Label("没有找到笔记本", systemImage: "magnifyingglass")
                 } description: {
@@ -224,37 +225,86 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
             } else {
-                Text("找到 \(results.count) 个笔记本")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("library.search.count")
+                if !nameResults.isEmpty {
+                    Text("找到 \(nameResults.count) 个笔记本")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("library.search.count")
 
-                LazyVStack(spacing: 0) {
-                    ForEach(results) { result in
-                        NavigationLink(value: result.notebook) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(result.notebook.name)
-                                    .font(.headline)
-                                    .lineLimit(1)
-                                    .foregroundStyle(.primary)
-                                Label(result.folderPathText, systemImage: "folder")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                    LazyVStack(spacing: 0) {
+                        ForEach(nameResults) { result in
+                            NavigationLink(value: result.notebook) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(result.notebook.name)
+                                        .font(.headline)
+                                        .lineLimit(1)
+                                        .foregroundStyle(.primary)
+                                    Label(result.folderPathText, systemImage: "folder")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("library.search.result.\(result.notebook.name)")
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("library.search.result.\(result.notebook.name)")
 
-                        if result.id != results.last?.id {
-                            Divider()
+                            if result.id != nameResults.last?.id {
+                                Divider()
+                            }
+                        }
+                    }
+                }
+
+                if !contentResults.isEmpty {
+                    Text("内容匹配")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, nameResults.isEmpty ? 0 : 8)
+
+                    LazyVStack(spacing: 0) {
+                        ForEach(contentResults) { result in
+                            ForEach(result.hits, id: \.pageID) { hit in
+                                NavigationLink {
+                                    EditorView(
+                                        notebook: result.notebook,
+                                        initialPageID: hit.pageID,
+                                        initialSearchQuery: searchText
+                                    )
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("\(result.notebook.name) · 第 \(hit.pageNumber) 页")
+                                            .font(.headline)
+                                            .lineLimit(1)
+                                            .foregroundStyle(.primary)
+                                        Text(snippet(of: hit.text))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("library.search.content.\(result.notebook.name).\(hit.pageNumber)")
+
+                                Divider()
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    private func snippet(of text: String) -> String {
+        guard let range = text.range(of: searchText, options: .caseInsensitive) else {
+            return String(text.prefix(80))
+        }
+        let start = text.index(range.lowerBound, offsetBy: -20, limitedBy: text.startIndex) ?? text.startIndex
+        let end = text.index(range.upperBound, offsetBy: 40, limitedBy: text.endIndex) ?? text.endIndex
+        return String(text[start..<end])
     }
 
     // MARK: 子视图

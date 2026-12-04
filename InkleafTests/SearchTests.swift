@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import PencilKit
 import UIKit
 @testable import Inkleaf
 
@@ -30,6 +31,59 @@ final class SearchTests: XCTestCase {
     func testFindIndexerIgnoresBlankQuery() {
         let first = page(with: "Inkleaf")
         XCTAssertTrue(FindIndexer.matches(query: "   ", pages: [first]).isEmpty)
+    }
+
+    func testIndexBuilderIncludesTextAndOCR() async {
+        var page = Page(template: .blank)
+        page.elements = [.text(TextElement(
+            origin: .zero, width: 200, text: "笔记正文",
+            color: ElementColor(Color.black.resolve(in: EnvironmentValues()))
+        ))]
+        let points = [
+            PKStrokePoint(location: CGPoint(x: 10, y: 10), timeOffset: 0, size: CGSize(width: 6, height: 6),
+                          opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+            PKStrokePoint(location: CGPoint(x: 60, y: 40), timeOffset: 0.1, size: CGSize(width: 6, height: 6),
+                          opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        ]
+        let drawing = PKDrawing(strokes: [
+            PKStroke(ink: PKInk(.pen, color: .black),
+                     path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        ])
+        let document = NotebookDocument(id: UUID(), name: "内容本", pages: [page])
+
+        let index = await NotebookTextIndexStore.build(
+            document: document,
+            drawings: [page.id: drawing],
+            recognize: { _ in "Inkleaf" }
+        )
+
+        XCTAssertEqual(index.entries.count, 1)
+        XCTAssertTrue(index.entries[0].text.contains("笔记正文"))
+        XCTAssertTrue(index.entries[0].text.contains("Inkleaf"), "手写 OCR 结果应进入索引")
+        XCTAssertEqual(index.entries[0].pageNumber, 1)
+    }
+
+    func testLibrarySearchContentFindsIndexedText() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        let store = LibraryStore(fileURL: temp.appendingPathComponent("library.json"))
+        let model = LibraryModel(store: store)
+        let notebook = model.createNotebook(name: "搜索本", cover: .forest, paper: .lined)
+        let pageID = UUID()
+
+        NotebookTextIndexStore.save(
+            NotebookTextIndex(entries: [
+                .init(pageID: pageID, pageNumber: 2, text: "这里写着 Inkleaf 手写内容")
+            ]),
+            for: notebook.id
+        )
+        defer { try? NotebookStore(notebookID: notebook.id).delete() }
+
+        let results = model.searchContent(matching: "inkleaf")
+
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results.first?.hits.first?.pageID, pageID)
+        XCTAssertEqual(results.first?.hits.first?.pageNumber, 2)
     }
 
     func testHandwritingRecognizerReadsRenderedText() throws {

@@ -203,6 +203,19 @@ struct TrashedNotebook: Codable, Identifiable, Hashable {
     var id: UUID { notebook.id }
 }
 
+/// 内容搜索命中：笔记本、所在路径，以及命中的页与片段。
+struct NotebookContentResult: Identifiable, Hashable {
+    var notebook: Notebook
+    var folderPath: [Folder]
+    var hits: [NotebookTextIndex.Entry]
+
+    var id: UUID { notebook.id }
+
+    var folderPathText: String {
+        folderPath.isEmpty ? "书架" : folderPath.map(\.name).joined(separator: " / ")
+    }
+}
+
 /// 名称搜索的命中项：笔记本本身，以及它所在的文件夹路径（从根目录到该文件夹）。
 struct NotebookSearchResult: Identifiable, Hashable {
     var notebook: Notebook
@@ -342,6 +355,24 @@ final class LibraryModel {
             NotebookSearchResult(
                 notebook: notebook,
                 folderPath: path(to: notebook.folderID)
+            )
+        }
+    }
+
+    /// 按内容搜索：文本框文字与手写 OCR 索引（PDF 文本可后续接入）。
+    func searchContent(matching query: String) -> [NotebookContentResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        return Self.sorted(notebooks, by: sort).compactMap { notebook in
+            guard let index = NotebookTextIndexStore.load(notebook.id) else { return nil }
+            let hits = index.entries.filter {
+                $0.text.localizedCaseInsensitiveContains(trimmed)
+            }
+            guard !hits.isEmpty else { return nil }
+            return NotebookContentResult(
+                notebook: notebook,
+                folderPath: path(to: notebook.folderID),
+                hits: hits
             )
         }
     }
