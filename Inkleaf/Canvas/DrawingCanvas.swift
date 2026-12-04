@@ -313,6 +313,10 @@ struct DrawingCanvas: UIViewRepresentable {
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
     /// 放在 onDrawingChanged 之前，保证尾随闭包绑定到 onDrawingChanged。
     var onPencilTap: (() -> Void)? = nil
+    /// Apple Pencil Pro 捏压回调（参数为笔尖附近位置，可能为 nil）。
+    var onPencilSqueeze: ((CGPoint?) -> Void)? = nil
+    /// 悬停预览圆点直径。
+    var hoverPreviewWidth: CGFloat = 4
     var onRecognizedShape: ((ShapeElement) -> Void)? = nil
     var onLassoTrace: (([CGPoint]) -> Void)? = nil
     var textAtPoint: ((CGPoint) -> TextElement?)? = nil
@@ -361,6 +365,13 @@ struct DrawingCanvas: UIViewRepresentable {
         highlightEraser.isEnabled = false
         view.addGestureRecognizer(highlightEraser)
         context.coordinator.highlightEraser = highlightEraser
+        context.coordinator.onPencilSqueeze = onPencilSqueeze
+        context.coordinator.hoverPreviewWidth = hoverPreviewWidth
+        let hover = UIHoverGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleHover(_:))
+        )
+        page.addGestureRecognizer(hover)
         context.coordinator.onPasteSelection = onPasteSelection
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
@@ -390,6 +401,8 @@ struct DrawingCanvas: UIViewRepresentable {
             view.drawingPolicy = policy
         }
         context.coordinator.onPencilChanged = onPencilTap
+        context.coordinator.onPencilSqueeze = onPencilSqueeze
+        context.coordinator.hoverPreviewWidth = hoverPreviewWidth
         context.coordinator.eraserWidth = eraserWidth
         context.coordinator.highlightEraser?.isEnabled = highlightEraserActive
         if context.coordinator.highlightActive != highlightEraserActive {
@@ -613,6 +626,9 @@ struct DrawingCanvas: UIViewRepresentable {
         var highlightEraser: UILongPressGestureRecognizer?
         var highlightActive = false
         var eraserWidth: CGFloat = 20
+        var onPencilSqueeze: ((CGPoint?) -> Void)?
+        var hoverPreviewWidth: CGFloat = 4
+        private var hoverPreview: UIView?
         private var eraseStartDrawing: PKDrawing?
         private let controller: CanvasController
         private var onRecognizedShape: ((ShapeElement) -> Void)?
@@ -673,6 +689,44 @@ struct DrawingCanvas: UIViewRepresentable {
 
         func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
             onPencilChanged?()
+        }
+
+        @available(iOS 17.5, *)
+        func pencilInteraction(
+            _ interaction: UIPencilInteraction,
+            didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze
+        ) {
+            guard squeeze.phase == .ended else { return }
+            onPencilSqueeze?(squeeze.hoverPose?.location)
+        }
+
+        /// Pencil 悬停预览：在笔尖位置显示当前笔宽的圆点。
+        @objc func handleHover(_ gesture: UIHoverGestureRecognizer) {
+            guard let page else { return }
+            if gesture.state == .began || gesture.state == .changed {
+                let point = gesture.location(in: page)
+                let size = max(hoverPreviewWidth, 4)
+                let preview = hoverPreview ?? {
+                    let view = UIView()
+                    view.isUserInteractionEnabled = false
+                    view.layer.borderWidth = 1.5
+                    view.layer.borderColor = UIColor.secondaryLabel.cgColor
+                    view.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+                    page.addSubview(view)
+                    hoverPreview = view
+                    return view
+                }()
+                preview.frame = CGRect(
+                    x: point.x - size / 2,
+                    y: point.y - size / 2,
+                    width: size,
+                    height: size
+                )
+                preview.layer.cornerRadius = size / 2
+                preview.isHidden = false
+            } else {
+                hoverPreview?.isHidden = true
+            }
         }
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {

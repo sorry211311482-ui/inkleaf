@@ -583,7 +583,7 @@
       "确认在笔尖附近弹出工具/颜色面板"
     ],
     "passes": false,
-    "verifiedOn": "未实现（收藏笔/双指轻点撤销/Pencil Pro 捏压）"
+    "verifiedOn": "已实现，待真机验证：UIPencilInteraction.didReceiveSqueeze（iOS 17.5+）结束时呼出颜色面板；模拟器无 Pencil Pro 无法触发，passes 保持 false。"
   },
   {
     "id": 49,
@@ -593,7 +593,8 @@
       "让 Pencil 悬停在页面上方不接触",
       "确认显示笔尖位置/大小预览"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "已实现，待真机验证：UIHoverGestureRecognizer 在悬停位置显示当前笔宽的圆点预览；模拟器无支持的 Pencil 悬停，passes 保持 false。"
   },
   {
     "id": 50,
@@ -1217,7 +1218,8 @@
       "分别逐帧计数，从笔尖首次接触屏幕到第一帧可见墨迹。至少各记录 20 笔，如用两台设备则交换应用复测，保留原视频、设备型号和系统版本",
       "对照同条件下落笔到显墨的帧数，确认 Inkleaf 最多落后 1 帧。记录每次差值，由用户在真机上完成验收"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "代码路径已检查：canvasViewDrawingDidChange 仅更新内存并触发 1 秒防抖保存，无同步编码/磁盘写；240fps 视频对比需真机由用户验收，passes 保持 false。"
   },
   {
     "id": 105,
