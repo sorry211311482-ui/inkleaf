@@ -389,3 +389,8 @@ Inkleaf 进度日志
 - 编辑器新增查找条：输入关键词显示匹配数，上一个/下一个跳转并高亮匹配文本框；匹配逻辑抽为 `FindIndexer` 便于测试（PDF 文本可后续接入同一入口）。
 - 验证（iPadOS 27.2，iPad A16）：SearchTests 3 项通过（含渲染文字 OCR 识别 Inkleaf、「Inkleaf」关键词匹配）；UI testFindBarShowsMatchCount 通过。
 - 标注通过：#69 #86。
+## 2026-12-04 · 重开回到上次页面（#32）
+
+- 编辑器进入/滚动切换页面时记录 lastOpenedPageID，打开笔记本时优先恢复到该页；离开编辑器立即写盘。
+- 验证（iPadOS 27.2，iPad Air 11-inch (M4)）：新 UI 测试 testReopenReturnsToLastViewedPage 新建 5 页、返回书架再打开，页码指示仍为“第 5 页，共 5 页”；单元测试 testLastOpenedPagePersists 通过。
+- 标注通过：#32。

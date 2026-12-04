@@ -393,7 +393,8 @@
       "返回书架后再次打开该笔记本",
       "确认停留在第 5 页"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：新建 5 页后返回书架再打开，停留第 5 页"
   },
   {
     "id": 33,
