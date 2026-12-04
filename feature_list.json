@@ -1067,7 +1067,8 @@
       "从“文件”导入该文件",
       "确认笔迹、文本、图片均可再次编辑"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：编辑器分享「导出 Inkleaf 文件」弹出系统面板可存入文件（testExportNativeFileOpensShareSheet）；导入通过书架「导入」选择 .inkleaf 文件夹，单测验证整份数据目录（含笔迹文件）复制并分配新 ID（testImportNotebookCopiesDataAndAssignsNewID），无效目录返回失败。"
   },
   {
     "id": 91,

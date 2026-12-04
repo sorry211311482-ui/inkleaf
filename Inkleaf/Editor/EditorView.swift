@@ -127,6 +127,8 @@ struct EditorView: View {
                         .accessibilityIdentifier("editor.export.imageCurrent")
                     Button("打印") { exportPDF(allPages: true) }
                         .accessibilityIdentifier("editor.export.print")
+                    Button("导出 Inkleaf 文件") { exportNative() }
+                        .accessibilityIdentifier("editor.export.native")
                 } label: {
                     Label("分享", systemImage: "square.and.arrow.up")
                 }
@@ -288,6 +290,17 @@ struct EditorView: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
         try? data.write(to: url, options: .atomic)
         exportedFile = ExportedFile(url: url)
+    }
+
+    private func exportNative() {
+        let source = NotebookStore(notebookID: model.notebookID).directory
+        guard FileManager.default.fileExists(atPath: source.path) else { return }
+        let name = model.document.name.replacingOccurrences(of: "/", with: "-")
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(name).inkleaf", isDirectory: true)
+        try? FileManager.default.removeItem(at: destination)
+        try? FileManager.default.copyItem(at: source, to: destination)
+        exportedFile = ExportedFile(url: destination)
     }
 
     private func exportImage() {

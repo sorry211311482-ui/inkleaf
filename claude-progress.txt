@@ -365,3 +365,10 @@ Inkleaf 进度日志
 - 编辑器导航栏新增「分享」菜单：全部页面 PDF、当前页 PDF、当前页图片、打印（全本 PDF 交系统面板）。
 - 验证（iPadOS 27.2，iPad A16）：ExportTests 3 项通过（PNG 尺寸与笔迹像素、单页/多页 PDF 页数）；UI testExportPDFOpensShareSheet 通过。
 - 标注通过：#87 #88 #89 #91；#90 原生格式导出/导入留待下一步。
+
+## 2026-12-04 · 原生格式导出/导入（#90）
+
+- 编辑器分享菜单新增「导出 Inkleaf 文件」：把整份 `.inkleaf` 目录（notebook.json、pages/*.drawing、assets）复制到临时目录并交给系统分享面板。
+- 书架新增「导入」按钮（选择文件夹），`LibraryModel.importNotebook` 复制整份数据、分配新 ID、重写 notebook.json 并插入书架。
+- 验证（iPadOS 27.2，iPad A16）：单元测试覆盖导入目录复制与无效目录；UI testExportNativeFileOpensShareSheet 通过。
+- 标注通过：#90。

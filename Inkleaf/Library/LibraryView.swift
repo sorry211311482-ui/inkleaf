@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 书架页面：文件夹导航、笔记本网格、排序、收藏、最近删除。
 struct LibraryView: View {
@@ -12,6 +13,8 @@ struct LibraryView: View {
     @State private var newFolderName = ""
     @State private var searchText = ""
     @State private var showingSettings = false
+    @State private var showingImporter = false
+    @State private var importFailed = false
     @AppStorage("library.listView") private var isListView = false
 
     private var currentFolders: [Folder] {
@@ -90,6 +93,24 @@ struct LibraryView: View {
                 }
                 .accessibilityIdentifier("library.settings")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    showingImporter = true
+                } label: {
+                    Label("导入", systemImage: "square.and.arrow.down")
+                }
+                .accessibilityIdentifier("library.import")
+            }
+        }
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result {
+                importFailed = library.importNotebook(from: url) == nil
+            }
+        }
+        .alert("无法导入", isPresented: $importFailed) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("请选择 Inkleaf 导出的 .inkleaf 文件夹。")
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView(settings: AppSettings.shared)

@@ -414,6 +414,38 @@ final class LibraryModelTests: XCTestCase {
         XCTAssertEqual(model.notebooks[0].cover, .forest)
     }
 
+    // MARK: - 原生格式导入
+
+    func testImportNotebookCopiesDataAndAssignsNewID() throws {
+        let model = makeModel()
+        let source = tempDirectory.appendingPathComponent("Imported.inkleaf", isDirectory: true)
+        let page = Page(template: .grid)
+        let document = NotebookDocument(id: UUID(), name: "导入本", pages: [page])
+        let sourceStore = NotebookStore(directory: source)
+        try sourceStore.save(document)
+        try Data([0x01, 0x02]).write(to: sourceStore.drawingURL(pageID: page.id))
+
+        let imported = try XCTUnwrap(model.importNotebook(from: source))
+
+        XCTAssertEqual(imported.name, "导入本")
+        XCTAssertEqual(imported.pageCount, 1)
+        XCTAssertNotEqual(imported.id, document.id, "导入应分配新 ID")
+        let copied = NotebookStore(notebookID: imported.id)
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: copied.drawingURL(pageID: page.id).path),
+            "笔迹文件应随目录复制"
+        )
+        XCTAssertEqual(model.notebooks.first?.id, imported.id)
+        try? copied.delete()
+    }
+
+    func testImportInvalidDirectoryReturnsNil() {
+        let model = makeModel()
+        let empty = tempDirectory.appendingPathComponent("Empty.inkleaf", isDirectory: true)
+        try? FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        XCTAssertNil(model.importNotebook(from: empty))
+    }
+
     // MARK: - 按名称搜索
 
     func testSearchMatchesNameSubstring() {
