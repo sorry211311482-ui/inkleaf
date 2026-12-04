@@ -270,11 +270,15 @@ final class EditorModelTests: XCTestCase {
 
         settings.appearance = .dark
         settings.eraserSize = .large
+        settings.eraserMode = .whole
+        settings.eraseHighlighterOnly = true
 
         let reloaded = AppSettings(defaults: suite)
 
         XCTAssertEqual(reloaded.appearance, .dark)
         XCTAssertEqual(reloaded.eraserSize, .large)
+        XCTAssertEqual(reloaded.eraserMode, .whole)
+        XCTAssertTrue(reloaded.eraseHighlighterOnly)
         XCTAssertEqual(EraserSize.large.width, 36)
     }
 }

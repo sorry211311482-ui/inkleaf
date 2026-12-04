@@ -72,6 +72,21 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+/// 橡皮擦模式。
+enum EraserMode: String, CaseIterable, Identifiable {
+    case whole
+    case partial
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .whole: return "整笔"
+        case .partial: return "局部"
+        }
+    }
+}
+
 /// 橡皮擦大小预设。
 enum EraserSize: String, CaseIterable, Identifiable {
     case small
@@ -109,6 +124,8 @@ final class AppSettings {
         static let favoritePens = "settings.favoritePens"
         static let appearance = "settings.appearance"
         static let eraserSize = "settings.eraserSize"
+        static let eraserMode = "settings.eraserMode"
+        static let eraseHighlighterOnly = "settings.eraseHighlighterOnly"
     }
 
     /// 允许手指绘图（真机默认关闭，模拟器默认开启）。
@@ -129,6 +146,16 @@ final class AppSettings {
     /// 橡皮擦大小。
     var eraserSize: EraserSize {
         didSet { defaults.set(eraserSize.rawValue, forKey: Key.eraserSize) }
+    }
+
+    /// 橡皮擦模式：整笔或局部。
+    var eraserMode: EraserMode {
+        didSet { defaults.set(eraserMode.rawValue, forKey: Key.eraserMode) }
+    }
+
+    /// 只擦除荧光笔。
+    var eraseHighlighterOnly: Bool {
+        didSet { defaults.set(eraseHighlighterOnly, forKey: Key.eraseHighlighterOnly) }
     }
 
     private(set) var favoritePens: [FavoritePen] {
@@ -156,6 +183,9 @@ final class AppSettings {
         appearance = AppAppearance(rawValue: appearanceRaw) ?? .system
         let eraserRaw = defaults.string(forKey: Key.eraserSize) ?? ""
         eraserSize = EraserSize(rawValue: eraserRaw) ?? .medium
+        let modeRaw = defaults.string(forKey: Key.eraserMode) ?? ""
+        eraserMode = EraserMode(rawValue: modeRaw) ?? .partial
+        eraseHighlighterOnly = defaults.bool(forKey: Key.eraseHighlighterOnly)
     }
 
     func addFavoritePen(_ pen: FavoritePen) {

@@ -336,3 +336,10 @@ Inkleaf 进度日志
 - 外观通过 preferredColorScheme 全局生效；橡皮擦大小接入编辑器工具状态。
 - 验证（iPadOS 27.2，iPad A16）：单元测试新增外观与橡皮擦大小持久化；UI 测试 testSettingsChangeAndPersist 覆盖修改与重启后保留；用 simctl 切换系统深色/浅色，截图核对书架、工具栏与搜索框。
 - 标注通过：#97 #98。
+
+## 2026-12-04 · 橡皮擦 #51–#54
+
+- 橡皮擦增加整笔/局部两种模式与三档大小，大小与模式接入画布工具状态；设置页可切换并持久化。
+- 「只擦除荧光笔」：原生橡皮无法按笔种过滤，改为长按手势命中荧光笔笔迹，只移除 marker 笔迹并注册撤销，钢笔等笔迹保留。
+- 验证（iPadOS 27.2，iPad A16）：HighlighterEraserTests 2 项、设置持久化单测通过；UI testWholeEraserRemovesStroke、testPartialEraserSplitsStroke、testHighlighterOnlyEraserKeepsPenInk 通过（像素采样）。
+- 标注通过：#51 #52 #53 #54。

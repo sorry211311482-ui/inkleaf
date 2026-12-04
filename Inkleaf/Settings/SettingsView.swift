@@ -14,13 +14,24 @@ struct SettingsView: View {
                 }
 
                 Section("橡皮擦") {
-                    Picker("橡皮擦大小", selection: $settings.eraserSize) {
+                    Picker("模式", selection: $settings.eraserMode) {
+                        ForEach(EraserMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.eraserMode")
+
+                    Picker("大小", selection: $settings.eraserSize) {
                         ForEach(EraserSize.allCases) { size in
                             Text(size.title).tag(size)
                         }
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.eraserSize")
+
+                    Toggle("只擦除荧光笔", isOn: $settings.eraseHighlighterOnly)
+                        .accessibilityIdentifier("settings.eraseHighlighterOnly")
                 }
 
                 Section("Pencil 双击") {

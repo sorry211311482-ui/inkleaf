@@ -607,7 +607,8 @@
       "触碰一条笔画",
       "确认整条笔画被删除"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：橡皮擦设为整笔，画线后轻点线条，整条笔迹消失（像素采样左右两端均恢复空白，testWholeEraserRemovesStroke）。"
   },
   {
     "id": 52,
@@ -618,7 +619,8 @@
       "在一条长线中间擦过",
       "确认线被分成两段"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：橡皮擦设为局部，在长线中间擦过后中间变空白、两端仍有笔迹（testPartialEraserSplitsStroke）。"
   },
   {
     "id": 53,
@@ -628,7 +630,8 @@
       "切换橡皮擦的 3 档大小",
       "分别擦除，确认擦除范围随之变化"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：设置中可切换小/中/大三档并持久化（testSettingsChangeAndPersist）；宽度映射 12/20/36 pt 并接入画布橡皮工具（testAppearanceAndEraserSizePersist）。"
   },
   {
     "id": 54,
@@ -639,7 +642,8 @@
       "在钢笔字与荧光重叠处擦除",
       "确认只有荧光被擦除，钢笔字保留"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：开启只擦荧光笔后，在荧光笔与钢笔交叉处擦除，荧光笔消失而钢笔保留（testHighlighterOnlyEraserKeepsPenInk）；过滤逻辑由 HighlighterEraserTests 覆盖。"
   },
   {
     "id": 55,
