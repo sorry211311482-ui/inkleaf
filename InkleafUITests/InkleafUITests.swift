@@ -66,7 +66,7 @@ final class InkleafUITests: XCTestCase {
         cell.tap()
 
         XCTAssertTrue(
-            app.descendants(matching: .any)["editor.placeholder"].waitForExistence(timeout: 5),
+            app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5),
             "点击笔记本应进入编辑器"
         )
 
@@ -116,6 +116,21 @@ final class InkleafUITests: XCTestCase {
         )
     }
 
+
+    /// 在系统 alert 的文本框里清空并输入文本。
+    /// iOS 27 上 alert 文本框的 accessibilityIdentifier 不生效，只能按 firstMatch 查找。
+    private func fillAlertField(_ text: String, in app: XCUIApplication) {
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "键盘应弹出")
+        if let current = field.value as? String, !current.isEmpty {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        field.typeText(text)
+        XCTAssertEqual(field.value as? String, text, "文本框内容应为 \(text)")
+    }
+
     private func openMenu(for name: String, in app: XCUIApplication) {
         let menus = app.buttons.matching(identifier: "notebook.menu")
         XCTAssertGreaterThan(menus.count, 0, "每个笔记本应有操作菜单")
@@ -129,11 +144,8 @@ final class InkleafUITests: XCTestCase {
         openMenu(for: "Old", in: app)
         app.buttons["重命名"].firstMatch.tap()
 
-        let field = app.textFields["rename.field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.clearText()
-        field.typeText("New")
-        app.buttons["rename.save"].tap()
+        fillAlertField("New", in: app)
+        app.alerts.buttons["保存"].firstMatch.tap()
 
         XCTAssertTrue(
             app.descendants(matching: .any)["library.notebook.New"].waitForExistence(timeout: 5),
@@ -147,7 +159,7 @@ final class InkleafUITests: XCTestCase {
 
         openMenu(for: "Doomed", in: app)
         app.buttons["删除"].firstMatch.tap()
-        app.buttons["confirmDelete.delete"].tap()
+        app.alerts.buttons["删除"].firstMatch.tap()
 
         XCTAssertTrue(app.staticTexts["还没有笔记本"].waitForExistence(timeout: 5))
 
@@ -169,11 +181,11 @@ final class InkleafUITests: XCTestCase {
 
         openMenu(for: "Gone", in: app)
         app.buttons["删除"].firstMatch.tap()
-        app.buttons["confirmDelete.delete"].tap()
+        app.alerts.buttons["删除"].firstMatch.tap()
 
         app.buttons["library.trash"].tap()
         app.buttons["trash.delete.Gone"].tap()
-        app.buttons["永久删除"].tap()
+        app.alerts.buttons["永久删除"].firstMatch.tap()
 
         XCTAssertTrue(app.staticTexts["最近删除为空"].waitForExistence(timeout: 5))
     }
@@ -215,10 +227,8 @@ final class InkleafUITests: XCTestCase {
         createNotebook(named: "Existing", in: app)
 
         app.buttons["library.newFolder"].tap()
-        let field = app.textFields["newFolder.name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("Course")
-        app.buttons["newFolder.create"].tap()
+        fillAlertField("Course", in: app)
+        app.alerts.buttons["创建"].firstMatch.tap()
 
         let folder = app.buttons["library.folder.Course"]
         XCTAssertTrue(folder.waitForExistence(timeout: 5))
@@ -233,15 +243,12 @@ final class InkleafUITests: XCTestCase {
         createNotebook(named: "Movable", in: app)
 
         app.buttons["library.newFolder"].tap()
-        let field = app.textFields["newFolder.name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("Course")
-        app.buttons["newFolder.create"].tap()
+        fillAlertField("Course", in: app)
+        app.alerts.buttons["创建"].firstMatch.tap()
 
         openMenu(for: "Movable", in: app)
         app.buttons["移动"].firstMatch.tap()
         app.buttons["move.destination.Course"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         XCTAssertFalse(
             app.descendants(matching: .any)["library.notebook.Movable"].waitForExistence(timeout: 2),
@@ -276,7 +283,13 @@ final class InkleafUITests: XCTestCase {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Listed", in: app)
 
-        app.buttons["library.toggleView"].tap()
+        let toggle = app.buttons["library.toggleView"]
+        // 视图模式存在 AppStorage，可能被上一次运行留在列表视图；先确保从网格开始。
+        if toggle.label == "网格视图" {
+            toggle.tap()
+        }
+
+        toggle.tap()
         // 列表视图会显示页数与纸张信息
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS '页 ·'")).firstMatch
@@ -284,7 +297,7 @@ final class InkleafUITests: XCTestCase {
             "列表视图应显示页数与纸张"
         )
 
-        app.buttons["library.toggleView"].tap()
+        toggle.tap()
         XCTAssertFalse(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS '页 ·'")).firstMatch.exists,
             "切回网格后不再显示页数行"
@@ -365,7 +378,11 @@ final class InkleafUITests: XCTestCase {
         app.buttons["newPage.add"].tap()
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["library.toggleView"].tap()
+        // 视图模式存在 AppStorage，可能被上一次运行留在列表视图。
+        let toggle = app.buttons["library.toggleView"]
+        if toggle.label == "列表视图" {
+            toggle.tap()
+        }
 
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '2 页'")).firstMatch
@@ -444,6 +461,7 @@ final class InkleafUITests: XCTestCase {
         XCTAssertNotEqual(try paperSample(), blank, "切回钢笔后，同一手势应能正常书写")
     }
 
+
     // MARK: - 按名称搜索
 
     func testSearchNotebooksByName() throws {
@@ -478,6 +496,7 @@ final class InkleafUITests: XCTestCase {
             "点按搜索结果应进入编辑器"
         )
     }
+
 }
 
 extension XCUIElement {

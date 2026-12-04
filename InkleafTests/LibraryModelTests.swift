@@ -87,7 +87,9 @@ final class LibraryModelTests: XCTestCase {
 
     func testSnapshotRoundTrip() throws {
         let store = makeStore()
-        let notebook = Notebook(name: "往返", cover: .slate, paper: .blank)
+        // 快照用 ISO8601 秒级时间保存；这里用整秒时间戳，避免往返时丢失小数秒。
+        let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let notebook = Notebook(name: "往返", cover: .slate, paper: .blank, now: fixedDate)
         try store.save(LibrarySnapshot(notebooks: [notebook]))
 
         let loaded = try store.load()
@@ -252,17 +254,36 @@ final class LibraryModelTests: XCTestCase {
         XCTAssertEqual(model.notebooks(in: nil).count, 1)
     }
 
-    func testSortByNameAndCreated() {
-        let model = makeModel()
-        model.createNotebook(name: "B", cover: .forest, paper: .lined)
-        model.createNotebook(name: "A", cover: .forest, paper: .lined)
-        model.createNotebook(name: "C", cover: .forest, paper: .lined)
+    func testSortByNameAndCreated() throws {
+        let store = makeStore()
+        // 显式拉开创建时间：同一瞬间创建的笔记本排序结果不确定。
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let alpha = Notebook(name: "Alpha", cover: .forest, paper: .lined, now: base)
+        let bravo = Notebook(
+            name: "Bravo",
+            cover: .forest,
+            paper: .lined,
+            now: base.addingTimeInterval(120)
+        )
+        let charlie = Notebook(
+            name: "Charlie",
+            cover: .forest,
+            paper: .lined,
+            now: base.addingTimeInterval(60)
+        )
+        try store.save(LibrarySnapshot(notebooks: [bravo, alpha, charlie]))
+
+        let model = LibraryModel(store: store)
 
         model.setSort(.name)
-        XCTAssertEqual(model.notebooks(in: nil).map(\.name), ["A", "B", "C"])
+        XCTAssertEqual(model.notebooks(in: nil).map(\.name), ["Alpha", "Bravo", "Charlie"])
 
         model.setSort(.created)
-        XCTAssertEqual(model.notebooks(in: nil).map(\.name), ["C", "B", "A"])
+        XCTAssertEqual(
+            model.notebooks(in: nil).map(\.name),
+            ["Bravo", "Charlie", "Alpha"],
+            "创建时间越新越靠前"
+        )
     }
 
     func testSortPersistsAcrossReload() {
