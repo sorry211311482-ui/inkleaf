@@ -5,6 +5,15 @@ struct ImageElement: Codable, Hashable, Identifiable {
     var id = UUID()
     let assetID: UUID
     var frame: CGRect
+    var rotation: CGFloat?
+
+    var angle: CGFloat { rotation ?? 0 }
+    var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
+
+    func point(x: CGFloat, y: CGFloat) -> CGPoint {
+        let offset = CGPoint(x: x, y: y).applying(CGAffineTransform(rotationAngle: angle))
+        return CGPoint(x: center.x + offset.x, y: center.y + offset.y)
+    }
 
     static func preview(from source: CGImageSource, maximumSize: Int) -> CGImage? {
         CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -30,6 +39,7 @@ struct PageImageView: View {
             }
         }
         .frame(width: image.frame.width, height: image.frame.height)
+        .rotationEffect(.radians(image.angle))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("图片")
         .accessibilityIdentifier("page.image.\(image.id.uuidString)")

@@ -27,6 +27,7 @@ struct EditorView: View {
     @State private var textSelection: (pageID: UUID, id: UUID)?
     @State private var textFormatting = TextFormattingController()
     @State private var imageSelection: (pageID: UUID, id: UUID)?
+    @GestureState private var imageTransform: ImageTransformPreview?
     @State private var imageTarget: ImageInsertionTarget?
     @State private var showingPhotoPicker = false
     @State private var selectedPhoto: PhotosPickerItem?
@@ -131,7 +132,8 @@ struct EditorView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ToolBar(tools: tools, controller: controller, settings: settings,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                    textFormatting: textDraft == nil ? nil : textFormatting)
+                    textFormatting: textDraft == nil ? nil : textFormatting,
+                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto,
                       matching: .images, preferredItemEncoding: .current)
@@ -240,7 +242,8 @@ struct EditorView: View {
             let pageWidth = max(1, geometry.size.width - 40)
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                            historyController: textDraft == nil ? controller : nil,
-                           scrollEnabled: tools.mode != .transform && tools.mode != .shape && textSelection == nil,
+                           scrollEnabled: tools.mode != .transform && tools.mode != .shape
+                               && textSelection == nil && selectedImage == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled) {
                 LazyVStack(spacing: 18) {
                     ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
@@ -273,6 +276,8 @@ struct EditorView: View {
     private func pageView(page: Page, index: Int, width: CGFloat) -> some View {
         let currentIndex = scrollPageID.flatMap(model.index(of:)) ?? 0
         let renderingZoom = abs(currentIndex - index) <= 1 ? zoom : 1
+        let pageSize = CGSize(width: width, height: page.height(forWidth: width))
+        let transformedImage = imageTransform?.pageID == page.id ? imageTransform?.image : nil
         let editingID = textDraft?.pageID == page.id ? textDraft?.element.id : nil
         let hasText = page.elements.contains {
             if case .text = $0 { return true }
@@ -290,7 +295,9 @@ struct EditorView: View {
 
             PageElementsView(elements: page.elements, imageURL: model.imageURL(assetID:),
                              selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [],
-                             hiddenTextID: editingID ?? selectedText(on: page)?.id)
+                             hiddenTextID: editingID ?? selectedText(on: page)?.id,
+                             imagePreview: transformedImage)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
 
             DrawingCanvas(
                 pageID: page.id,
@@ -325,12 +332,13 @@ struct EditorView: View {
             }
 
             if tools.mode == .image {
-                imageLayer(on: page)
+                imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
         }
-        .frame(width: width, height: page.height(forWidth: width))
+        .frame(width: pageSize.width, height: pageSize.height)
+        .coordinateSpace(name: page.id)
         .onDrop(of: [.image, .fileURL], isTargeted: nil) { providers, location in
-            let bounds = CGRect(x: 0, y: 0, width: width, height: page.height(forWidth: width))
+            let bounds = CGRect(origin: .zero, size: pageSize)
             return receiveImageDrop(providers, on: page.id, at: location, pageBounds: bounds)
         }
         .frame(maxWidth: .infinity)
@@ -443,26 +451,38 @@ struct EditorView: View {
         }
     }
 
-    private func imageLayer(on page: Page) -> some View {
+    private var selectedImage: (pageID: UUID, id: UUID)? {
+        guard tools.mode == .image, let selection = imageSelection, let index = model.index(of: selection.pageID),
+              model.pages[index].elements.contains(where: { $0.id == selection.id }) else { return nil }
+        return selection
+    }
+
+    private func deleteSelectedImage() {
+        guard let selection = selectedImage else { return }
+        let canvas = canvasViewport.canvas(for: selection.pageID)
+        model.removeElement(selection.id, on: selection.pageID, undoManager: canvas?.undoManager)
+        imageSelection = nil
+        controller.canvas = canvas
+        controller.bump()
+    }
+
+    private func imageLayer(on page: Page, size: CGSize, transformed: ImageElement?) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle()).onTapGesture { imageSelection = nil }
 
             ForEach(page.elements) { element in
                 if case .image(let image) = element {
                     let selected = imageSelection?.pageID == page.id && imageSelection?.id == image.id
-                    Button {
-                        imageSelection = (page.id, image.id)
-                    } label: {
-                        Rectangle()
-                            .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2)
-                            .contentShape(Rectangle())
+                    ImageSelectionView(image: image, display: (transformed?.id == image.id ? transformed : nil) ?? image,
+                                       pageID: page.id, pageSize: size, isSelected: selected, preview: $imageTransform) {
+                        imageSelection = selected ? nil : (page.id, image.id)
+                    } onChange: { updated in
+                        let canvas = canvasViewport.canvas(for: page.id)
+                        model.updateElement(.image(updated), on: page.id, undoManager: canvas?.undoManager)
+                        controller.canvas = canvas
+                        controller.bump()
                     }
-                    .buttonStyle(.plain)
-                    .frame(width: image.frame.width, height: image.frame.height)
-                    .accessibilityLabel("选取图片")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("editor.image.\(image.id.uuidString)")
-                    .position(x: image.frame.midX, y: image.frame.midY)
+                    .zIndex(selected ? 1 : 0)
                 }
             }
         }
@@ -625,6 +645,7 @@ struct ToolBar: View {
     let settings: AppSettings
     var onShapeFill: ((ElementColor?) -> Void)?
     var textFormatting: TextFormattingController?
+    var onDeleteImage: (() -> Void)?
     @Environment(\.self) private var environment
     @State private var showingColors = false
 
@@ -760,6 +781,15 @@ struct ToolBar: View {
 
             toolButton(title: "选取图片", systemImage: "photo.on.rectangle", isSelected: tools.mode == .image,
                        identifier: "tool.image") { tools.select(.image) }
+
+            if let onDeleteImage {
+                Button(role: .destructive, action: onDeleteImage) {
+                    Label("删除图片", systemImage: "trash")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityIdentifier("editor.image.delete")
+            }
 
             if let textFormatting {
                 textFormatButtons(textFormatting)

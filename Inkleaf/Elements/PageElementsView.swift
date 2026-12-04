@@ -5,6 +5,7 @@ struct PageElementsView: View {
     let imageURL: (UUID) -> URL
     var selectedIDs: Set<UUID> = []
     var hiddenTextID: UUID?
+    var imagePreview: ImageElement?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -27,7 +28,8 @@ struct PageElementsView: View {
                             .accessibilityIdentifier("page.text.\(box.id.uuidString)")
                     }
                 case .image(let image):
-                    PageImageView(image: image, assetURL: imageURL(image.assetID))
+                    let displayed = (imagePreview?.id == image.id ? imagePreview : nil) ?? image
+                    PageImageView(image: displayed, assetURL: imageURL(image.assetID))
                 }
             }
         }
