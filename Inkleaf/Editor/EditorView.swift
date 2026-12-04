@@ -234,11 +234,11 @@ struct EditorView: View {
             model.saveNow()
         }
         .onAppear {
-            tools.eraserWidth = settings.eraserSize.width
+            applyEraserSettings()
         }
-        .onChange(of: settings.eraserSize) { _, size in
-            tools.eraserWidth = size.width
-        }
+        .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
+        .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
+        .onChange(of: settings.eraseHighlighterOnly) { _, _ in applyEraserSettings() }
         .overlay(alignment: .bottom) {
             if let error = model.lastError {
                 Text(error)
@@ -250,6 +250,13 @@ struct EditorView: View {
                     .accessibilityIdentifier("editor.error")
             }
         }
+    }
+
+    /// 把设置里的橡皮擦选项同步到画布工具状态。
+    private func applyEraserSettings() {
+        tools.eraserWidth = settings.eraserSize.width
+        tools.eraserMode = settings.eraserMode
+        tools.eraseHighlighterOnly = settings.eraseHighlighterOnly
     }
 
     /// Apple Pencil 双击或捏压：按设置执行。
@@ -346,7 +353,9 @@ struct EditorView: View {
                 onEditText: { editText($0, on: page.id) },
                 onPasteSelection: tools.mode == .ink || tools.mode == .lasso ? {
                     pastePageSelection(on: page.id, at: $0, pageSize: pageSize)
-                } : nil
+                } : nil,
+                highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
+                eraserWidth: tools.eraserWidth
             ) { drawing in
                 model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
             }

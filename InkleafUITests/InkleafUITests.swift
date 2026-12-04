@@ -728,6 +728,120 @@ final class InkleafUITests: XCTestCase {
         app.buttons["跟随系统"].firstMatch.tap()
         app.buttons["settings.done"].tap()
     }
+
+    // MARK: - 橡皮擦
+
+    private func configureEraser(mode: String, highlighterOnly: Bool, in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["library.settings"].waitForExistence(timeout: 10))
+        app.buttons["library.settings"].tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        app.buttons[mode].firstMatch.tap()
+
+        // 模拟器用手指绘制，确保手指书写开启。
+        let finger = app.switches["settings.fingerDrawing"]
+        if (finger.value as? String) != "1" {
+            finger.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+
+        let toggle = app.switches["settings.eraseHighlighterOnly"]
+        let desired = highlighterOnly ? "1" : "0"
+        if (toggle.value as? String) != desired {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        app.buttons["settings.done"].tap()
+    }
+
+    private func pixelSample(_ coordinate: XCUICoordinate, width: CGFloat = 24, height: CGFloat = 10) throws -> Data {
+        let image = XCUIScreen.main.screenshot().image
+        let point = coordinate.screenPoint
+        let region = CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
+        let pixels = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+        let crop = try XCTUnwrap(image.cgImage?.cropping(to: pixels))
+        return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+    }
+
+    func testPartialEraserSplitsStroke() throws {
+        let app = launchApp(resetLibrary: true)
+        configureEraser(mode: "局部", highlighterOnly: false, in: app)
+        createNotebook(named: "ErasePartial", in: app)
+        app.descendants(matching: .any)["library.notebook.ErasePartial"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: 0.34))
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.34))
+        let blankLeft = try pixelSample(left)
+        let blankMiddle = try pixelSample(middle)
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertNotEqual(try pixelSample(left), blankLeft, "应画出笔迹")
+        XCTAssertNotEqual(try pixelSample(middle), blankMiddle, "应画出笔迹")
+
+        app.buttons["tool.eraser"].tap()
+        middle.withOffset(CGVector(dx: -12, dy: 0))
+            .press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 12, dy: 0)))
+
+        XCTAssertEqual(try pixelSample(middle), blankMiddle, "中间应被擦掉")
+        XCTAssertNotEqual(try pixelSample(left), blankLeft, "局部擦除应保留左端")
+    }
+
+    func testWholeEraserRemovesStroke() throws {
+        let app = launchApp(resetLibrary: true)
+        configureEraser(mode: "整笔", highlighterOnly: false, in: app)
+        createNotebook(named: "EraseWhole", in: app)
+        app.descendants(matching: .any)["library.notebook.EraseWhole"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: 0.34))
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.34))
+        let blankLeft = try pixelSample(left)
+        let blankMiddle = try pixelSample(middle)
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        XCTAssertNotEqual(try pixelSample(left), blankLeft, "应画出笔迹")
+
+        app.buttons["tool.eraser"].tap()
+        middle.tap()
+
+        XCTAssertEqual(try pixelSample(left), blankLeft, "整笔擦除应删除整条笔迹")
+        XCTAssertEqual(try pixelSample(middle), blankMiddle, "整笔擦除应删除整条笔迹")
+    }
+
+    func testHighlighterOnlyEraserKeepsPenInk() throws {
+        let app = launchApp(resetLibrary: true)
+        configureEraser(mode: "局部", highlighterOnly: true, in: app)
+        createNotebook(named: "EraseMarker", in: app)
+        app.descendants(matching: .any)["library.notebook.EraseMarker"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let markerOnly = app.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.30))
+        let penOnly = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.22))
+        let crossing = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.30))
+
+        let blankMarker = try pixelSample(markerOnly)
+        let blankPen = try pixelSample(penOnly)
+        let blankCrossing = try pixelSample(crossing)
+
+        app.buttons["tool.marker"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.30))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.30)))
+
+        app.buttons["tool.pen"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.20))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.42)))
+
+        XCTAssertNotEqual(try pixelSample(markerOnly), blankMarker, "应有荧光笔迹")
+        XCTAssertNotEqual(try pixelSample(penOnly), blankPen, "应有钢笔笔迹")
+
+        app.buttons["tool.eraser"].tap()
+        markerOnly.withOffset(CGVector(dx: -12, dy: 0))
+            .press(forDuration: 0.05, thenDragTo: markerOnly.withOffset(CGVector(dx: 12, dy: 0)))
+
+        XCTAssertEqual(try pixelSample(markerOnly), blankMarker, "荧光笔应被擦除")
+        XCTAssertNotEqual(try pixelSample(penOnly), blankPen, "钢笔笔迹应保留")
+        XCTAssertNotEqual(try pixelSample(crossing), blankCrossing, "交叉处的钢笔笔迹应保留")
+    }
 }
 
 extension XCUIElement {

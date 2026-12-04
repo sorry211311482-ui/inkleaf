@@ -130,6 +130,8 @@ final class DrawingToolState {
     private(set) var mode: Mode = .ink
     private(set) var shapeKind: ShapeKind = .line
     var eraserWidth: CGFloat = 20
+    var eraserMode: EraserMode = .partial
+    var eraseHighlighterOnly = false
 
     private var modeBeforeEraser: Mode = .ink
     private var previousPen: PenKind = .pen
@@ -158,7 +160,12 @@ final class DrawingToolState {
             let pen = settings(for: kind)
             return PKInkingTool(kind.inkType, color: UIColor(pen.inkColor(on: paperColor)), width: pen.width)
         case .eraser:
-            return PKEraserTool(.bitmap, width: eraserWidth)
+            if eraseHighlighterOnly {
+                // 原生橡皮擦无法按笔种过滤，改用自绘手势只擦荧光笔。
+                return PKLassoTool()
+            }
+            let type: PKEraserTool.EraserType = eraserMode == .whole ? .vector : .bitmap
+            return PKEraserTool(type, width: eraserWidth)
         case .lasso, .transform, .shape, .text, .image:
             return PKLassoTool()
         }
@@ -238,6 +245,17 @@ final class CanvasViewport {
     }
 }
 
+
+/// 「只擦除荧光笔」的笔迹过滤：普通笔迹保留，只移除命中点的荧光笔笔迹。
+enum HighlighterEraser {
+    static func remainingStrokes(in drawing: PKDrawing, at point: CGPoint, radius: CGFloat) -> [PKStroke] {
+        drawing.strokes.filter { stroke in
+            guard stroke.ink.inkType == .marker else { return true }
+            return !stroke.renderBounds.insetBy(dx: -radius, dy: -radius).contains(point)
+        }
+    }
+}
+
 /// PencilKit 画布的 SwiftUI 封装。
 /// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
 /// - 手指绘图可在设置中开启。
@@ -259,6 +277,9 @@ struct DrawingCanvas: UIViewRepresentable {
     var textAtPoint: ((CGPoint) -> TextElement?)? = nil
     var onEditText: ((TextElement) -> Void)? = nil
     var onPasteSelection: ((CGPoint) -> Void)? = nil
+    /// 高亮专用橡皮：只擦除荧光笔笔迹。
+    var highlightEraserActive: Bool = false
+    var eraserWidth: CGFloat = 20
     let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -289,6 +310,16 @@ struct DrawingCanvas: UIViewRepresentable {
         view.addGestureRecognizer(context.coordinator.pastePress)
         page.addInteraction(context.coordinator.pasteMenu)
         view.drawingGestureRecognizer.require(toFail: context.coordinator.pastePress)
+        let highlightEraser = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.eraseHighlighterStroke(_:))
+        )
+        highlightEraser.minimumPressDuration = 0
+        highlightEraser.allowableMovement = .greatestFiniteMagnitude
+        highlightEraser.cancelsTouchesInView = true
+        highlightEraser.isEnabled = false
+        view.addGestureRecognizer(highlightEraser)
+        context.coordinator.highlightEraser = highlightEraser
         context.coordinator.onPasteSelection = onPasteSelection
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
@@ -318,6 +349,12 @@ struct DrawingCanvas: UIViewRepresentable {
             view.drawingPolicy = policy
         }
         context.coordinator.onPencilChanged = onPencilTap
+        context.coordinator.eraserWidth = eraserWidth
+        context.coordinator.highlightEraser?.isEnabled = highlightEraserActive
+        if context.coordinator.highlightActive != highlightEraserActive {
+            context.coordinator.highlightActive = highlightEraserActive
+            view.drawingGestureRecognizer.isEnabled = !highlightEraserActive
+        }
         context.coordinator.onPasteSelection = onPasteSelection
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
@@ -532,6 +569,10 @@ struct DrawingCanvas: UIViewRepresentable {
         weak var pencilInteraction: UIPencilInteraction?
         weak var page: PageDrawingView?
         var onPasteSelection: ((CGPoint) -> Void)?
+        var highlightEraser: UILongPressGestureRecognizer?
+        var highlightActive = false
+        var eraserWidth: CGFloat = 20
+        private var eraseStartDrawing: PKDrawing?
         private let controller: CanvasController
         private var onRecognizedShape: ((ShapeElement) -> Void)?
         private var recognitionBaseline: PKDrawing?
@@ -596,6 +637,35 @@ struct DrawingCanvas: UIViewRepresentable {
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
             controller.canvas = canvasView
             controller.bump()
+        }
+
+        @objc func eraseHighlighterStroke(_ gesture: UILongPressGestureRecognizer) {
+            guard let canvas = page?.canvas else { return }
+            if gesture.state == .began {
+                eraseStartDrawing = canvas.drawing
+            }
+            let location = gesture.location(in: canvas)
+            let scale = max(canvas.zoomScale, 0.0001)
+            let point = CGPoint(
+                x: (location.x + canvas.contentOffset.x) / scale,
+                y: (location.y + canvas.contentOffset.y) / scale
+            )
+            let radius = eraserWidth / 2 + 8
+            var drawing = canvas.drawing
+            let kept = HighlighterEraser.remainingStrokes(in: drawing, at: point, radius: radius)
+            if kept.count != drawing.strokes.count {
+                drawing.strokes = kept
+                canvas.drawing = drawing
+            }
+            if gesture.state == .ended || gesture.state == .cancelled {
+                if let before = eraseStartDrawing,
+                   before.strokes.count != canvas.drawing.strokes.count {
+                    canvas.undoManager?.registerUndo(withTarget: canvas) { target in
+                        target.drawing = before
+                    }
+                }
+                eraseStartDrawing = nil
+            }
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
