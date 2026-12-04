@@ -358,3 +358,10 @@ Inkleaf 进度日志
 - #49：画布增加 `UIHoverGestureRecognizer`，悬停时在笔尖位置显示当前笔宽的圆点预览。
 - #104：检查书写路径，`canvasViewDrawingDidChange` 只更新内存并触发 1 秒防抖保存，无同步编码/磁盘写；240fps 视频对比需真机验收。
 - 三项 passes 保持 false，verifiedOn 记为「已实现/待真机验证」。
+
+## 2026-12-04 · 导出 PDF / 图片 / 打印（#87 #88 #89 #91）
+
+- 新建 `Inkleaf/Export`：`PageExporter` 渲染纸张、形状、文字、图片与笔迹，输出 PNG 与多页 PDF；`ShareSheet` 封装系统分享面板。
+- 编辑器导航栏新增「分享」菜单：全部页面 PDF、当前页 PDF、当前页图片、打印（全本 PDF 交系统面板）。
+- 验证（iPadOS 27.2，iPad A16）：ExportTests 3 项通过（PNG 尺寸与笔迹像素、单页/多页 PDF 页数）；UI testExportPDFOpensShareSheet 通过。
+- 标注通过：#87 #88 #89 #91；#90 原生格式导出/导入留待下一步。

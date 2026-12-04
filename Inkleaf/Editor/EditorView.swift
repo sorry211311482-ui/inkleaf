@@ -17,6 +17,7 @@ struct EditorView: View {
     @State private var canvasViewport = CanvasViewport()
     @State private var settings = AppSettings.shared
     @State private var showingPalette = false
+    @State private var exportedFile: ExportedFile?
     @State private var paletteRequest = 0
     @State private var showingSettings = false
     @State private var showingNewPage = false
@@ -117,6 +118,20 @@ struct EditorView: View {
                 .disabled(selectedPhoto != nil || capturedPhoto != nil)
                 .accessibilityIdentifier("editor.insert")
 
+                Menu {
+                    Button("导出 PDF（全部页面）") { exportPDF(allPages: true) }
+                        .accessibilityIdentifier("editor.export.pdfAll")
+                    Button("导出 PDF（当前页）") { exportPDF(allPages: false) }
+                        .accessibilityIdentifier("editor.export.pdfCurrent")
+                    Button("导出图片（当前页）") { exportImage() }
+                        .accessibilityIdentifier("editor.export.imageCurrent")
+                    Button("打印") { exportPDF(allPages: true) }
+                        .accessibilityIdentifier("editor.export.print")
+                } label: {
+                    Label("分享", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("editor.share")
+
                 Button {
                     showingPages = true
                 } label: {
@@ -206,6 +221,9 @@ struct EditorView: View {
                 showingPalette = false
             }
         }
+        .sheet(item: $exportedFile) { file in
+            ShareSheet(url: file.url)
+        }
         .sheet(isPresented: $showingPages) {
             PagesPanel(model: model) { pageID in
                 withAnimation { scrollPageID = pageID }
@@ -252,6 +270,40 @@ struct EditorView: View {
                     .accessibilityIdentifier("editor.error")
             }
         }
+    }
+
+    // MARK: 导出
+
+    private func currentExportPages() -> [Page] {
+        let id = scrollPageID ?? model.currentPageID
+        return model.pages.filter { $0.id == id }
+    }
+
+    private func exportPDF(allPages: Bool) {
+        let pages = allPages ? model.pages : currentExportPages()
+        guard !pages.isEmpty else { return }
+        let items = pages.map { (page: $0, drawing: model.drawing(for: $0.id), elements: $0.elements) }
+        let data = PageExporter.pdfData(pages: items, imageURL: model.imageURL(assetID:), width: 1240)
+        let name = model.document.name.replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
+        try? data.write(to: url, options: .atomic)
+        exportedFile = ExportedFile(url: url)
+    }
+
+    private func exportImage() {
+        guard let page = currentExportPages().first,
+              let data = PageExporter.pngData(
+                page: page,
+                drawing: model.drawing(for: page.id),
+                elements: page.elements,
+                imageURL: model.imageURL(assetID:),
+                width: 1240
+              )
+        else { return }
+        let name = model.document.name.replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-第\(model.index(of: page.id).map { $0 + 1 } ?? 1)页.png")
+        try? data.write(to: url, options: .atomic)
+        exportedFile = ExportedFile(url: url)
     }
 
     /// 把设置里的橡皮擦选项同步到画布工具状态。

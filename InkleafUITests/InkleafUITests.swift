@@ -1046,6 +1046,23 @@ final class InkleafUITests: XCTestCase {
             "荧光笔半透明，覆盖后钢笔笔迹仍应可见"
         )
     }
+
+    // MARK: - 导出
+
+    func testExportPDFOpensShareSheet() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Exportable", in: app)
+        app.descendants(matching: .any)["library.notebook.Exportable"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.share"].tap()
+        app.buttons["editor.export.pdfAll"].tap()
+
+        XCTAssertTrue(
+            app.otherElements["ActivityListView"].waitForExistence(timeout: 8),
+            "应弹出系统分享面板"
+        )
+    }
 }
 
 extension XCUIElement {
