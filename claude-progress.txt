@@ -433,3 +433,12 @@ Inkleaf 进度日志
 - #102：project.yml 开启 `UIApplicationSupportsMultipleScenes`（构建产物 Info.plist 为 true），SwiftUI WindowGroup 每个窗口独立 RootView；需在台前调度/分屏手动打开第二个窗口确认。
 - #94：新增 `CloudSync`：有 ubiquity 容器时用 `NSFileCoordinator` 把笔记本目录镜像到 iCloud，无容器时静默回退本地；退出编辑器后后台镜像。CloudSyncTests 2 项通过；iCloud 容器与双机同步需用户 Apple ID 真机验证，passes 保持 false。
 - 标注通过：#102；#94 保持 false。
+## 2026-12-04 · 多页编辑器虚拟化（#95）
+
+- 编辑器只对当前页及前后各一页挂载 PKCanvasView（上限 3 个），屏外页显示缓存的轻量预览；纸张纹理也只给活动页绘制。
+- EditorModel 改为按需读取笔迹：打开时只加载当前页及邻页，滚动到附近再读；解码笔迹缓存上限 12 页 / 24 MB，预览图上限 10 张，LRU 回收屏外干净页，未写盘脏页锁定保留。
+- 导出与文本索引在按需模式下从磁盘补读缺失页，避免功能回退。
+- 新增仅测试启动参数：`-seedPerformanceNotebook 200` 生成 200 页带笔迹笔记本，`-perfProbe` 暴露画布数量与峰值内存。
+- 压测（iPadOS 27.2，iPad Air 11-inch (M4)，Debug）：同时画布 2→3 个；16 次快速滑动后峰值 131.9 MB、回落 124.8 MB（目标 ≤500 MB）；滚动切换页面正常，随后落笔正常。
+- 回归：EditorModelTests 28 项全过；testAutoSaveKeepsStrokesAfterTerminate、testPageDuplicateDeleteReorderAndPersist、testLassoSwitchesToolsAndDoesNotInkEmptyPaper 通过。
+- 标注通过：#95。

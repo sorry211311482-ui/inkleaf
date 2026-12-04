@@ -493,6 +493,59 @@ final class InkleafUITests: XCTestCase {
                        "点击大纲应跳转到标题所在页")
     }
 
+    func testLargeNotebookUsesThreeCanvasesAndBoundedMemory() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetLibrary", "-seedPerformanceNotebook", "200", "-perfProbe",
+                               "-settings.fingerDrawing", "NO"]
+        app.launch()
+
+        let cell = app.descendants(matching: .any)["library.notebook.性能测试 200 页"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 60), "应生成 200 页性能测试笔记本")
+        cell.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 30))
+
+        let canvasCount = app.staticTexts["perf.canvasCount"]
+        XCTAssertTrue(canvasCount.waitForExistence(timeout: 10))
+        let initialCanvases = Int(canvasCount.label) ?? 99
+        XCTAssertLessThanOrEqual(initialCanvases, 3, "同时挂载的画布不应超过 3 个")
+
+        let viewport = app.scrollViews["editor.viewport"]
+        XCTAssertTrue(viewport.waitForExistence(timeout: 10))
+        for _ in 0..<8 { viewport.swipeUp(velocity: .fast) }
+        XCTAssertNotEqual(app.staticTexts["editor.pageIndicator"].label, "第 1 页，共 200 页",
+                          "快速滚动应切换页面")
+        XCTAssertLessThanOrEqual(Int(canvasCount.label) ?? 99, 3, "滚动后画布仍应限制在 3 个")
+
+        let peak = app.staticTexts["perf.peakMemoryMB"]
+        XCTAssertTrue(peak.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.0)
+        let peakMB = Double(peak.label) ?? 9999
+        print("INKLEAF_PERF peakMB=\(peakMB) initialCanvases=\(initialCanvases) scrolledCanvases=\(canvasCount.label)")
+        XCTAssertLessThan(peakMB, 500, "峰值物理内存应不超过 500 MB，实际 \(peakMB) MB")
+
+        // 继续快速滚动，确认内存没有持续上涨。
+        for _ in 0..<8 { viewport.swipeUp(velocity: .fast) }
+        let footprint = app.staticTexts["perf.memoryMB"]
+        Thread.sleep(forTimeInterval: 1.0)
+        let laterMB = Double(footprint.label) ?? 9999
+        print("INKLEAF_PERF laterMB=\(laterMB) finalCanvases=\(canvasCount.label)")
+        XCTAssertLessThan(laterMB, 500, "继续滚动后内存应保持有界，实际 \(laterMB) MB")
+
+        // 在任意页书写一笔，确认滚动后仍能正常落笔。
+        app.buttons["editor.settings"].tap()
+        let fingerToggle = app.switches["settings.fingerDrawing"]
+        XCTAssertTrue(fingerToggle.waitForExistence(timeout: 5))
+        if fingerToggle.value as? String == "0" { fingerToggle.tap() }
+        app.buttons["完成"].tap()
+
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        center.withOffset(CGVector(dx: -40, dy: 0)).press(
+            forDuration: 0.05,
+            thenDragTo: center.withOffset(CGVector(dx: 40, dy: 10))
+        )
+        XCTAssertTrue(app.staticTexts["editor.pageIndicator"].exists, "书写后编辑器应保持可用")
+    }
+
     func testFocusModeHidesToolbarsAndRestores() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Focus", in: app)

@@ -294,10 +294,14 @@ final class LibraryModel {
 
     @ObservationIgnored private let store: LibraryStore
 
-    init(store: LibraryStore = .live, resetOnLaunch: Bool = false) {
+    init(store: LibraryStore = .live, resetOnLaunch: Bool = false, seedPerformancePages: Int = 0) {
         self.store = store
         if resetOnLaunch {
             try? store.reset()
+        }
+        if seedPerformancePages > 0 {
+            notebooks = [PerformanceFixture.makeNotebook(pageCount: seedPerformancePages)]
+            persist()
         }
         load()
     }

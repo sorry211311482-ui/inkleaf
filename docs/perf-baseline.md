@@ -26,3 +26,10 @@
 1. 先将页面承载改为按可见范围复用。保留统一的文档坐标与缩放，滚动时展示页面预览，仅为当前页及邻页挂载原生画布，初始上限为 3 个。
 2. 打开时读取页面元数据，按可见页及邻页加载笔迹。给预览和已解码笔迹设置内存上限，优先回收不可见页。未保存的笔迹在写盘前保留。
 3. 用同一 200 页负载复测首屏、滚动和内存。通过后再接 PDF，按可见页和当前缩放级别分块绘制原始 PDF 页面，并用实际 200 页 PDF 和支持 120 Hz 的 iPad 复核 #105 与 #106。
+
+## 页面虚拟化改造后复测（2026-12-04）
+
+- 同一 200 页负载（每页 24 条笔迹、每条 24 点，共 4,800 条笔迹）由 `PerformanceFixture` 生成；仅在带 `-perfProbe` / `-seedPerformanceNotebook 200` 启动参数时启用。
+- 承载改为仅对当前页及前后各一页挂载 `PKCanvasView`（上限 3 个），其余页使用轻量缓存预览；打开时只解码当前页及邻页，笔迹缓存上限 12 页 / 24 MB，预览上限 10 张，脏页在写盘前锁定。
+- 验证（iPadOS 27.2，iPad Air 11-inch (M4)，Debug 测试构建）：首屏同时画布 2 个，快速滚动后 3 个；连续 16 次快速滑动并停顿后，峰值物理内存 131.9 MB、滚动后 124.8 MB，均低于 500 MB；滚动可正常切换页面，随后在当前页落笔正常。
+- 回归：EditorModelTests 28 项通过；testAutoSaveKeepsStrokesAfterTerminate、testPageDuplicateDeleteReorderAndPersist、testLassoSwitchesToolsAndDoesNotInkEmptyPaper 通过。导出与文本索引在按需加载模式下会从磁盘补读缺失页，避免功能回退。

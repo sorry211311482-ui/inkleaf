@@ -207,6 +207,87 @@ final class EditorModelTests: XCTestCase {
         XCTAssertTrue(reloaded.outlineEntries().isEmpty, "空标题应移出大纲")
     }
 
+    func testLazyLoadingLimitsDecodedDrawings() {
+        let full = makeModel()
+        var pages = [full.pages[0]]
+        for _ in 0..<30 {
+            pages.append(full.addPage(after: pages.last?.id, template: .grid))
+        }
+        full.saveNow()
+
+        let lazy = EditorModel(notebook: notebook, store: makeStore(), loadDrawings: false)
+        XCTAssertEqual(lazy.currentPageID, pages.last?.id)
+        XCTAssertLessThanOrEqual(lazy.drawings.count, 3, "打开时只加载当前页及邻页")
+        XCTAssertFalse(lazy.isDrawingLoaded(pages[0].id))
+
+        lazy.pinActivePages([lazy.currentPageID!])
+        for page in pages {
+            lazy.ensureDrawingLoaded(page.id)
+        }
+        XCTAssertLessThanOrEqual(lazy.drawings.count, 12, "解码笔迹缓存应有上限")
+        XCTAssertTrue(lazy.isDrawingLoaded(lazy.currentPageID!), "当前页不应被回收")
+    }
+
+    func testDirtyDrawingIsPinnedUntilSaved() {
+        let full = makeModel()
+        var pages = [full.pages[0]]
+        for _ in 0..<30 {
+            pages.append(full.addPage(after: pages.last?.id, template: .grid))
+        }
+        full.saveNow()
+
+        let lazy = EditorModel(notebook: notebook, store: makeStore(), loadDrawings: false)
+        let dirtyPage = pages[0]
+        lazy.ensureDrawingLoaded(dirtyPage.id)
+        lazy.pinActivePages([dirtyPage.id])
+        lazy.updateDrawing(PKDrawing(strokes: [makeStroke()]), pageID: dirtyPage.id)
+
+        for page in pages where page.id != dirtyPage.id {
+            lazy.ensureDrawingLoaded(page.id)
+        }
+        XCTAssertTrue(lazy.isDrawingLoaded(dirtyPage.id), "未写盘的脏页不能回收")
+        XCTAssertLessThanOrEqual(lazy.drawings.count, 13)
+
+        lazy.saveNow()
+        XCTAssertTrue(lazy.isDrawingLoaded(dirtyPage.id))
+    }
+
+    func testCapturePreviewCachesOffscreenPage() {
+        let model = makeModel()
+        let pageID = model.pages[0].id
+        model.pinActivePages([pageID])
+        model.updateDrawing(PKDrawing(strokes: [makeStroke()]), pageID: pageID)
+        let size = CGSize(width: 300, height: 400)
+
+        model.capturePreview(for: pageID, pageSize: size)
+        XCTAssertNotNil(model.previewImage(for: pageID))
+
+        for _ in 0..<15 {
+            let page = model.addPage(after: model.pages.last?.id, template: .blank)
+            model.pinActivePages([page.id])
+            model.updateDrawing(PKDrawing(strokes: [makeStroke()]), pageID: page.id)
+            model.capturePreview(for: page.id, pageSize: size)
+        }
+        XCTAssertLessThanOrEqual(model.previews.count, 10, "预览图缓存应有上限")
+    }
+
+    private func makeStroke() -> PKStroke {
+        var points: [PKStrokePoint] = []
+        for index in 0..<8 {
+            let location = CGPoint(x: CGFloat(10 + index * 6), y: CGFloat(20 + index * 4))
+            let point = PKStrokePoint(location: location,
+                                      timeOffset: TimeInterval(index) * 0.01,
+                                      size: CGSize(width: 2, height: 2),
+                                      opacity: 1,
+                                      force: 0.5,
+                                      azimuth: 0,
+                                      altitude: CGFloat.pi / 2)
+            points.append(point)
+        }
+        let path = PKStrokePath(controlPoints: points, creationDate: Date())
+        return PKStroke(ink: PKInk(.pen, color: .black), path: path)
+    }
+
     func testMovePageReorders() {
         let model = makeModel()
         let first = model.pages[0]

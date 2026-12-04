@@ -41,6 +41,8 @@ struct EditorView: View {
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
     @State private var isFocusMode = false
+    @State private var perfPeakMB: Double = 0
+    @State private var perfFootprintMB: Double = 0
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
     @State private var mixedSelection: PageLassoSelection?
     @State private var selectionError: String?
@@ -96,7 +98,7 @@ struct EditorView: View {
 
     init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil) {
         self.notebook = notebook
-        let model = EditorModel(notebook: notebook)
+        let model = EditorModel(notebook: notebook, loadDrawings: false)
         _model = State(initialValue: model)
         _scrollPageID = State(initialValue: initialPageID ?? model.currentPageID)
         _findQuery = State(initialValue: initialSearchQuery ?? "")
@@ -393,11 +395,37 @@ struct EditorView: View {
         .onAppear {
             applyEraserSettings()
             if let pageID = scrollPageID { model.setCurrentPage(pageID) }
+            model.pinActivePages(activePageIDs)
             if showingFind && !findQuery.isEmpty { updateFind() }
         }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraseHighlighterOnly) { _, _ in applyEraserSettings() }
+        .overlay(alignment: .topLeading) {
+            if PerformanceProbe.isEnabled {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(activePageIDs.count)")
+                        .accessibilityIdentifier("perf.canvasCount")
+                    Text(String(format: "%.1f", perfFootprintMB))
+                        .accessibilityIdentifier("perf.memoryMB")
+                    Text(String(format: "%.1f", perfPeakMB))
+                        .accessibilityIdentifier("perf.peakMemoryMB")
+                }
+                .font(.system(size: 2))
+                .frame(width: 80, height: 24, alignment: .topLeading)
+                .opacity(0.01)
+                .allowsHitTesting(false)
+            }
+        }
+        .task {
+            guard PerformanceProbe.isEnabled else { return }
+            while !Task.isCancelled {
+                let footprint = PerformanceProbe.footprintMB()
+                perfFootprintMB = footprint
+                perfPeakMB = max(perfPeakMB, footprint)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
         .overlay(alignment: .bottom) {
             if let error = model.lastError {
                 Text(error)
@@ -470,7 +498,8 @@ struct EditorView: View {
     private func exportPDF(allPages: Bool) {
         let pages = allPages ? model.pages : currentExportPages()
         guard !pages.isEmpty else { return }
-        let items = pages.map { (page: $0, drawing: model.drawing(for: $0.id), elements: $0.elements) }
+        let drawings = model.drawingsForExport(pageIDs: pages.map(\.id))
+        let items = pages.map { (page: $0, drawing: drawings[$0.id] ?? PKDrawing(), elements: $0.elements) }
         let data = PageExporter.pdfData(pages: items, imageURL: model.imageURL(assetID:), width: 1240)
         let name = model.document.name.replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
@@ -493,7 +522,7 @@ struct EditorView: View {
         guard let page = currentExportPages().first,
               let data = PageExporter.pngData(
                 page: page,
-                drawing: model.drawing(for: page.id),
+                drawing: model.drawingsForExport(pageIDs: [page.id])[page.id] ?? PKDrawing(),
                 elements: page.elements,
                 imageURL: model.imageURL(assetID:),
                 width: 1240
@@ -559,6 +588,7 @@ struct EditorView: View {
         }
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
+            model.pinActivePages(activePageIDs)
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
             if pageID != mixedSelection?.pageID { mixedSelection = nil }
             if pageID != textSelection?.pageID { textSelection = nil }
@@ -566,9 +596,26 @@ struct EditorView: View {
         }
     }
 
+    private var currentPageIndex: Int {
+        scrollPageID.flatMap(model.index(of:)) ?? 0
+    }
+
+    private func isActivePage(index: Int) -> Bool {
+        abs(index - currentPageIndex) <= 1
+    }
+
+    private var activePageIDs: Set<UUID> {
+        let count = model.pages.count
+        guard count > 0 else { return [] }
+        let lower = max(0, currentPageIndex - 1)
+        let upper = min(count - 1, currentPageIndex + 1)
+        return Set(model.pages[lower...upper].map(\.id))
+    }
+
     private func pageView(page: Page, index: Int, width: CGFloat) -> some View {
         let currentIndex = scrollPageID.flatMap(model.index(of:)) ?? 0
         let renderingZoom = abs(currentIndex - index) <= 1 ? zoom : 1
+        let isActive = abs(currentIndex - index) <= 1
         let pageSize = CGSize(width: width, height: page.height(forWidth: width))
         let transformedImage = imageTransform?.pageID == page.id ? imageTransform?.image : nil
         let editingID = textDraft?.pageID == page.id ? textDraft?.element.id : nil
@@ -585,7 +632,14 @@ struct EditorView: View {
                 .accessibilityValue(page.template.title)
                 .accessibilityIdentifier("editor.page.\(index + 1)")
 
-            PaperBackground(template: page.template, color: page.paperFormat.color)
+            if isActive {
+                PaperBackground(template: page.template, color: page.paperFormat.color)
+            } else if let preview = model.previewImage(for: page.id) {
+                Image(uiImage: preview)
+                    .resizable()
+                    .frame(width: pageSize.width, height: pageSize.height)
+                    .clipped()
+            }
 
             PageElementsView(elements: page.elements, imageURL: model.imageURL(assetID:),
                              selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [],
@@ -593,36 +647,43 @@ struct EditorView: View {
                              imagePreview: transformedImage)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
-            DrawingCanvas(
-                pageID: page.id,
-                initialDrawing: model.drawing(for: page.id),
-                tool: tools.tool(on: page.paperFormat.color),
-                adjustsSelection: tools.mode == .transform,
-                viewportZoom: renderingZoom,
-                viewport: canvasViewport,
-                isRoll: page.paperFormat.size == .roll,
-                fingerDrawingEnabled: settings.fingerDrawingEnabled,
-                controller: controller,
-                onPencilTap: handlePencilTap,
-                onPencilSqueeze: { _ in paletteRequest += 1 },
-                hoverPreviewWidth: tools.mode == .eraser
-                    ? tools.eraserWidth
-                    : tools.settings(for: tools.kind).width,
-                onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
-                onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
-                textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
-                onEditText: { editText($0, on: page.id) },
-                onPasteSelection: tools.mode == .ink || tools.mode == .lasso ? {
-                    pastePageSelection(on: page.id, at: $0, pageSize: pageSize)
-                } : nil,
-                highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
-                eraserWidth: tools.eraserWidth
-            ) { drawing in
-                model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
+            if isActive {
+                DrawingCanvas(
+                    pageID: page.id,
+                    initialDrawing: model.drawing(for: page.id),
+                    drawingLoaded: model.isDrawingLoaded(page.id),
+                    tool: tools.tool(on: page.paperFormat.color),
+                    adjustsSelection: tools.mode == .transform,
+                    viewportZoom: renderingZoom,
+                    viewport: canvasViewport,
+                    isRoll: page.paperFormat.size == .roll,
+                    fingerDrawingEnabled: settings.fingerDrawingEnabled,
+                    controller: controller,
+                    onPencilTap: handlePencilTap,
+                    onPencilSqueeze: { _ in paletteRequest += 1 },
+                    hoverPreviewWidth: tools.mode == .eraser
+                        ? tools.eraserWidth
+                        : tools.settings(for: tools.kind).width,
+                    onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
+                    onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
+                    textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
+                    onEditText: { editText($0, on: page.id) },
+                    onPasteSelection: tools.mode == .ink || tools.mode == .lasso ? {
+                        pastePageSelection(on: page.id, at: $0, pageSize: pageSize)
+                    } : nil,
+                    highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
+                    eraserWidth: tools.eraserWidth
+                ) { drawing in
+                    model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .onAppear { model.ensureDrawingLoaded(page.id) }
+                .onDisappear {
+                    model.capturePreview(for: page.id, pageSize: pageSize)
+                }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
 
-            if tools.mode == .shape {
+            if isActive, tools.mode == .shape {
                 let pen = tools.settings(for: tools.kind)
                 ShapeDrawingSurface(kind: tools.shapeKind,
                                     pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width)) { shape in
@@ -630,11 +691,11 @@ struct EditorView: View {
                 }
             }
 
-            if tools.mode == .text {
+            if isActive, tools.mode == .text {
                 textLayer(on: page, width: width)
             }
 
-            if tools.mode == .image {
+            if isActive, tools.mode == .image {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
 

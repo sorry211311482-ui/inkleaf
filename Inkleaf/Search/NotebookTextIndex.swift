@@ -64,13 +64,20 @@ enum NotebookTextIndexStore {
         return NotebookTextIndex(entries: entries)
     }
 
-    /// 重建并写盘。
+    /// 重建并写盘。编辑器按需加载笔迹时，缺失的页面直接从磁盘补读，保证索引完整。
     static func rebuildAndSave(
         notebookID: UUID,
         document: NotebookDocument,
         drawings: [UUID: PKDrawing]
     ) async {
-        let index = await build(document: document, drawings: drawings)
+        var resolved = drawings
+        if resolved.count < document.pages.count {
+            let store = NotebookStore(notebookID: notebookID)
+            for page in document.pages where resolved[page.id] == nil {
+                resolved[page.id] = store.loadDrawing(pageID: page.id)
+            }
+        }
+        let index = await build(document: document, drawings: resolved)
         save(index, for: notebookID)
     }
 }
