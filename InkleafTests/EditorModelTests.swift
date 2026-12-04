@@ -168,6 +168,21 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(reloaded.pages.count, 1)
     }
 
+    func testCorruptedNotebookFileShowsErrorWithoutCrashing() throws {
+        let store = makeStore()
+        _ = try store.loadOrCreate(name: "坏本", defaultTemplate: .lined)
+        try Data("not json".utf8).write(
+            to: store.directory.appendingPathComponent("notebook.json"),
+            options: .atomic
+        )
+
+        let model = EditorModel(notebook: notebook, store: store)
+
+        XCTAssertNotNil(model.lastError, "应提示笔记本无法打开")
+        XCTAssertEqual(model.pages.count, 1, "应回退到一页而不是崩溃")
+        XCTAssertEqual(model.pages[0].template, notebook.paper)
+    }
+
     func testLastOpenedPagePersists() {
         let model = makeModel()
         let second = model.addPage(after: model.pages[0].id, template: .grid)

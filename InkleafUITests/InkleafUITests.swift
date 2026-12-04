@@ -452,6 +452,73 @@ final class InkleafUITests: XCTestCase {
         )
     }
 
+    // MARK: - 数据
+
+    func testAutoSaveKeepsStrokesAfterTerminate() throws {
+        var app = launchApp(resetLibrary: true)
+        createNotebook(named: "AutoSaved", in: app)
+        app.descendants(matching: .any)["library.notebook.AutoSaved"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        func center(_ app: XCUIApplication) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.38))
+        }
+        func sample(_ coordinate: XCUICoordinate) throws -> Data {
+            let image = XCUIScreen.main.screenshot().image
+            let point = coordinate.screenPoint
+            let region = CGRect(x: point.x - 30, y: point.y - 8, width: 60, height: 16)
+            let pixels = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+            let crop = try XCTUnwrap(image.cgImage?.cropping(to: pixels))
+            return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+        }
+
+        let drawCenter = center(app)
+        let blank = try sample(drawCenter)
+        drawCenter.withOffset(CGVector(dx: -40, dy: 0))
+            .press(forDuration: 0.05, thenDragTo: drawCenter.withOffset(CGVector(dx: 40, dy: 0)))
+        XCTAssertNotEqual(try sample(drawCenter), blank, "应能画出笔迹")
+
+        // 只等自动保存的 1 秒防抖，不做任何手动保存操作。
+        Thread.sleep(forTimeInterval: 1.5)
+        app.terminate()
+
+        app = launchApp(resetLibrary: false)
+        let cell = app.descendants(matching: .any)["library.notebook.AutoSaved"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 10))
+        cell.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+        XCTAssertNotEqual(try sample(center(app)), blank, "重开后笔迹应仍在")
+    }
+
+    func testCorruptedNotebookShowsErrorWithoutCrash() throws {
+        var app = launchApp(resetLibrary: true)
+        createNotebook(named: "Good", in: app)
+        createNotebook(named: "Bad", in: app)
+        app.terminate()
+
+        app = XCUIApplication()
+        app.launchArguments = ["-corruptFirstNotebookData"]
+        app.launch()
+
+        let bad = app.descendants(matching: .any)["library.notebook.Bad"]
+        XCTAssertTrue(bad.waitForExistence(timeout: 10))
+        bad.tap()
+        XCTAssertTrue(
+            app.staticTexts["editor.error"].waitForExistence(timeout: 5),
+            "损坏的笔记本应显示无法打开提示"
+        )
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        XCTAssertTrue(app.buttons["library.newNotebook"].waitForExistence(timeout: 5), "返回后书架仍可用")
+        let good = app.descendants(matching: .any)["library.notebook.Good"]
+        XCTAssertTrue(good.exists)
+        good.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5),
+            "其他笔记本应能正常打开"
+        )
+    }
+
     // MARK: - 撤销重做 / 书写设置
 
     func testUndoRedoButtonsExist() throws {
@@ -558,6 +625,73 @@ final class InkleafUITests: XCTestCase {
         )
     }
 
+
+    // MARK: - 数据
+
+    func testAutoSaveSurvivesForceQuit() throws {
+        var app = launchApp(resetLibrary: true)
+        createNotebook(named: "AutoSave", in: app)
+        app.descendants(matching: .any)["library.notebook.AutoSave"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.36))
+        let paper = center.screenPoint
+        func sample() throws -> Data {
+            let image = XCUIScreen.main.screenshot().image
+            let region = CGRect(x: paper.x - 30, y: paper.y - 6, width: 60, height: 12)
+            let pixels = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+            let crop = try XCTUnwrap(image.cgImage?.cropping(to: pixels))
+            return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+        }
+
+        let blank = try sample()
+        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 60, dy: 0)))
+        XCTAssertNotEqual(try sample(), blank, "应画出笔迹")
+
+        // 自动保存防抖为 1 秒；不点任何保存按钮，随后强制关闭应用。
+        Thread.sleep(forTimeInterval: 1.5)
+        app.terminate()
+
+        app = launchApp(resetLibrary: false)
+        let cell = app.descendants(matching: .any)["library.notebook.AutoSave"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 10))
+        cell.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+        XCTAssertNotEqual(try sample(), blank, "重开后笔迹应仍在")
+    }
+
+    func testCorruptedNotebookShowsErrorAndOtherStillOpens() throws {
+        var app = launchApp(resetLibrary: true)
+        createNotebook(named: "Good", in: app)
+        createNotebook(named: "Bad", in: app)
+
+        // 先各打开一次，让笔记本的数据文件真正落到磁盘上。
+        app.descendants(matching: .any)["library.notebook.Bad"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.terminate()
+
+        app = XCUIApplication()
+        app.launchArguments = ["-corruptFirstNotebookData"]
+        app.launch()
+
+        let bad = app.descendants(matching: .any)["library.notebook.Bad"]
+        XCTAssertTrue(bad.waitForExistence(timeout: 10))
+        bad.tap()
+        XCTAssertTrue(
+            app.staticTexts["editor.error"].waitForExistence(timeout: 5),
+            "数据损坏时应提示笔记本无法打开"
+        )
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let good = app.descendants(matching: .any)["library.notebook.Good"]
+        XCTAssertTrue(good.waitForExistence(timeout: 5))
+        good.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5),
+            "其他笔记本应正常打开"
+        )
+    }
 }
 
 extension XCUIElement {
