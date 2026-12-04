@@ -19,6 +19,11 @@ targets:
   Inkleaf:
     type: application
     platform: iOS
+    info:
+      path: Inkleaf/Resources/Info.plist
+      properties:
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
     sources:
       - path: Inkleaf
     settings:

@@ -307,3 +307,11 @@ Inkleaf 进度日志
 - 补验收覆盖：重命名后重启仍保持；复制副本保留原页面；嵌套文件夹与面包屑；排序增加按创建时间顺序；其余沿用现有用例。
 - 验证（iPadOS 27.2 模拟器，iPad A16）：LibraryModelTests 25 项全过；UI 用例 testRenameNotebook、testDeleteAndRestoreNotebook、testPermanentlyDeleteFromTrash、testCopyNotebook、testCopyNotebookKeepsPages、testCreateFolderAndOpenIt、testMoveNotebookIntoFolder、testNestedFoldersShowBreadcrumb、testSortByCatalogName、testToggleGridViewToListView、testFavoriteNotebookShowsInFavorites、testChangeCover、testSearchNotebooksByName 全部通过（分两批执行）。
 - 标注通过：#9 #10 #11 #12 #13 #14 #15 #16 #17 #18。
+
+## 2026-12-04 · 数据功能验收 #92 #93 #96
+
+- #93：project.yml 改用显式 Info.plist（Inkleaf/Resources/Info.plist），声明 UIFileSharingEnabled 与 LSSupportsOpeningDocumentsInPlace；构建产物 Info.plist 两项均为 true。
+- #96：新增测试钩子 `-corruptFirstNotebookData`，启动时把第一本笔记本的 notebook.json 写坏，用于复现损坏场景；打开时显示“无法打开笔记本”提示且不崩溃，其他笔记本正常。另加单元测试确认损坏文件回退为一页空白并设置 lastError。
+- #92：新增 UI 测试：画一笔后不做手动保存，等 1 秒自动保存再强制关闭应用，重开后笔迹仍在。
+- 验证（iPadOS 27.2，iPad (A16)）：EditorModelTests 19 项全过；UI testAutoSaveSurvivesForceQuit、testCorruptedNotebookShowsErrorAndOtherStillOpens 通过；模拟器应用容器 Documents 下可见 library.json 与 Notebooks/<id>.inkleaf。
+- 标注通过：#92 #93 #96。
