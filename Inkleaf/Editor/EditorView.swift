@@ -378,6 +378,10 @@ struct EditorView: View {
             let document = model.document
             let drawings = model.drawings
             let notebookID = model.notebookID
+            let directory = NotebookStore(notebookID: notebookID).directory
+            Task.detached(priority: .utility) {
+                CloudSync.mirror(notebookDirectory: directory, to: CloudSync.ubiquityNotebooksURL())
+            }
             Task { @MainActor in
                 await NotebookTextIndexStore.rebuildAndSave(
                     notebookID: notebookID,

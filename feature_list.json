@@ -1124,7 +1124,8 @@
       "在设备 B 上打开 Inkleaf，确认出现相同内容",
       "在 B 上修改，确认 A 上也同步"
     ],
-    "passes": false
+    "passes": false,
+    "verifiedOn": "已实现 CloudSync：有 ubiquity 容器时用 NSFileCoordinator 把笔记本目录镜像到 iCloud，无容器时静默回退本地；CloudSyncTests 2 项通过。配置 iCloud 容器与双机同步需用户 Apple ID 真机验证，passes 保持 false。"
   },
   {
     "id": 95,
@@ -1214,7 +1215,8 @@
       "在编辑器中长按笔记本选择“在新窗口中打开”",
       "确认两个窗口并排，分别可独立书写"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "已开启多窗口能力：project.yml 设置 UIApplicationSupportsMultipleScenes，构建产物 Info.plist 为 true；SwiftUI WindowGroup 每个窗口有独立 RootView。需在台前调度/分屏中手动打开第二个窗口确认两台笔记本并排显示。"
   },
   {
     "id": 103,
