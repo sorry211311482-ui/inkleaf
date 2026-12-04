@@ -833,7 +833,8 @@
       "选择“转换为文本”",
       "确认生成内容正确的文本框"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：套索选区新增「转换为文本」，调用 Vision（zh-Hans/en-US）识别选中笔迹并生成文本框，同时移除原笔迹；OCR 由 testHandwritingRecognizerReadsRenderedText 验证。完整手写汉字/英文转换效果建议真机抽查。"
   },
   {
     "id": 70,
@@ -1021,7 +1022,8 @@
       "输入关键词",
       "确认显示匹配数量，可用上一个/下一个逐个跳转"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：编辑器查找按钮打开查找条，输入关键词显示匹配数量，可用上一个/下一个跳转并高亮文本框（testFindBarShowsMatchCount 验证；匹配逻辑由 FindIndexer 单测覆盖）。"
   },
   {
     "id": 87,

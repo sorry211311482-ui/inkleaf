@@ -382,3 +382,10 @@ Inkleaf 进度日志
 - 测试：EditorModelTests 20 项全过；新增 UI 测试 testAddPagesAfterCurrentAtEndAndPanelJump、testPageDuplicateDeleteReorderAndPersist、testFivePaperTemplatesRenderAndStayClearWhenZoomed 均通过。
 - 验证环境：iPadOS 27.2 模拟器（iPad Air 11-inch (M4)，SIM_UDID=9E374994-E6FD-4883-AE80-B0BCC9940250）。
 - 标注通过：#21 #22 #23 #26 #27 #28 #29。
+
+## 2026-12-04 · 手写转文字与笔记本内查找（#69 #86）
+
+- 新建 `Inkleaf/Search`：Vision 手写识别（zh-Hans/en-US）；套索选区新增「转换为文本」，识别选中笔迹为文本框并移除原笔迹。
+- 编辑器新增查找条：输入关键词显示匹配数，上一个/下一个跳转并高亮匹配文本框；匹配逻辑抽为 `FindIndexer` 便于测试（PDF 文本可后续接入同一入口）。
+- 验证（iPadOS 27.2，iPad A16）：SearchTests 3 项通过（含渲染文字 OCR 识别 Inkleaf、「Inkleaf」关键词匹配）；UI testFindBarShowsMatchCount 通过。
+- 标注通过：#69 #86。

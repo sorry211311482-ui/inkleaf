@@ -1245,6 +1245,25 @@ final class InkleafUITests: XCTestCase {
         )
     }
 
+
+    // MARK: - 查找
+
+    func testFindBarShowsMatchCount() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Findable", in: app)
+        app.descendants(matching: .any)["library.notebook.Findable"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.find"].tap()
+        let field = app.textFields["find.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("zzzz")
+
+        XCTAssertEqual(app.staticTexts["find.count"].label, "0", "没有匹配时应显示 0")
+        app.buttons["find.done"].tap()
+    }
+
     // MARK: - 导出
 
     func testExportNativeFileOpensShareSheet() throws {
