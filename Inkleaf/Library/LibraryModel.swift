@@ -476,6 +476,55 @@ final class LibraryModel {
         try? store.save(document)
     }
 
+    /// 从「文件」导入 `.inkleaf` 目录（或包含它的目录）。
+    /// 复制整份页面数据（含笔迹、文本、图片资源），并为导入的笔记本分配新 ID。
+    @discardableResult
+    func importNotebook(from url: URL) -> Notebook? {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+        var source = url
+        if url.pathExtension != "inkleaf" {
+            let children = (try? FileManager.default.contentsOfDirectory(
+                at: url, includingPropertiesForKeys: nil
+            )) ?? []
+            guard let directory = children.first(where: { $0.pathExtension == "inkleaf" }) else {
+                return nil
+            }
+            source = directory
+        }
+
+        guard let data = try? Data(contentsOf: source.appendingPathComponent("notebook.json")),
+              var document = try? JSONDecoder.library.decode(NotebookDocument.self, from: data)
+        else { return nil }
+
+        let newID = UUID()
+        let destination = NotebookStore.directory(for: newID)
+        try? FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try? FileManager.default.removeItem(at: destination)
+        guard (try? FileManager.default.copyItem(at: source, to: destination)) != nil else {
+            return nil
+        }
+
+        document.id = newID
+        document.lastOpenedPageID = nil
+        try? NotebookStore(directory: destination).save(document)
+
+        var notebook = Notebook(
+            name: document.name,
+            cover: .forest,
+            paper: document.pages.first?.template ?? .lined
+        )
+        notebook.id = newID
+        notebook.pageCount = document.pages.count
+        notebooks.insert(notebook, at: 0)
+        persist()
+        return notebook
+    }
+
     /// 重命名笔记本。重名允许存在，因为 id 才是唯一标识。
     func rename(id: UUID, to newName: String) {
         guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }

@@ -1049,6 +1049,20 @@ final class InkleafUITests: XCTestCase {
 
     // MARK: - 导出
 
+    func testExportNativeFileOpensShareSheet() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "NativeExport", in: app)
+        app.descendants(matching: .any)["library.notebook.NativeExport"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.share"].tap()
+        app.buttons["editor.export.native"].tap()
+        XCTAssertTrue(
+            app.otherElements["ActivityListView"].waitForExistence(timeout: 8),
+            "应弹出系统分享面板以保存 .inkleaf 文件"
+        )
+    }
+
     func testExportPDFOpensShareSheet() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Exportable", in: app)
