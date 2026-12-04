@@ -209,8 +209,9 @@ struct EditorView: View {
         }
 
         .sheet(isPresented: $showingNewPage) {
-            NewPageSheet { template in
-                let page = model.addPage(after: model.currentPageID, template: template)
+            NewPageSheet { template, position in
+                let page = model.addPage(after: model.currentPageID, template: template,
+                                         atEnd: position == .end)
                 scrollPageID = page.id
             }
         }
@@ -393,6 +394,7 @@ struct EditorView: View {
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("第 \(index + 1) 页")
+                .accessibilityValue(page.template.title)
                 .accessibilityIdentifier("editor.page.\(index + 1)")
 
             PaperBackground(template: page.template, color: page.paperFormat.color)
@@ -1231,11 +1233,12 @@ struct ColorPalette: View {
     }
 }
 
-/// 添加页面的纸张选择。
+/// 添加页面：选择纸张与插入位置。
 struct NewPageSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var template: PaperTemplate = .lined
-    let onConfirm: (PaperTemplate) -> Void
+    @State private var position: NewPagePosition = .afterCurrent
+    let onConfirm: (PaperTemplate, NewPagePosition) -> Void
 
     var body: some View {
         NavigationStack {
@@ -1254,6 +1257,21 @@ struct NewPageSheet: View {
                         .accessibilityIdentifier("newPage.template.\(option.rawValue)")
                     }
                 }
+
+                Section("位置") {
+                    ForEach(NewPagePosition.allCases) { option in
+                        Button {
+                            position = option
+                        } label: {
+                            HStack {
+                                Label(option.title, systemImage: option.systemImage)
+                                Spacer()
+                                if position == option { Image(systemName: "checkmark") }
+                            }
+                        }
+                        .accessibilityIdentifier("newPage.position.\(option.rawValue)")
+                    }
+                }
             }
             .navigationTitle("添加页面")
             .navigationBarTitleDisplayMode(.inline)
@@ -1263,14 +1281,36 @@ struct NewPageSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("添加") {
-                        onConfirm(template)
+                        onConfirm(template, position)
                         dismiss()
                     }
                     .accessibilityIdentifier("newPage.add")
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// 新页面的插入位置。
+enum NewPagePosition: String, CaseIterable, Identifiable {
+    case afterCurrent
+    case end
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .afterCurrent: return "在此之后"
+        case .end: return "添加到末尾"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .afterCurrent: return "text.insert"
+        case .end: return "text.append"
+        }
     }
 }
 

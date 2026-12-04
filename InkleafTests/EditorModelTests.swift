@@ -109,7 +109,18 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(model.pages.count, 2)
         XCTAssertEqual(model.pages[1].id, page.id)
         XCTAssertEqual(model.pages[1].template, .cornell)
+        XCTAssertEqual(model.pages[1].paperFormat, notebook.paperFormat, "新页面应沿用笔记本纸张")
         XCTAssertEqual(model.currentPageID, page.id)
+    }
+
+    func testAddPageAtEnd() {
+        let model = makeModel()
+        let first = model.pages[0]
+        let second = model.addPage(after: first.id, template: .grid)
+        let third = model.addPage(after: first.id, template: .dotted, atEnd: true)
+
+        XCTAssertEqual(model.pages.map(\.id), [first.id, second.id, third.id])
+        XCTAssertEqual(model.pages.last?.template, .dotted)
     }
 
     func testDeletePageRemovesDrawingFile() {
@@ -134,12 +145,24 @@ final class EditorModelTests: XCTestCase {
     func testDuplicatePageCopiesTemplateAndDrawing() {
         let model = makeModel()
         model.setTemplate(.dotted, for: model.pages[0].id)
+        let stroke = PKStroke(ink: PKInk(.pen, color: .red),
+                              path: PKStrokePath(controlPoints: [PKStrokePoint(location: CGPoint(x: 10, y: 10),
+                                                                               timeOffset: 0,
+                                                                               size: CGSize(width: 3, height: 3),
+                                                                               opacity: 1,
+                                                                               force: 1,
+                                                                               azimuth: 0,
+                                                                               altitude: .pi / 2)],
+                                                 creationDate: Date()))
+        model.updateDrawing(PKDrawing(strokes: [stroke]), pageID: model.pages[0].id)
 
         let copy = model.duplicatePage(model.pages[0].id)
 
         XCTAssertEqual(model.pages.count, 2)
         XCTAssertEqual(copy?.template, .dotted)
         XCTAssertNotEqual(copy?.id, model.pages[0].id)
+        XCTAssertEqual(copy.map { model.drawing(for: $0.id).strokes.count }, 1, "复制页应保留笔迹")
+        XCTAssertEqual(model.drawing(for: model.pages[0].id).strokes.count, 1)
     }
 
     func testMovePageReorders() {

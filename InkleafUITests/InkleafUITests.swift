@@ -593,6 +593,204 @@ final class InkleafUITests: XCTestCase {
     }
 
 
+    // MARK: - 编辑器页面验收（#21–#29）
+
+    private func openEditor(named name: String, in app: XCUIApplication) {
+        createNotebook(named: name, in: app)
+        app.descendants(matching: .any)["library.notebook.\(name)"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5),
+            "应进入编辑器"
+        )
+    }
+
+    private func addPage(template: String, position: String? = nil,
+                         expecting index: Int, in app: XCUIApplication) {
+        app.buttons["editor.addPage"].tap()
+        let option = app.buttons["newPage.template.\(template)"]
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "纸张选择应包含 \(template)")
+        option.tap()
+        if let position {
+            let positionOption = app.buttons["newPage.position.\(position)"]
+            XCTAssertTrue(positionOption.waitForExistence(timeout: 5), "位置选择应包含 \(position)")
+            positionOption.tap()
+        }
+        app.buttons["newPage.add"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.\(index)"].waitForExistence(timeout: 5),
+            "添加后应出现第 \(index) 页"
+        )
+    }
+
+    private func pageValue(_ index: Int, in app: XCUIApplication) -> String {
+        let element = app.buttons["pages.page.\(index)"]
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "缩略图应有第 \(index) 页")
+        return (element.value as? String) ?? ""
+    }
+
+    private func pageElement(_ index: Int, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "editor.page.\(index)").firstMatch
+    }
+
+    private func pageSample(_ app: XCUIApplication, index: Int) throws -> UIImage {
+        let page = pageElement(index, in: app)
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        let image = XCUIScreen.main.screenshot().image
+        let screen = CGRect(origin: .zero, size: image.size)
+        let frame = page.frame.intersection(screen)
+        let region = CGRect(x: frame.minX + frame.width * 0.2,
+                            y: frame.minY + frame.height * 0.18,
+                            width: frame.width * 0.6,
+                            height: frame.height * 0.3).intersection(screen)
+        let pixels = region.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+        let crop = try XCTUnwrap(image.cgImage?.cropping(to: pixels))
+        return UIImage(cgImage: crop)
+    }
+
+    private func inkRatio(_ image: UIImage) throws -> Double {
+        let cgImage = try XCTUnwrap(image.cgImage)
+        let width = cgImage.width
+        let height = cgImage.height
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &data, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var ink = 0
+        for offset in stride(from: 0, to: data.count, by: 4) {
+            let brightness = (Double(data[offset]) + Double(data[offset + 1]) + Double(data[offset + 2])) / 3
+            if brightness < 250 { ink += 1 }
+        }
+        return Double(ink) / Double(width * height)
+    }
+
+    func testAddPagesAfterCurrentAtEndAndPanelJump() throws {
+        let app = launchApp(resetLibrary: true)
+        openEditor(named: "PageInsert", in: app)
+
+        addPage(template: "grid", position: "afterCurrent", expecting: 2, in: app)
+        XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 2 页，共 2 页",
+                       "新页面应插入当前位置之后")
+        XCTAssertEqual(pageElement(2, in: app).value as? String, "方格")
+        XCTAssertEqual(pageElement(1, in: app).value as? String, "横线", "原页面不受影响")
+
+        addPage(template: "dotted", position: "end", expecting: 3, in: app)
+        XCTAssertEqual(pageElement(3, in: app).value as? String, "点阵")
+
+        app.buttons["editor.pages"].tap()
+        for index in 1...3 {
+            XCTAssertTrue(app.buttons["pages.page.\(index)"].waitForExistence(timeout: 5),
+                          "侧栏应显示第 \(index) 页")
+        }
+        XCTAssertTrue(pageValue(3, in: app).contains("当前页"), "当前页应高亮")
+        app.buttons["pages.page.2"].tap()
+        XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 2 页，共 3 页",
+                       "点击缩略图应跳转")
+        app.buttons["editor.pages"].tap()
+        XCTAssertTrue(pageValue(2, in: app).contains("当前页"), "跳转后第 2 页应高亮")
+    }
+
+    func testPageDuplicateDeleteReorderAndPersist() throws {
+        let app = launchApp(resetLibrary: true)
+        openEditor(named: "PageOrder", in: app)
+        addPage(template: "dotted", expecting: 2, in: app)
+        addPage(template: "grid", expecting: 3, in: app)
+        app.buttons["editor.pages"].tap()
+
+        // #29 长按复制：副本紧跟原页。
+        app.buttons["pages.page.1"].press(forDuration: 1.2)
+        let duplicate = app.buttons["pages.menu.duplicate.1"]
+        XCTAssertTrue(duplicate.waitForExistence(timeout: 5), "长按应出现复制菜单")
+        duplicate.tap()
+        XCTAssertTrue(app.buttons["pages.page.4"].waitForExistence(timeout: 5))
+        XCTAssertTrue(pageValue(2, in: app).contains("横线"), "副本应紧跟原页")
+        XCTAssertTrue(pageValue(2, in: app).contains("当前页"), "副本应成为当前页")
+
+        // #28 长按删除：页码重新编号。
+        app.buttons["pages.page.3"].press(forDuration: 1.2)
+        let delete = app.buttons["pages.menu.delete.3"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "长按应出现删除菜单")
+        delete.tap()
+        app.buttons["page.delete.confirm"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["pages.page.3"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["pages.page.4"].exists, "删除后不应还有第 4 页")
+        XCTAssertTrue(pageValue(3, in: app).contains("方格"), "删除点阵页后方格页应重编号为第 3 页")
+
+        // #27 调整顺序：长按菜单把第 1 页移到最后，重启后保持。
+        app.buttons["pages.page.1"].press(forDuration: 1.2)
+        let moveLast = app.buttons["pages.menu.last.1"]
+        XCTAssertTrue(moveLast.waitForExistence(timeout: 5), "长按应出现移动菜单")
+        moveLast.tap()
+        XCTAssertTrue(pageValue(1, in: app).contains("横线"))
+        XCTAssertTrue(pageValue(2, in: app).contains("方格"), "方格页应上移到第 2 页")
+        XCTAssertTrue(pageValue(3, in: app).contains("横线"), "原第 1 页应移到最后")
+
+        app.buttons["完成"].tap()
+        app.terminate()
+
+        let relaunched = launchApp(resetLibrary: false)
+        relaunched.descendants(matching: .any)["library.notebook.PageOrder"].tap()
+        XCTAssertTrue(relaunched.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+        relaunched.buttons["editor.pages"].tap()
+        XCTAssertTrue(pageValue(1, in: relaunched).contains("横线"), "重启后顺序应保持")
+        XCTAssertTrue(pageValue(2, in: relaunched).contains("方格"), "重启后顺序应保持")
+        XCTAssertTrue(pageValue(3, in: relaunched).contains("横线"), "重启后顺序应保持")
+    }
+
+    func testFivePaperTemplatesRenderAndStayClearWhenZoomed() throws {
+        let app = launchApp(resetLibrary: true)
+        openEditor(named: "PaperTemplates", in: app)
+        addPage(template: "blank", expecting: 2, in: app)
+        addPage(template: "grid", expecting: 3, in: app)
+        addPage(template: "dotted", expecting: 4, in: app)
+        addPage(template: "cornell", expecting: 5, in: app)
+
+        let templates: [(index: Int, id: String, title: String)] = [
+            (1, "lined", "横线"), (2, "blank", "空白"), (3, "grid", "方格"),
+            (4, "dotted", "点阵"), (5, "cornell", "康奈尔")
+        ]
+        var samples: [String: UIImage] = [:]
+        for template in templates {
+            app.buttons["editor.pages"].tap()
+            XCTAssertTrue(pageValue(template.index, in: app).contains(template.title),
+                          "第 \(template.index) 页应为\(template.title)纸张")
+            app.buttons["pages.page.\(template.index)"].tap()
+            let indicator = app.staticTexts["editor.pageIndicator"]
+            let expected = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label BEGINSWITH %@", "第 \(template.index) 页"),
+                object: indicator
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed)
+            samples[template.id] = try pageSample(app, index: template.index)
+        }
+
+        let blankRatio = try inkRatio(try XCTUnwrap(samples["blank"]))
+        XCTAssertLessThan(blankRatio, 0.003, "空白页不应出现线条，实际 \(blankRatio)")
+        for template in ["lined", "grid", "dotted", "cornell"] {
+            let ratio = try inkRatio(try XCTUnwrap(samples[template]))
+            XCTAssertGreaterThan(ratio, blankRatio + 0.003,
+                                 "\(template) 纸张应渲染出纹理，实际 \(ratio)")
+        }
+
+        // 放大后线条仍应清晰可见。
+        app.buttons["editor.pages"].tap()
+        app.buttons["pages.page.1"].tap()
+        let viewport = app.scrollViews["editor.viewport"]
+        XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        viewport.pinch(withScale: 4, velocity: 3)
+        let zoomText = app.staticTexts["editor.zoom"]
+        let zoomedIn = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != '100%'"),
+            object: zoomText
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [zoomedIn], timeout: 5), .completed,
+                       "双指放大后比例应增大，实际 \(zoomText.label)")
+        let zoomed = try pageSample(app, index: 1)
+        XCTAssertGreaterThan(try inkRatio(zoomed), 0.001, "放大后线条仍应可见")
+    }
+
     // MARK: - 按名称搜索
 
     func testSearchNotebooksByName() throws {

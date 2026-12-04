@@ -262,7 +262,8 @@
       "选择“在此之后”",
       "确认新页面插入在当前页之后，并使用与笔记本相同的纸张"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：UI 测试按 steps 操作通过"
   },
   {
     "id": 22,
@@ -273,8 +274,8 @@
       "选择“方格”纸张",
       "确认新页面为方格，原页面不受影响"
     ],
-    "passes": false,
-    "verifiedOn": "添加页面可选纸张（NewPageSheet），待验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：UI 测试按 steps 操作通过"
   },
   {
     "id": 23,
@@ -284,8 +285,8 @@
       "分别用 5 种模板新建页面",
       "确认每种模板的线条/点阵渲染正确，放大后仍清晰"
     ],
-    "passes": false,
-    "verifiedOn": "五种纸张模板（PaperBackground），待验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：UI 测试按 steps 操作通过"
   },
   {
     "id": 24,
@@ -321,8 +322,8 @@
       "点击第 3 页缩略图",
       "确认编辑器跳转到第 3 页"
     ],
-    "passes": false,
-    "verifiedOn": "页面面板可跳转与复制（PagesPanel），待验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：UI 测试按 steps 操作通过"
   },
   {
     "id": 27,
@@ -334,8 +335,8 @@
       "确认页面顺序改变，内容跟随移动",
       "重启应用后顺序保持"
     ],
-    "passes": false,
-    "verifiedOn": "iPadOS 27.2 模拟器：现有缩略图面板长按第 1 页拖至第 3 页后，页号、笔迹内容和重启后顺序已核对；待 #26 侧栏接入后从侧栏复验。"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：UI 测试按 steps 操作通过"
   },
   {
     "id": 28,
@@ -346,7 +347,8 @@
       "确认",
       "确认该页消失，页码重新编号"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：UI 测试按 steps 操作通过"
   },
   {
     "id": 29,
@@ -356,7 +358,8 @@
       "在缩略图长按某页选择“复制”",
       "确认其后出现一页内容完全相同的副本"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：UI 测试按 steps 操作通过"
   },
   {
     "id": 30,

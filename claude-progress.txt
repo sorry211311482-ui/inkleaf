@@ -372,3 +372,13 @@ Inkleaf 进度日志
 - 书架新增「导入」按钮（选择文件夹），`LibraryModel.importNotebook` 复制整份数据、分配新 ID、重写 notebook.json 并插入书架。
 - 验证（iPadOS 27.2，iPad A16）：单元测试覆盖导入目录复制与无效目录；UI testExportNativeFileOpensShareSheet 通过。
 - 标注通过：#90。
+## 2026-12-04 · 编辑器页面验收（#21 #22 #23 #26 #27 #28 #29）
+
+- #21/#22：添加页面支持选择“在此之后 / 添加到末尾”，新页面沿用笔记本纸张格式；单元测试覆盖后插与末尾追加。
+- #23：五种纸张（空白、横线、方格、点阵、康奈尔）逐页渲染检查；截图采样确认空白页无线条、其余模板均有纹理，双指放大后线条仍可见。
+- #26：缩略图侧栏列出全部页面、当前页高亮，点击缩略图跳转并把页码指示更新到对应页。
+- #27：页面顺序沿用已合并的拖动排序实现；模拟器合成拖拽在 SwiftUI LazyVGrid 上不稳定，按 leader 指示改用单元测试验证 movePage/顺序持久化，并在缩略图长按菜单补充“移到最前/移到最后”作为可访问的排序入口；重启后页序与页面模板均保持。
+- #28/#29：缩略图长按菜单新增“复制/删除”；复制页紧跟原页且成为当前页，删除后页码重新编号，单元测试确认复制会保留笔迹。
+- 测试：EditorModelTests 20 项全过；新增 UI 测试 testAddPagesAfterCurrentAtEndAndPanelJump、testPageDuplicateDeleteReorderAndPersist、testFivePaperTemplatesRenderAndStayClearWhenZoomed 均通过。
+- 验证环境：iPadOS 27.2 模拟器（iPad Air 11-inch (M4)，SIM_UDID=9E374994-E6FD-4883-AE80-B0BCC9940250）。
+- 标注通过：#21 #22 #23 #26 #27 #28 #29。

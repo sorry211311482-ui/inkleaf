@@ -185,11 +185,11 @@ final class EditorModel {
         scheduleSave()
     }
 
-    /// 在当前页之后插入新页。
+    /// 在当前页之后插入新页；`atEnd` 为真时追加到末尾。
     @discardableResult
-    func addPage(after pageID: UUID?, template: PaperTemplate) -> Page {
+    func addPage(after pageID: UUID?, template: PaperTemplate, atEnd: Bool = false) -> Page {
         let page = Page(template: template, paperFormat: paperFormat)
-        if let pageID, let index = index(of: pageID) {
+        if !atEnd, let pageID, let index = index(of: pageID) {
             document.pages.insert(page, at: index + 1)
         } else {
             document.pages.append(page)
