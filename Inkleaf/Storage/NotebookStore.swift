@@ -10,6 +10,8 @@ struct Page: Codable, Identifiable, Hashable {
     var paperFormat: PaperFormat
     var rollHeight: CGFloat?
     var elements: [PageElement] = []
+    /// 大纲标题；为空表示未加入大纲。
+    var title: String?
     var createdAt: Date
     var modifiedAt: Date
 
@@ -22,7 +24,7 @@ struct Page: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, template, paperFormat, rollHeight, elements, createdAt, modifiedAt
+        case id, template, paperFormat, rollHeight, elements, title, createdAt, modifiedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -32,6 +34,7 @@ struct Page: Codable, Identifiable, Hashable {
         paperFormat = try container.decodeIfPresent(PaperFormat.self, forKey: .paperFormat) ?? PaperFormat()
         rollHeight = try container.decodeIfPresent(CGFloat.self, forKey: .rollHeight)
         elements = try container.decodeIfPresent([PageElement].self, forKey: .elements) ?? []
+        title = try container.decodeIfPresent(String.self, forKey: .title)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
     }

@@ -35,6 +35,9 @@ struct EditorView: View {
     @State private var showingNewPage = false
     @State private var showingPages = false
     @State private var showingBookmarks = false
+    @State private var showingOutline = false
+    @State private var showingOutlineTitle = false
+    @State private var outlineTitleDraft = ""
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
     @State private var isFocusMode = false
@@ -124,6 +127,28 @@ struct EditorView: View {
                     Label("书签列表", systemImage: "bookmark")
                 }
                 .accessibilityIdentifier("editor.bookmarks")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    Button {
+                        outlineTitleDraft = (scrollPageID ?? model.currentPageID)
+                            .flatMap { id in model.pages.first { $0.id == id }?.title } ?? ""
+                        showingOutlineTitle = true
+                    } label: {
+                        Label("添加到大纲", systemImage: "text.badge.plus")
+                    }
+                    .accessibilityIdentifier("editor.outline.add")
+
+                    Button {
+                        showingOutline = true
+                    } label: {
+                        Label("查看大纲", systemImage: "list.bullet.indent")
+                    }
+                    .accessibilityIdentifier("editor.outline.view")
+                } label: {
+                    Label("大纲", systemImage: "list.bullet.indent")
+                }
+                .accessibilityIdentifier("editor.outline")
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Text(zoom, format: .percent.precision(.fractionLength(0)))
@@ -310,6 +335,18 @@ struct EditorView: View {
         .sheet(isPresented: $showingBookmarks) {
             BookmarksPanel(model: model) { pageID in
                 withAnimation { scrollPageID = pageID }
+            }
+        }
+        .sheet(isPresented: $showingOutline) {
+            OutlinePanel(model: model) { pageID in
+                withAnimation { scrollPageID = pageID }
+            }
+        }
+        .sheet(isPresented: $showingOutlineTitle) {
+            OutlineTitleSheet(title: outlineTitleDraft) { title in
+                if let pageID = scrollPageID ?? model.currentPageID {
+                    model.setTitle(title, for: pageID)
+                }
             }
         }
         .sheet(item: $croppingImage) { target in

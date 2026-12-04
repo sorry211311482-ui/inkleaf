@@ -208,6 +208,24 @@ final class EditorModel {
         document.bookmarks.compactMap { id in document.pages.first { $0.id == id } }
     }
 
+    // MARK: 大纲
+
+    /// 设置页面大纲标题；空白字符串会移除标题。
+    func setTitle(_ title: String?, for pageID: UUID) {
+        guard let index = index(of: pageID) else { return }
+        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        guard document.pages[index].title != value else { return }
+        document.pages[index].title = value
+        document.pages[index].modifiedAt = Date()
+        markStructureChanged()
+    }
+
+    /// 已加入大纲的页面，按页面顺序返回。
+    func outlineEntries() -> [Page] {
+        document.pages.filter { !($0.title ?? "").isEmpty }
+    }
+
     /// 在当前页之后插入新页；`atEnd` 为真时追加到末尾。
     @discardableResult
     func addPage(after pageID: UUID?, template: PaperTemplate, atEnd: Bool = false) -> Page {

@@ -413,3 +413,10 @@ Inkleaf 进度日志
 - 删除页面会同步移除其书签。
 - 验证（iPadOS 27.2，iPad Air 11-inch (M4)）：单元测试 testBookmarkTogglePersistsAndDeleteClears 通过；UI 测试 testBookmarkPageAndJumpFromList 在第 2 页加书签、看到角标，从书签列表点击后回到第 2 页。
 - 标注通过：#30。
+
+## 2026-12-04 · 页面大纲（#31）
+
+- Page 新增 title（兼容旧文档）；编辑器左上“大纲”菜单可“添加到大纲”输入标题或“查看大纲”。
+- 大纲面板按页面顺序列出标题与页码，点击跳转；标题留空保存即移出大纲。
+- 验证（iPadOS 27.2，iPad Air 11-inch (M4)）：单元测试 testOutlineTitlePersistsAndClears 通过；UI 测试 testOutlineTitleAndJumpFromPanel 给第 2 页命名“第一章”，跳到第 1 页后从大纲点击回到第 2 页。
+- 标注通过：#31。
