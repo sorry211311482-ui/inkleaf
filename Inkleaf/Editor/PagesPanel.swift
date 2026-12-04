@@ -66,8 +66,42 @@ struct PagesPanel: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("第 \(index + 1) 页")
+            .accessibilityValue(isCurrent ? "当前页，\(page.template.title)" : page.template.title)
             .accessibilityIdentifier("pages.page.\(index + 1)")
-            .accessibilityHint("长按并拖动可调整页面顺序")
+            .accessibilityHint("长按并拖动可调整页面顺序；长按可复制、删除或移动")
+            .contextMenu {
+                Button {
+                    model.duplicatePage(page.id)
+                } label: {
+                    Label("复制", systemImage: "doc.on.doc")
+                }
+                .accessibilityIdentifier("pages.menu.duplicate.\(index + 1)")
+
+                Button {
+                    model.movePage(from: page.id, toIndex: 0)
+                } label: {
+                    Label("移到最前", systemImage: "arrow.up.to.line")
+                }
+                .disabled(index == 0)
+                .accessibilityIdentifier("pages.menu.first.\(index + 1)")
+
+                Button {
+                    model.movePage(from: page.id, toIndex: model.pages.count - 1)
+                } label: {
+                    Label("移到最后", systemImage: "arrow.down.to.line")
+                }
+                .disabled(index == model.pages.count - 1)
+                .accessibilityIdentifier("pages.menu.last.\(index + 1)")
+
+                Button(role: .destructive) {
+                    pendingDelete = page
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+                .disabled(model.pages.count <= 1)
+                .accessibilityIdentifier("pages.menu.delete.\(index + 1)")
+            }
             .draggable(page.id.uuidString)
             .dropDestination(for: String.self) { items, _ in
                 guard items.count == 1, let value = items.first, let source = UUID(uuidString: value),
