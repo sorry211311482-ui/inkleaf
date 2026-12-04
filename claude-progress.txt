@@ -315,3 +315,17 @@ Inkleaf 进度日志
 - #92：新增 UI 测试：画一笔后不做手动保存，等 1 秒自动保存再强制关闭应用，重开后笔迹仍在。
 - 验证（iPadOS 27.2，iPad (A16)）：EditorModelTests 19 项全过；UI testAutoSaveSurvivesForceQuit、testCorruptedNotebookShowsErrorAndOtherStillOpens 通过；模拟器应用容器 Documents 下可见 library.json 与 Notebooks/<id>.inkleaf。
 - 标注通过：#92 #93 #96。
+
+## 2026-12-04 · 原创图标与启动画面（#101）
+
+- 生成并接入 1024×1024 原创应用图标（深绿渐变底、米色打开的书本、绿色叶片与橙色墨滴），AppIcon 使用单尺寸 universal 1024。
+- 启动画面改为原创设计：深绿背景色 LaunchBackground + 居中 LaunchLogo（1x/2x/3x），Info.plist 配置 UILaunchScreen。
+- 验证（iPadOS 27.2 模拟器）：主屏与 Dock 显示新图标；启动瞬间截图显示深绿底与书本/叶片 Logo；Assets.car 含 AppIcon/LaunchBackground/LaunchLogo；testAppLaunchesToLibrary 通过。
+- 标注通过：#101。
+
+## 2026-12-04 · 原创图标与启动画面（#101）
+
+- 生成 1024×1024 原创图标：深绿渐变底、米色打开的书本、绿色叶片与橙色墨滴；另生成启动 Logo（1x/2x/3x）与深绿启动背景色，均放入 Assets.xcassets。
+- AppIcon 使用单尺寸 1024；Info.plist 增加 UILaunchScreen（LaunchBackground + LaunchLogo）。
+- 验证：iPadOS 27.2 模拟器主屏与 Dock 显示新图标；启动瞬间截图显示深绿背景与居中 Logo；Assets.car 含 AppIcon/LaunchBackground/LaunchLogo；应用启动冒烟 UI 测试 testAppLaunchesToLibrary 通过。
+- 标注通过：#101。
