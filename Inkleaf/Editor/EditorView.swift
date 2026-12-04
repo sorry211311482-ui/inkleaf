@@ -182,6 +182,7 @@ struct EditorView: View {
                     Label("分享", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("editor.share")
+                .keyboardShortcut("e", modifiers: [.command, .shift])
 
                 Button {
                     showingPages = true
@@ -196,6 +197,7 @@ struct EditorView: View {
                     Label("添加页面", systemImage: "plus.rectangle.on.rectangle")
                 }
                 .accessibilityIdentifier("editor.addPage")
+                .keyboardShortcut("n", modifiers: [.command, .shift])
 
                 Button {
                     showingFind.toggle()
@@ -204,6 +206,7 @@ struct EditorView: View {
                     Label("查找", systemImage: "magnifyingglass")
                 }
                 .accessibilityIdentifier("editor.find")
+                .keyboardShortcut("f", modifiers: .command)
 
                 if let pageID = scrollPageID ?? model.currentPageID {
                     Button {
@@ -1133,6 +1136,7 @@ struct ToolBar: View {
             .disabled(textFormatting != nil || !(controller.revision >= 0 && controller.canUndo))
             .accessibilityLabel("撤销")
             .accessibilityIdentifier("tool.undo")
+            .keyboardShortcut("z", modifiers: .command)
 
             Button {
                 controller.redo()
@@ -1144,6 +1148,7 @@ struct ToolBar: View {
             .disabled(textFormatting != nil || !(controller.revision >= 0 && controller.canRedo))
             .accessibilityLabel("重做")
             .accessibilityIdentifier("tool.redo")
+            .keyboardShortcut("z", modifiers: [.command, .shift])
 
             Divider().frame(height: 26)
 
@@ -1279,6 +1284,7 @@ struct ToolBar: View {
             }
             .buttonStyle(.plain)
             .disabled(showsLassoControls)
+            .accessibilityLabel("颜色")
             .accessibilityIdentifier("tool.color")
             .popover(isPresented: $showingColors) {
                 ColorPalette(selected: current.color, recentColors: settings.recentColors) { color in
@@ -1305,6 +1311,7 @@ struct ToolBar: View {
                     .frame(width: 34, height: 34)
             }
             .disabled(showsLassoControls)
+            .accessibilityLabel("粗细")
             .accessibilityIdentifier("tool.width")
 
             Divider().frame(height: 26)

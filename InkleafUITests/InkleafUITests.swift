@@ -1396,6 +1396,52 @@ final class InkleafUITests: XCTestCase {
             "应弹出系统分享面板"
         )
     }
+
+    // MARK: - 体验
+
+    func testKeyboardUndoRedoShortcuts() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "KeyShortcuts", in: app)
+        app.descendants(matching: .any)["library.notebook.KeyShortcuts"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        let blank = try inkPixelCount(center)
+        drawLine(app, y: 0.34)
+        XCTAssertGreaterThan(try inkPixelCount(center), blank, "应画出笔迹")
+
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(try inkPixelCount(center), blank, "⌘Z 应撤销笔迹")
+
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        XCTAssertGreaterThan(try inkPixelCount(center), blank, "⇧⌘Z 应重做笔迹")
+    }
+
+    func testLandscapeAndPortraitEditorLayout() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Rotating", in: app)
+        app.descendants(matching: .any)["library.notebook.Rotating"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tool.pen"].exists, "横屏工具栏应可见")
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5), "旋转回竖屏内容不应丢失")
+    }
+
+    func testToolbarButtonsHaveVoiceOverLabels() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "VoiceOver", in: app)
+        app.descendants(matching: .any)["library.notebook.VoiceOver"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        XCTAssertEqual(app.buttons["tool.color"].label, "颜色")
+        XCTAssertEqual(app.buttons["tool.width"].label, "粗细")
+        XCTAssertEqual(app.buttons["tool.undo"].label, "撤销")
+        XCTAssertFalse(app.buttons["tool.pen"].label.isEmpty, "工具按钮应有可朗读名称")
+    }
 }
 
 extension XCUIElement {
