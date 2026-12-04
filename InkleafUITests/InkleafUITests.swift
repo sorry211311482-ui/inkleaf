@@ -433,6 +433,26 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["pages.page.3"].waitForExistence(timeout: 5))
     }
 
+    func testFocusModeHidesToolbarsAndRestores() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Focus", in: app)
+        app.descendants(matching: .any)["library.notebook.Focus"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tool.pen"].exists)
+
+        app.buttons["editor.focus"].tap()
+
+        let exit = app.buttons["editor.focus.exit"]
+        XCTAssertTrue(exit.waitForExistence(timeout: 5), "全屏后应出现退出按钮")
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].exists, "全屏仍应显示页面")
+        XCTAssertFalse(app.buttons["tool.pen"].exists, "全屏应隐藏底部工具栏")
+        XCTAssertFalse(app.buttons["editor.addPage"].exists, "全屏应隐藏导航工具栏")
+
+        exit.tap()
+        XCTAssertTrue(app.buttons["tool.pen"].waitForExistence(timeout: 5), "退出全屏应恢复工具栏")
+        XCTAssertTrue(app.buttons["editor.addPage"].waitForExistence(timeout: 5))
+    }
+
     func testReopenReturnsToLastViewedPage() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "LastPage", in: app)
