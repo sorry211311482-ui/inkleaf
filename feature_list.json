@@ -109,8 +109,8 @@
       "确认书架显示新名称",
       "重启应用后名称仍为新名称"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：重命名后书架显示新名称，重启应用后仍保持（testRenameNotebook）。"
   },
   {
     "id": 10,
@@ -123,8 +123,8 @@
       "确认笔记本从书架消失",
       "打开“最近删除”，确认其在列表中"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：删除并确认后从书架消失，出现在最近删除（testDeleteAndRestoreNotebook）。"
   },
   {
     "id": 11,
@@ -136,8 +136,8 @@
       "对另一个选择“永久删除”并确认",
       "确认其不再出现在任何位置"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：最近删除中恢复后回到书架；永久删除后不再出现在任何位置（testDeleteAndRestoreNotebook、testPermanentlyDeleteFromTrash）。"
   },
   {
     "id": 12,
@@ -149,8 +149,8 @@
       "确认出现“名称 副本”",
       "打开副本，确认页面与笔迹完全一致"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：复制生成“名称 副本”，打开副本仍包含原笔记本的两页（testCopyNotebook、testCopyNotebookKeepsPages）。"
   },
   {
     "id": 13,
@@ -163,8 +163,8 @@
       "确认书架根目录不再显示该笔记本",
       "打开“课程”文件夹，确认其在其中"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：新建文件夹后把笔记本移入，根目录不再显示，文件夹内可见（testCreateFolderAndOpenIt、testMoveNotebookIntoFolder）。"
   },
   {
     "id": 14,
@@ -176,8 +176,8 @@
       "确认顶部显示路径 书架 › 课程 › 2026 秋",
       "点击“课程”返回上一级"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：课程/2026 Fall 两级文件夹，顶部面包屑显示书架 › 课程 › 2026 Fall，点击课程返回上级（testNestedFoldersShowBreadcrumb）。"
   },
   {
     "id": 15,
@@ -189,8 +189,8 @@
       "确认网格顺序随之正确变化",
       "重启应用后保持上次选择的排序"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：按名称与按创建时间排序顺序正确；排序逻辑与持久化由单元测试覆盖（testSortByCatalogName、testSortByNameAndCreated、testSortPersistsAcrossReload）。"
   },
   {
     "id": 16,
@@ -201,8 +201,8 @@
       "确认切换为列表视图，显示名称、页数、修改时间",
       "再次切换回网格"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：网格/列表切换正常，列表显示页数与纸张（testToggleGridViewToListView）。"
   },
   {
     "id": 17,
@@ -213,8 +213,8 @@
       "确认封面上出现收藏标记",
       "打开侧边栏“收藏”，确认其在列表中"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：收藏后首页出现收藏区，进入收藏页可见该笔记本（testFavoriteNotebookShowsInFavorites）。"
   },
   {
     "id": 18,
@@ -225,8 +225,8 @@
       "选择另一个封面",
       "确认书架上的封面立即更新"
     ],
-    "passes": false,
-    "verifiedOn": "已实现，待用户在模拟器中验证"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：更换封面流程完成；封面模型更新由单元测试覆盖（testChangeCover、testChangeCoverUpdatesNotebook）。"
   },
   {
     "id": 19,

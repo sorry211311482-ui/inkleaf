@@ -138,7 +138,7 @@ final class InkleafUITests: XCTestCase {
     }
 
     func testRenameNotebook() throws {
-        let app = launchApp(resetLibrary: true)
+        var app = launchApp(resetLibrary: true)
         createNotebook(named: "Old", in: app)
 
         openMenu(for: "Old", in: app)
@@ -150,6 +150,13 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["library.notebook.New"].waitForExistence(timeout: 5),
             "重命名后书架应显示新名称"
+        )
+
+        app.terminate()
+        app = launchApp(resetLibrary: false)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["library.notebook.New"].waitForExistence(timeout: 10),
+            "重启后名称应保留"
         )
     }
 
@@ -222,6 +229,28 @@ final class InkleafUITests: XCTestCase {
         )
     }
 
+    func testCopyNotebookKeepsPages() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Paged Original", in: app)
+        app.descendants(matching: .any)["library.notebook.Paged Original"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.addPage"].tap()
+        app.buttons["newPage.add"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        openMenu(for: "Paged Original", in: app)
+        app.buttons["复制"].firstMatch.tap()
+
+        let copy = app.descendants(matching: .any)["library.notebook.Paged Original 副本"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5),
+            "副本应包含原笔记本的页面"
+        )
+    }
+
     func testCreateFolderAndOpenIt() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Existing", in: app)
@@ -261,6 +290,30 @@ final class InkleafUITests: XCTestCase {
         )
     }
 
+    func testNestedFoldersShowBreadcrumb() throws {
+        let app = launchApp(resetLibrary: true)
+
+        app.buttons["library.newFolder"].tap()
+        fillAlertField("Course", in: app)
+        app.alerts.buttons["创建"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["library.folder.Course"].waitForExistence(timeout: 5))
+        app.buttons["library.folder.Course"].tap()
+        XCTAssertTrue(app.navigationBars["Course"].waitForExistence(timeout: 5))
+
+        app.buttons["library.newFolder"].tap()
+        fillAlertField("2026 Fall", in: app)
+        app.alerts.buttons["创建"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["library.folder.2026 Fall"].waitForExistence(timeout: 5))
+        app.buttons["library.folder.2026 Fall"].tap()
+        XCTAssertTrue(app.navigationBars["2026 Fall"].waitForExistence(timeout: 5))
+
+        XCTAssertTrue(app.buttons["library.breadcrumb.root"].waitForExistence(timeout: 5))
+        let courseCrumb = app.buttons["library.breadcrumb.Course"]
+        XCTAssertTrue(courseCrumb.exists, "面包屑应显示上一级文件夹")
+        courseCrumb.tap()
+        XCTAssertTrue(app.navigationBars["Course"].waitForExistence(timeout: 5), "点面包屑应回到上一级")
+    }
+
     func testSortByCatalogName() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Bravo", in: app)
@@ -275,6 +328,14 @@ final class InkleafUITests: XCTestCase {
         )
         XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(cells.element(boundBy: 0).identifier.hasSuffix("Alpha"))
+
+        app.buttons["library.sort"].tap()
+        app.buttons["library.sort.created"].tap()
+        XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            cells.element(boundBy: 0).identifier.hasSuffix("Charlie"),
+            "按创建时间排序时最新的 Charlie 应在最前"
+        )
     }
 
     // MARK: - 视图切换 / 更换封面

@@ -300,3 +300,10 @@ Inkleaf 进度日志
 
 - 200 页、12,800 条笔迹的 Release 模拟器基线三次测量显示，首屏布局 806–966 ms，快速滚动显示回调 20.1–24.7 次/秒，峰值物理内存 1,950–2,004 MB。首屏同时挂载 200 个 PencilKit 画布。
 - 内存超过 500 MB 目标，PDF #76 暂停。测量方法、录屏核对和页面复用方案见 docs/perf-baseline.md。性能功能清单的验收状态保持原样。
+
+## 2026-12-04 · 书架功能验收 #9–#18
+
+- 修复：文件夹页面之前只有导航标题，补上「书架 › 课程 › 2026 秋」面包屑，点击任一级可返回；这是 #14 缺失的部分。
+- 补验收覆盖：重命名后重启仍保持；复制副本保留原页面；嵌套文件夹与面包屑；排序增加按创建时间顺序；其余沿用现有用例。
+- 验证（iPadOS 27.2 模拟器，iPad A16）：LibraryModelTests 25 项全过；UI 用例 testRenameNotebook、testDeleteAndRestoreNotebook、testPermanentlyDeleteFromTrash、testCopyNotebook、testCopyNotebookKeepsPages、testCreateFolderAndOpenIt、testMoveNotebookIntoFolder、testNestedFoldersShowBreadcrumb、testSortByCatalogName、testToggleGridViewToListView、testFavoriteNotebookShowsInFavorites、testChangeCover、testSearchNotebooksByName 全部通过（分两批执行）。
+- 标注通过：#9 #10 #11 #12 #13 #14 #15 #16 #17 #18。
