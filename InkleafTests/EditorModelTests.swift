@@ -89,6 +89,7 @@ final class EditorModelTests: XCTestCase {
         XCTAssertNil(document.pages[0].rollHeight)
         XCTAssertNil(document.lastOpenedPageID)
         XCTAssertTrue(document.bookmarks.isEmpty)
+        XCTAssertNil(document.pages[0].title)
     }
 
     // MARK: 页面操作
@@ -187,6 +188,23 @@ final class EditorModelTests: XCTestCase {
         reloaded.deletePage(second.id)
         XCTAssertFalse(reloaded.isBookmarked(second.id), "删除页面应同时移除书签")
         XCTAssertTrue(reloaded.bookmarkedPages().isEmpty)
+    }
+
+    func testOutlineTitlePersistsAndClears() {
+        let model = makeModel()
+        let second = model.addPage(after: model.pages[0].id, template: .grid)
+        model.setTitle("第一章", for: second.id)
+        model.setTitle("  ", for: model.pages[0].id)
+
+        XCTAssertEqual(model.outlineEntries().map(\.title), ["第一章"])
+        model.saveNow()
+
+        let reloaded = makeModel()
+        XCTAssertEqual(reloaded.outlineEntries().map(\.id), [second.id])
+        XCTAssertEqual(reloaded.outlineEntries().first?.title, "第一章")
+
+        reloaded.setTitle("", for: second.id)
+        XCTAssertTrue(reloaded.outlineEntries().isEmpty, "空标题应移出大纲")
     }
 
     func testMovePageReorders() {

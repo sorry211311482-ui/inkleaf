@@ -383,7 +383,8 @@
       "打开大纲面板",
       "点击“第一章”，确认跳转到对应页"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：第 2 页标题“第一章”，从大纲面板点击跳回第 2 页"
   },
   {
     "id": 32,

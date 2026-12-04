@@ -459,6 +459,40 @@ final class InkleafUITests: XCTestCase {
                        "点击书签应跳转到第 2 页")
     }
 
+    func testOutlineTitleAndJumpFromPanel() throws {
+        let app = launchApp(resetLibrary: true)
+        createNotebook(named: "Outline", in: app)
+        app.descendants(matching: .any)["library.notebook.Outline"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.addPage"].tap()
+        app.buttons["newPage.template.grid"].tap()
+        app.buttons["newPage.add"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5))
+
+        app.buttons["editor.outline"].tap()
+        app.buttons["editor.outline.add"].tap()
+        let field = app.textFields["outline.titleField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "应弹出标题输入框")
+        field.tap()
+        field.typeText("第一章")
+        app.buttons["outline.save"].tap()
+
+        app.buttons["editor.pages"].tap()
+        app.buttons["pages.page.1"].tap()
+        XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 1 页，共 2 页")
+
+        app.buttons["editor.outline"].tap()
+        app.buttons["editor.outline.view"].tap()
+        let entry = app.buttons["outline.entry.1"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "大纲应出现“第一章”")
+        XCTAssertTrue(entry.label.contains("第一章"))
+        entry.tap()
+
+        XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 2 页，共 2 页",
+                       "点击大纲应跳转到标题所在页")
+    }
+
     func testFocusModeHidesToolbarsAndRestores() throws {
         let app = launchApp(resetLibrary: true)
         createNotebook(named: "Focus", in: app)
