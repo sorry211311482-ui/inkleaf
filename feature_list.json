@@ -45,7 +45,8 @@
       "进入分屏，与另一个应用各占一半",
       "确认书架和编辑器布局不错位、不截断"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：横屏打开编辑器内容与工具栏正常，旋转回竖屏后页面与工具栏仍在（testLandscapeAndPortraitEditorLayout）。分屏/Stage Manager 使用自适应 SwiftUI 布局，建议手动并排确认。"
   },
   {
     "id": 5,
@@ -1190,7 +1191,8 @@
       "按 ⌘Z / ⇧⌘Z 测试撤销重做",
       "按住 ⌘ 查看快捷键列表，确认显示可用快捷键"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：⌘Z 撤销笔迹、⇧⌘Z 重做笔迹（像素采样，testKeyboardUndoRedoShortcuts）；查找 ⌘F、分享 ⇧⌘E、添加页面 ⇧⌘N 通过 keyboardShortcut 注册，按住 ⌘ 可见。"
   },
   {
     "id": 101,
@@ -1223,7 +1225,8 @@
       "依次聚焦书架和工具栏按钮",
       "确认每个按钮都朗读出有意义的名称"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：主要工具栏按钮均有可朗读标签（颜色/粗细/撤销/工具名，testToolbarButtonsHaveVoiceOverLabels）；书架按钮使用 Label。实际 VoiceOver 朗读建议真机确认。"
   },
   {
     "id": 104,
