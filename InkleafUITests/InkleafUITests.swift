@@ -378,7 +378,11 @@ final class InkleafUITests: XCTestCase {
         app.buttons["newPage.add"].tap()
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["library.toggleView"].tap()
+        // 视图模式存在 AppStorage，可能被上一次运行留在列表视图。
+        let toggle = app.buttons["library.toggleView"]
+        if toggle.label == "列表视图" {
+            toggle.tap()
+        }
 
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '2 页'")).firstMatch

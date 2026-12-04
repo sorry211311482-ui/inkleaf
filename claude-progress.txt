@@ -278,3 +278,10 @@ Inkleaf 进度日志
 
 - iPadOS 27.2 模拟器从系统相册在第二页插入四色图，切换钢笔在图片上划一条线。PencilKit 确认保存单条笔迹，画线区域检测到 1,520 个深色像素，远离笔迹的图片色块仍显示。
 - 重开后原图与笔迹同时保留，同一区域的深色像素结果一致。现有图层顺序通过验收。
+
+## 2026-12-04 · 修复基线测试并跑通全量（#3）
+
+- 单元测试：快照往返改用整秒时间戳，避免 ISO8601 秒级编码丢失小数秒；按创建时间排序改用显式拉开的时间构造数据，避免同一瞬间创建导致顺序不确定。
+- UI 测试：iOS 27 的系统 alert 文本框不再暴露 accessibilityIdentifier，改用 app.alerts.textFields.firstMatch；移除空状态父视图上覆盖子按钮的标识，恢复 library.emptyState.create；alert 按钮改用 app.alerts.buttons[...].firstMatch 避开重复节点；MoveDestinationSheet 选完目标后自动关闭；列表/网格切换与页码测试不再依赖 AppStorage 残留状态；编辑器入口断言改为 editor.page.1。
+- 全量验证：iPadOS 27.2 模拟器（iPad (A16)，SIM_UDID=866504D5-53F3-4D72-AF9C-6200F9A1905F），./init.sh test 输出 TEST SUCCEEDED，58 项单元测试与 23 项 UI 测试全部通过（约 6 分 43 秒）。
+- 标注通过：#3。
