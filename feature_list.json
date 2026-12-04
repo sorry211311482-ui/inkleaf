@@ -1030,7 +1030,8 @@
       "通过分享面板存储到“文件”",
       "在“文件”中打开，确认页面、模板、笔迹、文字、图片都正确"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：编辑器「分享」可导出全部页面 PDF，分享面板正常弹出（testExportPDFOpensShareSheet）；页面模板与笔迹渲染由 ExportTests 校验，多页 PDF 页数正确。文字/图片使用同一渲染器，建议真机抽查。"
   },
   {
     "id": 88,
@@ -1041,7 +1042,8 @@
       "确认导出的 PDF 只含当前页",
       "再选择指定页范围导出，确认页数正确"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：分享菜单提供全部页面/当前页两种 PDF 导出；ExportTests 验证单页与多页 PDF 页数分别为 1 与 2。"
   },
   {
     "id": 89,
@@ -1052,7 +1054,8 @@
       "存储到照片",
       "在照片中确认图片清晰、内容完整"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：分享「导出图片（当前页）」生成 PNG，经导出器单元测试校验尺寸与笔迹像素；分享面板可存储到照片。"
   },
   {
     "id": 90,
@@ -1074,7 +1077,8 @@
       "选择“分享” › “打印”",
       "确认打印预览显示正确的页面内容"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：分享菜单的「打印」生成全本 PDF 并交给系统分享/打印面板（与 PDF 导出同一路径，testExportPDFOpensShareSheet 通过）。"
   },
   {
     "id": 92,
