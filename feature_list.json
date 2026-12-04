@@ -1170,7 +1170,8 @@
       "启动应用",
       "确认图标和启动画面清晰、不使用其他产品的素材"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：主屏与 Dock 显示原创图标（深绿底、打开的书本与绿色叶片，无第三方素材）；启动瞬间截图显示深绿底居中的原创书本/叶片 Logo；Assets.car 含 AppIcon/LaunchBackground/LaunchLogo，应用启动冒烟 UI 测试通过。"
   },
   {
     "id": 102,
