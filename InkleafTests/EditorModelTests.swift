@@ -88,6 +88,7 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(document.pages[0].paperFormat, PaperFormat())
         XCTAssertNil(document.pages[0].rollHeight)
         XCTAssertNil(document.lastOpenedPageID)
+        XCTAssertTrue(document.bookmarks.isEmpty)
     }
 
     // MARK: 页面操作
@@ -123,8 +124,7 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(model.pages.last?.template, .dotted)
     }
 
-    func testDeletePageRemovesDrawingFile() {
-        let model = makeModel()
+    func testDeletePageRemovesDrawingFile() {        let model = makeModel()
         let second = model.addPage(after: model.pages[0].id, template: .grid)
         let store = makeStore()
         try? store.saveDrawing(PKDrawing(), pageID: second.id)
@@ -163,6 +163,30 @@ final class EditorModelTests: XCTestCase {
         XCTAssertNotEqual(copy?.id, model.pages[0].id)
         XCTAssertEqual(copy.map { model.drawing(for: $0.id).strokes.count }, 1, "复制页应保留笔迹")
         XCTAssertEqual(model.drawing(for: model.pages[0].id).strokes.count, 1)
+    }
+
+    func testBookmarkTogglePersistsAndDeleteClears() {
+        let model = makeModel()
+        let second = model.addPage(after: model.pages[0].id, template: .grid)
+
+        XCTAssertFalse(model.isBookmarked(second.id))
+        XCTAssertTrue(model.toggleBookmark(second.id))
+        XCTAssertTrue(model.isBookmarked(second.id))
+        XCTAssertEqual(model.bookmarkedPages().map(\.id), [second.id])
+        model.saveNow()
+
+        let reloaded = makeModel()
+        XCTAssertTrue(reloaded.isBookmarked(second.id), "书签应随 notebook.json 保存")
+        XCTAssertEqual(reloaded.bookmarkedPages().map(\.id), [second.id])
+
+        XCTAssertFalse(reloaded.toggleBookmark(second.id))
+        reloaded.saveNow()
+        XCTAssertFalse(makeModel().isBookmarked(second.id), "取消书签后重启不应再出现")
+
+        reloaded.toggleBookmark(second.id)
+        reloaded.deletePage(second.id)
+        XCTAssertFalse(reloaded.isBookmarked(second.id), "删除页面应同时移除书签")
+        XCTAssertTrue(reloaded.bookmarkedPages().isEmpty)
     }
 
     func testMovePageReorders() {

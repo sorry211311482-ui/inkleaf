@@ -406,3 +406,10 @@ Inkleaf 进度日志
 - 编辑器新增“全屏”按钮：隐藏导航栏与底部工具栏，只保留页面内容；右上角浮出退出按钮，另在编辑器滚动视图接入三指下滑退出。
 - 验证（iPadOS 27.2，iPad Air 11-inch (M4)）：UI 测试 testFocusModeHidesToolbarsAndRestores 确认进入后 tool.pen/编辑器工具栏消失、页面仍显示、退出按钮存在，点击退出恢复全部工具栏。
 - 标注通过：#33。
+
+## 2026-12-04 · 页面书签（#30）
+
+- notebook.json 新增 bookmarks（页面 ID 列表，兼容旧文档）；编辑器工具栏提供当前页书签开关和书签列表入口，页面右上角显示书签角标，书签面板点击跳转。
+- 删除页面会同步移除其书签。
+- 验证（iPadOS 27.2，iPad Air 11-inch (M4)）：单元测试 testBookmarkTogglePersistsAndDeleteClears 通过；UI 测试 testBookmarkPageAndJumpFromList 在第 2 页加书签、看到角标，从书签列表点击后回到第 2 页。
+- 标注通过：#30。

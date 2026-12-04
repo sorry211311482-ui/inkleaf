@@ -51,20 +51,24 @@ struct NotebookDocument: Codable {
     var name: String
     var pages: [Page]
     var lastOpenedPageID: UUID?
+    /// 加了书签的页面 ID，按添加顺序保存。
+    var bookmarks: [UUID]
 
-    init(id: UUID, name: String, pages: [Page], lastOpenedPageID: UUID? = nil) {
+    init(id: UUID, name: String, pages: [Page], lastOpenedPageID: UUID? = nil,
+         bookmarks: [UUID] = []) {
         self.version = Self.currentVersion
         self.id = id
         self.name = name
         self.pages = pages
         self.lastOpenedPageID = lastOpenedPageID
+        self.bookmarks = bookmarks
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, id, name, pages, lastOpenedPageID
+        case version, id, name, pages, lastOpenedPageID, bookmarks
     }
 
-    /// 兼容早期没有 lastOpenedPageID 的数据。
+    /// 兼容早期没有 lastOpenedPageID / bookmarks 的数据。
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
@@ -72,6 +76,7 @@ struct NotebookDocument: Codable {
         name = try container.decode(String.self, forKey: .name)
         pages = try container.decode([Page].self, forKey: .pages)
         lastOpenedPageID = try container.decodeIfPresent(UUID.self, forKey: .lastOpenedPageID)
+        bookmarks = try container.decodeIfPresent([UUID].self, forKey: .bookmarks) ?? []
     }
 }
 
