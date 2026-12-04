@@ -32,7 +32,8 @@
       "运行 ./init.sh test",
       "确认所有测试通过并输出 TEST SUCCEEDED"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad A16）：./init.sh test 输出 TEST SUCCEEDED，58 项单元测试与 23 项 UI 测试全部通过。"
   },
   {
     "id": 4,
