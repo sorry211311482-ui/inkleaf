@@ -214,12 +214,14 @@ final class CanvasViewport {
         pages.add(page)
     }
 
-    func canvas(for pageID: UUID) -> PKCanvasView? {
-        pages.allObjects.first { $0.pageID == pageID }?.canvas
+    func page(for pageID: UUID) -> DrawingCanvas.PageDrawingView? {
+        pages.allObjects.first { $0.pageID == pageID }
     }
 
+    func canvas(for pageID: UUID) -> PKCanvasView? { page(for: pageID)?.canvas }
+
     func visibleRegion(for pageID: UUID) -> CGRect? {
-        guard let page = pages.allObjects.first(where: { $0.pageID == pageID }) else { return nil }
+        guard let page = page(for: pageID) else { return nil }
         let region = visibleRegion(in: page)
         return region.isEmpty ? nil : region
     }
@@ -407,6 +409,22 @@ struct DrawingCanvas: UIViewRepresentable {
             }
             return PKStroke(ink: adjusted.ink, path: adjusted.path, transform: adjusted.transform,
                             mask: adjusted.mask, randomSeed: adjusted.randomSeed)
+        }
+
+        func clearNativeLassoSelection() {
+            if #available(iOS 27.0, *) { canvas.selection = [] }
+        }
+
+        func moveLassoStrokes(_ indices: IndexSet, by distance: CGSize) {
+            guard !indices.isEmpty else { return }
+            let transform = CGAffineTransform(translationX: distance.width, y: distance.height)
+            var updated = canvas.drawing
+            var strokes = updated.strokes
+            for index in indices where strokes.indices.contains(index) {
+                strokes[index] = transformedStroke(strokes[index], by: transform)
+            }
+            updated.strokes = strokes
+            applyAdjustment(updated, actionName: "移动套索选区")
         }
 
         private func recolorSelection(_ indices: IndexSet, with color: UIColor) -> Bool {

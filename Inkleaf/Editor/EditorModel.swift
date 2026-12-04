@@ -95,6 +95,12 @@ final class EditorModel {
         if updated.count != previous.count { replaceElements(updated, on: pageID, undoManager: undoManager) }
     }
 
+    func moveElements(_ ids: Set<UUID>, on pageID: UUID, by distance: CGSize, undoManager: UndoManager?) {
+        guard let index = index(of: pageID) else { return }
+        let updated = document.pages[index].elements.map { ids.contains($0.id) ? $0.translated(by: distance) : $0 }
+        replaceElements(updated, on: pageID, undoManager: undoManager)
+    }
+
     func fillShapes(_ ids: Set<UUID>, on pageID: UUID, with color: ElementColor?, undoManager: UndoManager?) {
         guard let index = index(of: pageID) else { return }
         let previous = document.pages[index].elements
