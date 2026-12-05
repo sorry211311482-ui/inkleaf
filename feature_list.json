@@ -1355,7 +1355,8 @@
       "确认当前页（普通页或 PDF 页）及宽高比随之旋转显示，笔迹/内容对齐",
       "退出重开笔记本，确认该页旋转角度持久保留"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：Page 新增 rotationDegrees 与 effectiveAspectRatio，更多菜单新增顺/逆时针 90° 旋转，PDF 渲染/缩略图/导出/选区/搜索/链接全部同步旋转；PageRotationTests（19 单测含非对称 PDF 顺时针质心校验）与 PageRotationUITests（6 UI 测试）通过。"
   },
   {
     "id": 114,
