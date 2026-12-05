@@ -1321,7 +1321,8 @@
       "确认顶部页眉显示“页面 X / N”与当前页缩略图预览（普通纸张页与 PDF 页均清晰预览）",
       "确认菜单内可一键切换当前页书签、拷贝页面、添加到大纲、切换滚动方向并进入书写设置"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：新增 EditorMoreMenuView，点击 editor.more 以 Popover 弹出，含页面 X / N 页眉、普通纸张与 PDF 缩略图、书签/拷贝/大纲/滚动方向/设置入口；EditorMoreMenuTests 与 EditorMoreMenuUITests 通过。"
   },
   {
     "id": 111,
@@ -1331,7 +1332,8 @@
       "在非 PDF 页打开「更多（…）」›「更改模板」，切换为方格/点阵/康奈尔，确认仅当前页模板即时变更并持久化",
       "在多页笔记本打开「更多（…）」›「前往页面」，确认显示页码范围（如 1 - 10），输入目标页码确认后立即跳转到对应页"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：更多菜单支持展开切换当前页模板（PDF 页禁用并提示），前往页面表单支持 1-N 校验跳转；EditorMoreMenuTests 与 EditorMoreMenuUITests 通过。"
   },
   {
     "id": 112,
@@ -1341,7 +1343,8 @@
       "在第 2 页书写后打开「更多（…）」› 底部红色「清除页面」，确认清空当前页笔迹且其他页不受影响",
       "打开「更多（…）」› 底部红色「删除页面」，确认删除当前页且总页数减 1；仅剩 1 页时删除按钮禁用"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：更多菜单底部红色危险区支持清除当前页笔迹（同步清空活跃 PKCanvasView，深色像素 1023→0）与删除当前页（单页禁用）；EditorMoreMenuTests 与 EditorMoreMenuUITests 通过。"
   },
   {
     "id": 113,
