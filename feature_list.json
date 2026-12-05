@@ -1286,7 +1286,8 @@
       "松手后确认自动新增第 2 页并跳转到第 2 页，且新页仍沿用笔记本默认的方格模板与 B5 米黄纸张",
       "切回纵向连续滚动模式，在末页底部上拉超过阈值松手，确认同样自动添加默认设置的新页面"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：EditorModel.addDefaultPage 严格沿用笔记本默认模板与纸张格式，EditorViewport 在横向/纵向末页超滚超 84pt 时显示 editor.pullToAddPage 胶囊并触发触觉反馈，松手自动加页；PullToAddPageTests 与 PullToAddPageUITests（横向方格/纵向点阵）及 32 单测 + 11 UI 回归全部通过。"
   },
   {
     "id": 108,
