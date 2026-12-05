@@ -1,5 +1,6 @@
 import SwiftUI
 import PencilKit
+import PDFKit
 
 /// 当前笔记本内的查找命中。
 struct FindMatch: Identifiable, Equatable {
@@ -45,6 +46,7 @@ struct EditorView: View {
     @State private var outlineTitleDraft = ""
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
+    @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
     @State private var perfPeakMB: Double = 0
     @State private var perfFootprintMB: Double = 0
@@ -503,9 +505,31 @@ struct EditorView: View {
     }
 
     private func updateFind() {
-        findMatches = FindIndexer.matches(query: findQuery, pages: model.pages)
+        findMatches = FindIndexer.matches(
+            query: findQuery,
+            pages: model.pages,
+            pdfURL: model.pdfURL(assetID:),
+            pageWidth: currentFindPageWidth
+        )
         findIndex = 0
         jumpToFind()
+    }
+
+    /// 当前页在编辑器中的渲染宽度，用于把 PDF 文字选区换算成准确的高亮矩形。
+    private var currentFindPageWidth: CGFloat {
+        guard let page = model.pages.first(where: { $0.id == (scrollPageID ?? model.currentPageID) })
+        else { return 600 }
+        return renderedWidth(for: page)
+    }
+
+    private func renderedWidth(for page: Page) -> CGFloat {
+        guard viewportSize.width > 1 else { return 600 }
+        switch settings.scrollDirection {
+        case .vertical:
+            return max(1, viewportSize.width - 40)
+        case .horizontal:
+            return horizontalPageWidth(for: page, in: viewportSize)
+        }
     }
 
     private func stepFind(_ delta: Int) {
@@ -599,6 +623,7 @@ struct EditorView: View {
                            historyController: textDraft == nil ? controller : nil,
                            scrollDirection: settings.scrollDirection,
                            scrollEnabled: tools.mode != .transform && tools.mode != .shape
+                               && tools.mode != .pdfText
                                && textSelection == nil && selectedImage == nil && activeMixedSelection == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled,
                            onThreeFingerSwipeDown: {
@@ -606,6 +631,8 @@ struct EditorView: View {
                            }) {
                 pagesContent(in: geometry.size)
             }
+            .onAppear { updateViewportSize(geometry.size) }
+            .onChange(of: geometry.size) { _, size in updateViewportSize(size) }
         }
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
@@ -615,6 +642,13 @@ struct EditorView: View {
             if pageID != textSelection?.pageID { textSelection = nil }
             if pageID != imageSelection?.pageID { imageSelection = nil }
         }
+    }
+
+    /// 记录视口尺寸；从书架带着搜索词进入时，等布局完成后再按准确页宽重算高亮。
+    private func updateViewportSize(_ size: CGSize) {
+        guard size.width > 1, size.height > 1, size != viewportSize else { return }
+        viewportSize = size
+        if showingFind, !findQuery.isEmpty { updateFind() }
     }
 
     @ViewBuilder
@@ -715,10 +749,10 @@ struct EditorView: View {
         }
     }
 
-    /// 套索、形状、文本、图片等编辑模式下，链接不应抢走画布手势。
+    /// 套索、形状、文本、图片、PDF 选字等编辑模式下，链接不应抢走画布手势。
     private var pdfLinkClicksEnabled: Bool {
         switch tools.mode {
-        case .lasso, .transform, .shape, .text, .image:
+        case .lasso, .transform, .shape, .text, .image, .pdfText:
             return false
         case .ink, .eraser:
             return true
@@ -749,7 +783,8 @@ struct EditorView: View {
                 let pdfURL = model.pdfURL(assetID: source.assetID)
                 if isActive {
                     // 活跃页：CATiledLayer 矢量背景；缩放到 400% 时按新倍率重绘。
-                    PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom)
+                    PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom,
+                                reportOpenTiming: isActive && source.pageIndex == 0)
                         .frame(width: pageSize.width, height: pageSize.height)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .accessibilityIdentifier("editor.pdf.page.\(index + 1)")
@@ -850,6 +885,15 @@ struct EditorView: View {
 
             if isActive, tools.mode == .image {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
+            }
+
+            if isActive, tools.mode == .pdfText, let source = page.pdfSource,
+               let pdfPage = PDFDocumentCache.shared.page(
+                   at: model.pdfURL(assetID: source.assetID),
+                   index: source.pageIndex
+               ) {
+                PDFTextSelectionView(page: pdfPage, pageSize: pageSize)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
             }
 
             if let findHighlight, findHighlight.pageID == page.id {
@@ -1401,6 +1445,16 @@ struct ToolBar: View {
                 tools.select(.lasso)
             }
             .accessibilityHint("圈住笔迹后，拖动可移动，轻点可打开编辑菜单")
+
+            toolButton(
+                title: "PDF 文字选择",
+                systemImage: "character.cursor.ibeam",
+                isSelected: tools.mode == .pdfText,
+                identifier: "tool.pdfText"
+            ) {
+                tools.select(tools.mode == .pdfText ? .ink : .pdfText)
+            }
+            .accessibilityHint("在 PDF 文字上拖动选择文字，然后点“复制”")
 
             if showsLassoControls {
                 toolButton(

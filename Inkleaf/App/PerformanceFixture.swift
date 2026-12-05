@@ -44,6 +44,27 @@ enum PerformanceProbe {
         guard result == KERN_SUCCESS else { return 0 }
         return Double(info.phys_footprint) / 1024 / 1024
     }
+
+    // MARK: 打开耗时（仅在 -perfProbe 下启用）
+
+    private static let openLock = NSLock()
+    private static var notebookOpenStart: CFAbsoluteTime?
+
+    /// 记录用户点按书架笔记本卡片的时刻。
+    static func markNotebookOpenStart() {
+        guard isEnabled else { return }
+        openLock.withLock { notebookOpenStart = CFAbsoluteTimeGetCurrent() }
+    }
+
+    /// 首页显示完成时结束计时，返回毫秒；没有进行中的计时返回 nil。
+    static func finishNotebookOpen() -> Double? {
+        guard isEnabled else { return nil }
+        openLock.lock()
+        defer { openLock.unlock() }
+        guard let start = notebookOpenStart else { return nil }
+        notebookOpenStart = nil
+        return (CFAbsoluteTimeGetCurrent() - start) * 1000
+    }
 }
 
 /// 生成带笔迹的多页笔记本，供 #95 的 200 页压测使用。
@@ -74,6 +95,12 @@ enum PerformanceFixture {
             .font: UIFont.monospacedDigitSystemFont(ofSize: 48, weight: .bold),
             .foregroundColor: UIColor(red: 0.82, green: 0.25, blue: 0.20, alpha: 1)
         ]
+        let keywordAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.monospacedSystemFont(ofSize: 16, weight: .bold),
+            .foregroundColor: UIColor(red: 0.12, green: 0.32, blue: 0.62, alpha: 1)
+        ]
+        // #105 要求测试样本同时包含矢量文字与嵌入图片；图片只在生成时绘制一次。
+        let embeddedImage = makeEmbeddedImage()
         return renderer.pdfData { context in
             for index in 0..<pageCount {
                 autoreleasepool {
@@ -97,7 +124,7 @@ enum PerformanceFixture {
                     cg.strokePath()
 
                     UIGraphicsPushContext(cg)
-                    ("PDF 性能测试 · 第 \(index + 1) 页" as NSString)
+                    ("Inkleaf PDF 性能测试 · 第 \(index + 1) 页" as NSString)
                         .draw(at: CGPoint(x: 42, y: 48), withAttributes: titleAttributes)
                     for line in 0..<10 {
                         let text = "第 \(index + 1) 页第 \(line + 1) 行：Inkleaf 使用矢量文字与图形验证 400% 缩放清晰度。"
@@ -110,11 +137,54 @@ enum PerformanceFixture {
                         at: CGPoint(x: pageSize.width - 150, y: pageSize.height - 130),
                         withAttributes: numberAttributes
                     )
+                    // 每页唯一、可搜索且可选择的矢量关键词，供 #84 / #105 验证。
+                    // 放在正文下方、首屏可见的位置，便于搜索后直接看到橙色高亮。
+                    let keyword = String(format: "INKLEAF_PDF_PAGE_%03d", index + 1)
+                    (keyword as NSString).draw(
+                        at: CGPoint(x: 42, y: 232),
+                        withAttributes: keywordAttributes
+                    )
+                    embeddedImage.draw(in: CGRect(x: pageSize.width - 210, y: pageSize.height - 210,
+                                                  width: 168, height: 112))
                     UIGraphicsPopContext()
 
                     cg.restoreGState()
                 }
             }
+        }
+    }
+
+    /// 生成一张 240×160 的小图，嵌入测试 PDF 的每一页。
+    private static func makeEmbeddedImage() -> UIImage {
+        let size = CGSize(width: 240, height: 160)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+            let colors = [
+                UIColor(red: 0.18, green: 0.48, blue: 0.72, alpha: 1).cgColor,
+                UIColor(red: 0.86, green: 0.62, blue: 0.28, alpha: 1).cgColor
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                         colors: colors, locations: [0, 1]) {
+                cg.drawLinearGradient(gradient,
+                                      start: .zero,
+                                      end: CGPoint(x: size.width, y: size.height),
+                                      options: [])
+            }
+            UIColor.white.withAlphaComponent(0.9).setFill()
+            for row in 0..<4 {
+                let rect = CGRect(x: 18, y: 22 + row * 30, width: 204 - row * 22, height: 10)
+                UIBezierPath(roundedRect: rect, cornerRadius: 5).fill()
+            }
+            ("INKLEAF" as NSString).draw(
+                at: CGPoint(x: 18, y: 128),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 14, weight: .heavy),
+                    .foregroundColor: UIColor.white
+                ]
+            )
         }
     }
 

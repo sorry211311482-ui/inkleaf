@@ -123,7 +123,7 @@ enum RuntimeEnvironment {
 @Observable
 final class DrawingToolState {
     enum Mode {
-        case ink, eraser, lasso, transform, shape, text, image
+        case ink, eraser, lasso, transform, shape, text, image, pdfText
     }
 
     private(set) var kind: PenKind = .pen
@@ -176,7 +176,7 @@ final class DrawingToolState {
             }
             let type: PKEraserTool.EraserType = eraserMode == .whole ? .vector : .bitmap
             return PKEraserTool(type, width: eraserWidth)
-        case .lasso, .transform, .shape, .text, .image:
+        case .lasso, .transform, .shape, .text, .image, .pdfText:
             return PKLassoTool()
         }
     }

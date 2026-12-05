@@ -72,13 +72,16 @@ struct PDFPageView: UIViewRepresentable {
     let pageIndex: Int
     /// 当前编辑器缩放倍率（1...4）。变化时主动让瓦片重绘。
     var zoom: CGFloat = 1
+    /// 首页配置完成时记录 `-perfProbe` 打开耗时，写入 accessibilityValue。
+    var reportOpenTiming: Bool = false
 
     func makeUIView(context: Context) -> TiledPDFView {
         TiledPDFView()
     }
 
     func updateUIView(_ view: TiledPDFView, context: Context) {
-        view.configure(url: url, pageIndex: pageIndex, zoom: zoom)
+        view.configure(url: url, pageIndex: pageIndex, zoom: zoom,
+                       reportOpenTiming: reportOpenTiming)
     }
 
     final class TiledPDFView: UIView {
@@ -106,7 +109,7 @@ struct PDFPageView: UIViewRepresentable {
 
         required init?(coder: NSCoder) { nil }
 
-        func configure(url: URL, pageIndex: Int, zoom: CGFloat) {
+        func configure(url: URL, pageIndex: Int, zoom: CGFloat, reportOpenTiming: Bool) {
             guard let tiled = layer as? PDFTiledLayer else { return }
 
             if configuredURL != url || configuredPageIndex != pageIndex {
@@ -117,6 +120,9 @@ struct PDFPageView: UIViewRepresentable {
                 accessibilityIdentifier = "editor.pdf.page.\(pageIndex + 1)"
                 accessibilityLabel = "PDF 第 \(pageIndex + 1) 页"
                 isAccessibilityElement = true
+                if reportOpenTiming, let millis = PerformanceProbe.finishNotebookOpen() {
+                    accessibilityValue = String(format: "openMillis=%.0f", millis)
+                }
             }
 
             if abs(zoom - configuredZoom) > 0.01 {
