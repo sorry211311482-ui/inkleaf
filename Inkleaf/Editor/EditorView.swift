@@ -45,9 +45,10 @@ struct EditorView: View {
     @State private var pendingPDFInsertAtEnd = false
     @State private var pdfPickerItem: PDFImportPickerItem?
     @State private var pdfImportError: String?
-    @State private var showingPages = false
     @State private var showingBookmarks = false
-    @State private var showingOutline = false
+    @State private var showingSidebar = false
+    @State private var sidebarTab: EditorSidebarTab = .pages
+    @State private var sidebarFilter: SidebarPageFilter = .all
     @State private var showingOutlineTitle = false
     @State private var outlineTitleDraft = ""
     @State private var scrollPageID: UUID?
@@ -131,8 +132,40 @@ struct EditorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            pagesScrollView
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                if showingSidebar && !isFocusMode {
+                    EditorSidebarView(
+                        model: model,
+                        tab: $sidebarTab,
+                        filter: $sidebarFilter,
+                        currentPageID: model.currentPageID ?? scrollPageID,
+                        onSelectPage: { pageID in
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scrollPageID = pageID
+                            }
+                        },
+                        onClose: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                showingSidebar = false
+                            }
+                        },
+                        onAddPage: {
+                            showingNewPage = true
+                        },
+                        onAddOutline: { pageID in
+                            outlineTitleDraft = model.pages.first { $0.id == pageID }?.title ?? ""
+                            showingOutlineTitle = true
+                        }
+                    )
+                    .frame(width: min(290, geometry.size.width * 0.42))
+                    .transition(.move(edge: .leading))
+                }
+
+                pagesScrollView
+            }
+            .clipped()
+            .animation(.easeInOut(duration: 0.22), value: showingSidebar)
         }
         .background(
             Color(uiColor: UIColor { traits in
@@ -183,7 +216,10 @@ struct EditorView: View {
                     .accessibilityIdentifier("editor.outline.add")
 
                     Button {
-                        showingOutline = true
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            sidebarTab = .outline
+                            showingSidebar = true
+                        }
                     } label: {
                         Label("查看大纲", systemImage: "list.bullet.indent")
                     }
@@ -222,7 +258,15 @@ struct EditorView: View {
                 }
 
                 Button {
-                    showingPages = true
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        if showingSidebar {
+                            showingSidebar = false
+                        } else {
+                            sidebarTab = .pages
+                            sidebarFilter = .all
+                            showingSidebar = true
+                        }
+                    }
                 } label: {
                     Label("页面", systemImage: "square.grid.2x2")
                 }
@@ -433,18 +477,8 @@ struct EditorView: View {
         .sheet(item: $exportedFile) { file in
             ShareSheet(url: file.url)
         }
-        .sheet(isPresented: $showingPages) {
-            PagesPanel(model: model) { pageID in
-                withAnimation { scrollPageID = pageID }
-            }
-        }
         .sheet(isPresented: $showingBookmarks) {
             BookmarksPanel(model: model) { pageID in
-                withAnimation { scrollPageID = pageID }
-            }
-        }
-        .sheet(isPresented: $showingOutline) {
-            OutlinePanel(model: model) { pageID in
                 withAnimation { scrollPageID = pageID }
             }
         }

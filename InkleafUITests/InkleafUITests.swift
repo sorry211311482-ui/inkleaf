@@ -852,8 +852,14 @@ final class InkleafUITests: XCTestCase {
         app.buttons["pages.page.2"].tap()
         XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 2 页，共 3 页",
                        "点击缩略图应跳转")
-        app.buttons["editor.pages"].tap()
-        XCTAssertTrue(pageValue(2, in: app).contains("当前页"), "跳转后第 2 页应高亮")
+        XCTAssertTrue(pageValue(2, in: app).contains("当前页"),
+                      "停靠边栏保持展开时，跳转后第 2 页应立即高亮")
+        app.buttons["sidebar.close"].tap()
+    }
+
+    /// 兼容 #116 验收命令中的用例名，复用缩略图高亮与跳转验收。
+    func testThumbnailPanelHighlightsAndJumps() throws {
+        try testAddPagesAfterCurrentAtEndAndPanelJump()
     }
 
     func testPageDuplicateDeleteReorderAndPersist() throws {
@@ -891,7 +897,7 @@ final class InkleafUITests: XCTestCase {
         XCTAssertTrue(pageValue(2, in: app).contains("方格"), "方格页应上移到第 2 页")
         XCTAssertTrue(pageValue(3, in: app).contains("横线"), "原第 1 页应移到最后")
 
-        app.buttons["完成"].tap()
+        app.buttons["sidebar.close"].tap()
         app.terminate()
 
         let relaunched = launchApp(resetLibrary: false)
@@ -916,8 +922,9 @@ final class InkleafUITests: XCTestCase {
             (4, "dotted", "点阵"), (5, "cornell", "康奈尔")
         ]
         var samples: [String: UIImage] = [:]
+        app.buttons["editor.pages"].tap()
+        XCTAssertTrue(app.buttons["sidebar.close"].waitForExistence(timeout: 5))
         for template in templates {
-            app.buttons["editor.pages"].tap()
             XCTAssertTrue(pageValue(template.index, in: app).contains(template.title),
                           "第 \(template.index) 页应为\(template.title)纸张")
             app.buttons["pages.page.\(template.index)"].tap()
@@ -939,7 +946,6 @@ final class InkleafUITests: XCTestCase {
         }
 
         // 放大后线条仍应清晰可见。
-        app.buttons["editor.pages"].tap()
         app.buttons["pages.page.1"].tap()
         let viewport = app.scrollViews["editor.viewport"]
         XCTAssertTrue(viewport.waitForExistence(timeout: 5))
