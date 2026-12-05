@@ -102,15 +102,15 @@ struct LibraryView: View {
                 .accessibilityIdentifier("library.import")
             }
         }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.folder]) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf, .folder]) { result in
             if case .success(let url) = result {
-                importFailed = library.importNotebook(from: url) == nil
+                importFailed = library.importNotebook(from: url, folderID: folderID) == nil
             }
         }
         .alert("无法导入", isPresented: $importFailed) {
             Button("好", role: .cancel) {}
         } message: {
-            Text("请选择 Inkleaf 导出的 .inkleaf 文件夹。")
+            Text("请选择 PDF 文件，或 Inkleaf 导出的 .inkleaf 文件夹。")
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView(settings: AppSettings.shared)

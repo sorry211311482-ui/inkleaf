@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PDFKit
 
 // MARK: - 纸张与封面
 
@@ -294,7 +295,8 @@ final class LibraryModel {
 
     @ObservationIgnored private let store: LibraryStore
 
-    init(store: LibraryStore = .live, resetOnLaunch: Bool = false, seedPerformancePages: Int = 0) {
+    init(store: LibraryStore = .live, resetOnLaunch: Bool = false,
+         seedPerformancePages: Int = 0, seedPerformancePDFPages: Int = 0) {
         self.store = store
         if resetOnLaunch {
             try? store.reset()
@@ -304,6 +306,16 @@ final class LibraryModel {
             persist()
         }
         load()
+        if seedPerformancePDFPages > 0 {
+            seedPerformancePDF(pageCount: seedPerformancePDFPages)
+        }
+    }
+
+    /// UI 压测入口：生成一份真实多页矢量 PDF，再走与“文件”导入相同的 `importPDF` 路径。
+    private func seedPerformancePDF(pageCount: Int) {
+        guard let url = try? PerformanceFixture.makePDFFile(pageCount: pageCount) else { return }
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = importPDF(from: url)
     }
 
     func load() {
@@ -511,10 +523,61 @@ final class LibraryModel {
         try? store.save(document)
     }
 
+    /// 从「文件」或其他应用导入 PDF，生成一本新的 PDF 笔记本。
+    ///
+    /// - 支持从系统文件选择器 / “共享”传入的安全作用域 URL。
+    /// - 原 PDF 复制到 `assets/<assetID>.pdf`，页面只保存引用。
+    /// - 校验失败（损坏、0 页）时不留下半成品笔记本。
+    @discardableResult
+    func importPDF(from url: URL, folderID: UUID? = nil) -> Notebook? {
+        let rawName = url.deletingPathExtension().lastPathComponent
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = rawName.isEmpty ? "PDF 文档" : rawName
+        let assetID = UUID()
+
+        var notebook = Notebook(
+            name: name,
+            cover: .slate,
+            paper: .blank,
+            paperFormat: PaperFormat(size: .a4, color: .white),
+            folderID: folderID
+        )
+        let store = NotebookStore(notebookID: notebook.id)
+        do {
+            let pages = try PDFImporter.importPDF(
+                from: url,
+                notebookID: notebook.id,
+                assetID: assetID
+            )
+            guard let firstSource = pages.first?.pdfSource else {
+                throw PDFImportError.empty
+            }
+            if firstSource.pageWidth > firstSource.pageHeight {
+                notebook.paperFormat = PaperFormat(size: .landscapeA4, color: .white)
+            }
+            notebook.pageCount = pages.count
+            let document = NotebookDocument(id: notebook.id, name: notebook.name, pages: pages)
+            try store.save(document)
+            notebooks.insert(notebook, at: 0)
+            persist()
+            return notebook
+        } catch {
+            try? store.delete()
+            lastError = (error as? LocalizedError)?.errorDescription
+                ?? "无法导入 PDF：\(error.localizedDescription)"
+            return nil
+        }
+    }
+
     /// 从「文件」导入 `.inkleaf` 目录（或包含它的目录）。
+    /// 若选中的是 PDF 文件，则走 `importPDF` 生成 PDF 笔记本。
     /// 复制整份页面数据（含笔迹、文本、图片资源），并为导入的笔记本分配新 ID。
     @discardableResult
-    func importNotebook(from url: URL) -> Notebook? {
+    func importNotebook(from url: URL, folderID: UUID? = nil) -> Notebook? {
+        if url.pathExtension.lowercased() == "pdf" {
+            return importPDF(from: url, folderID: folderID)
+        }
+
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
@@ -551,7 +614,8 @@ final class LibraryModel {
         var notebook = Notebook(
             name: document.name,
             cover: .forest,
-            paper: document.pages.first?.template ?? .lined
+            paper: document.pages.first?.template ?? .lined,
+            folderID: folderID
         )
         notebook.id = newID
         notebook.pageCount = document.pages.count

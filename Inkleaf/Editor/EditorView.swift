@@ -500,7 +500,8 @@ struct EditorView: View {
         guard !pages.isEmpty else { return }
         let drawings = model.drawingsForExport(pageIDs: pages.map(\.id))
         let items = pages.map { (page: $0, drawing: drawings[$0.id] ?? PKDrawing(), elements: $0.elements) }
-        let data = PageExporter.pdfData(pages: items, imageURL: model.imageURL(assetID:), width: 1240)
+        let data = PageExporter.pdfData(pages: items, imageURL: model.imageURL(assetID:), width: 1240,
+                                        pdfURL: model.pdfURL(assetID:))
         let name = model.document.name.replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
         try? data.write(to: url, options: .atomic)
@@ -525,7 +526,8 @@ struct EditorView: View {
                 drawing: model.drawingsForExport(pageIDs: [page.id])[page.id] ?? PKDrawing(),
                 elements: page.elements,
                 imageURL: model.imageURL(assetID:),
-                width: 1240
+                width: 1240,
+                pdfURL: model.pdfURL(assetID:)
               )
         else { return }
         let name = model.document.name.replacingOccurrences(of: "/", with: "-")
@@ -632,7 +634,26 @@ struct EditorView: View {
                 .accessibilityValue(page.template.title)
                 .accessibilityIdentifier("editor.page.\(index + 1)")
 
-            if isActive {
+            if let source = page.pdfSource {
+                let pdfURL = model.pdfURL(assetID: source.assetID)
+                if isActive {
+                    // 活跃页：CATiledLayer 矢量背景；缩放到 400% 时按新倍率重绘。
+                    PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom)
+                        .frame(width: pageSize.width, height: pageSize.height)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .accessibilityIdentifier("editor.pdf.page.\(index + 1)")
+                } else {
+                    // 非活跃页：只显示轻量缩略图；不在 200 页上挂载 200 个 PDFPageView。
+                    PDFThumbnailView(url: pdfURL, pageIndex: source.pageIndex, size: pageSize)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    if let preview = model.previewImage(for: page.id) {
+                        Image(uiImage: preview)
+                            .resizable()
+                            .frame(width: pageSize.width, height: pageSize.height)
+                            .clipped()
+                    }
+                }
+            } else if isActive {
                 PaperBackground(template: page.template, color: page.paperFormat.color)
             } else if let preview = model.previewImage(for: page.id) {
                 Image(uiImage: preview)

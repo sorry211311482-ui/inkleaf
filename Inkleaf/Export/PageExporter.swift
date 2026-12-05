@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import PencilKit
+import PDFKit
 
 /// 把页面渲染为图片或 PDF（纸张、元素、笔迹）。
 enum PageExporter {
@@ -11,14 +12,16 @@ enum PageExporter {
         elements: [PageElement],
         imageURL: (UUID) -> URL?,
         width: CGFloat,
-        scale: CGFloat = 2
+        scale: CGFloat = 2,
+        pdfURL: ((UUID) -> URL?)? = nil
     ) -> UIImage {
         let size = CGSize(width: width, height: page.height(forWidth: width))
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            draw(page: page, drawing: drawing, elements: elements, imageURL: imageURL, size: size, in: context.cgContext, scale: scale)
+            draw(page: page, drawing: drawing, elements: elements, imageURL: imageURL,
+                 pdfURL: pdfURL, size: size, in: context.cgContext, scale: scale)
         }
     }
 
@@ -28,16 +31,19 @@ enum PageExporter {
         drawing: PKDrawing,
         elements: [PageElement],
         imageURL: (UUID) -> URL?,
-        width: CGFloat
+        width: CGFloat,
+        pdfURL: ((UUID) -> URL?)? = nil
     ) -> Data? {
-        image(page: page, drawing: drawing, elements: elements, imageURL: imageURL, width: width).pngData()
+        image(page: page, drawing: drawing, elements: elements, imageURL: imageURL,
+              width: width, pdfURL: pdfURL).pngData()
     }
 
-    /// 多页 PDF；每页尺寸按各自纸张计算。
+    /// 多页 PDF；每页尺寸按各自纸张 / PDF 比例计算。
     static func pdfData(
         pages: [(page: Page, drawing: PKDrawing, elements: [PageElement])],
         imageURL: (UUID) -> URL?,
-        width: CGFloat
+        width: CGFloat,
+        pdfURL: ((UUID) -> URL?)? = nil
     ) -> Data {
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: CGSize(width: width, height: width)))
         return renderer.pdfData { context in
@@ -49,6 +55,7 @@ enum PageExporter {
                     drawing: item.drawing,
                     elements: item.elements,
                     imageURL: imageURL,
+                    pdfURL: pdfURL,
                     size: size,
                     in: context.cgContext,
                     scale: 2
@@ -64,17 +71,22 @@ enum PageExporter {
         drawing: PKDrawing,
         elements: [PageElement],
         imageURL: (UUID) -> URL?,
+        pdfURL: ((UUID) -> URL?)?,
         size: CGSize,
         in context: CGContext,
         scale: CGFloat
     ) {
         context.saveGState()
-        // 纸张底色
-        let surface = UIColor(page.paperFormat.color.surface)
-        context.setFillColor(surface.cgColor)
-        context.fill(CGRect(origin: .zero, size: size))
 
-        drawPaper(context, template: page.template, color: page.paperFormat.color, size: size)
+        if let source = page.pdfSource, drawPDFPage(source, pdfURL: pdfURL, size: size, in: context) {
+            // PDF 原页已作为矢量背景绘制；不再叠加纸张纹理。
+        } else {
+            // 纸张底色
+            let surface = UIColor(page.paperFormat.color.surface)
+            context.setFillColor(surface.cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+            drawPaper(context, template: page.template, color: page.paperFormat.color, size: size)
+        }
 
         // 元素层（图片 → 形状 → 文本），位于笔迹下方
         for element in elements {
@@ -92,6 +104,27 @@ enum PageExporter {
         let ink = drawing.image(from: CGRect(origin: .zero, size: size), scale: scale)
         ink.draw(in: CGRect(origin: .zero, size: size))
         context.restoreGState()
+    }
+
+    /// 把 PDF 原页矢量绘制到导出上下文；失败时返回 false 回退到纸张背景。
+    private static func drawPDFPage(
+        _ source: PDFPageSource,
+        pdfURL: ((UUID) -> URL?)?,
+        size: CGSize,
+        in context: CGContext
+    ) -> Bool {
+        guard let pdfURL,
+              let url = pdfURL(source.assetID),
+              let document = PDFDocumentCache.shared.document(at: url),
+              let page = document.page(at: source.pageIndex)
+        else { return false }
+        PDFPageRenderer.draw(
+            page: page,
+            in: context,
+            bounds: CGRect(origin: .zero, size: size),
+            backgroundColor: .white
+        )
+        return true
     }
 
     private static func drawPaper(_ context: CGContext, template: PaperTemplate, color: PaperColor, size: CGSize) {

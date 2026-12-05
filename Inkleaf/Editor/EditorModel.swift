@@ -162,6 +162,9 @@ final class EditorModel {
 
     func imageURL(assetID: UUID) -> URL { store.imageURL(assetID: assetID) }
 
+    /// 页面 PDF 背景的原件路径。
+    func pdfURL(assetID: UUID) -> URL { store.pdfURL(assetID: assetID) }
+
     func insertImage(_ data: Data, frame: CGRect, on pageID: UUID, undoManager: UndoManager?) throws -> ImageElement? {
         guard index(of: pageID) != nil else { return nil }
         let image = ImageElement(assetID: UUID(), frame: frame)
