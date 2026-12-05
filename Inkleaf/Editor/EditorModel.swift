@@ -31,6 +31,8 @@ final class EditorModel {
     @ObservationIgnored private var drawingLRU: [UUID] = []
     @ObservationIgnored private var previewLRU: [UUID] = []
     @ObservationIgnored private var pinnedPages: Set<UUID> = []
+    /// 初次读取笔记本失败时保留错误提示，避免随后的自动保存把提示清掉。
+    @ObservationIgnored private var loadFailed = false
 
     init(
         notebook: Notebook,
@@ -70,6 +72,7 @@ final class EditorModel {
             self.document = fallback
             self.currentPageID = fallback.pages.first?.id
             self.lastError = "无法打开笔记本：\(error.localizedDescription)"
+            self.loadFailed = true
         }
     }
 
@@ -499,7 +502,9 @@ final class EditorModel {
             }
             dirtyPages.removeAll()
             isDirty = false
-            lastError = nil
+            if !loadFailed {
+                lastError = nil
+            }
             evictDrawingsIfNeeded()
         } catch {
             lastError = "保存失败：\(error.localizedDescription)"

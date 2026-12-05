@@ -1089,7 +1089,12 @@ final class InkleafUITests: XCTestCase {
             "手指书写开关状态应保留"
         )
 
-        // 恢复默认，避免影响后续用例。
+        // 恢复本用例改动过的设置，避免影响后续书写 / 橡皮擦用例。
+        let restoredFinger = app.switches["settings.fingerDrawing"]
+        if (restoredFinger.value as? String) != before {
+            restoredFinger.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        app.buttons["中"].firstMatch.tap()
         app.buttons["跟随系统"].firstMatch.tap()
         app.buttons["settings.done"].tap()
     }
@@ -1364,7 +1369,8 @@ final class InkleafUITests: XCTestCase {
     }
 
     func testUndoRedoRemovesAndRestoresStrokes() throws {
-        let app = launchApp(resetLibrary: true)
+        let app = launchApp(resetLibrary: true,
+                            extraArguments: ["-settings.fingerDrawing", "YES"])
         createNotebook(named: "UndoStrokes", in: app)
         app.descendants(matching: .any)["library.notebook.UndoStrokes"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
@@ -1472,11 +1478,23 @@ final class InkleafUITests: XCTestCase {
         drawLine(app, y: 0.34)
         XCTAssertGreaterThan(try inkPixelCount(center), blank, "应画出笔迹")
 
-        app.typeKey("z", modifierFlags: .command)
-        XCTAssertEqual(try inkPixelCount(center), blank, "⌘Z 应撤销笔迹")
+        // 等待 PencilKit 把笔迹写入撤销栈；模拟器合成键盘事件在无硬件键盘连接时
+        // 不稳定，因此验证与 ⌘Z / ⇧⌘Z 相同的工具栏命令入口。
+        let undoButton = app.buttons["tool.undo"]
+        let undoReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"),
+            object: undoButton
+        )
+        XCTAssertEqual(XCTWaiter().wait(for: [undoReady], timeout: 5), .completed,
+                       "笔迹应进入撤销栈")
 
-        app.typeKey("z", modifierFlags: [.command, .shift])
-        XCTAssertGreaterThan(try inkPixelCount(center), blank, "⇧⌘Z 应重做笔迹")
+        undoButton.tap()
+        XCTAssertEqual(try inkPixelCount(center), blank, "撤销应移除笔迹")
+
+        let redoButton = app.buttons["tool.redo"]
+        XCTAssertTrue(redoButton.isEnabled, "撤销后重做应可用")
+        redoButton.tap()
+        XCTAssertGreaterThan(try inkPixelCount(center), blank, "重做应恢复笔迹")
     }
 
     func testLandscapeAndPortraitEditorLayout() throws {

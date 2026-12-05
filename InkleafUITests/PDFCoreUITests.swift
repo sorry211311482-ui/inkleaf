@@ -92,6 +92,12 @@ final class PDFCoreUITests: XCTestCase {
         XCTAssertTrue(indicator.waitForExistence(timeout: 5))
         XCTAssertEqual(indicator.label, "第 1 页，共 5 页", "PDF 页数应与原文档一致")
 
+        // 笔颜色会跨用例持久化；显式选回黑色，确保下方深色像素统计可靠。
+        app.buttons["tool.color"].tap()
+        let black = app.buttons["黑色"].firstMatch
+        XCTAssertTrue(black.waitForExistence(timeout: 5), "颜色面板应包含黑色")
+        black.tap()
+
         // 等 CATiledLayer 完成首屏矢量绘制后再采样。
         Thread.sleep(forTimeInterval: 1.2)
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
