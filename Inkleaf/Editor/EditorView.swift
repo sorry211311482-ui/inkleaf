@@ -33,6 +33,11 @@ struct EditorView: View {
     @State private var paletteRequest = 0
     @State private var showingSettings = false
     @State private var showingNewPage = false
+    @State private var showingPDFImporter = false
+    @State private var pendingPDFImportPosition: NewPagePosition?
+    @State private var pendingPDFInsertAtEnd = false
+    @State private var pdfPickerItem: PDFImportPickerItem?
+    @State private var pdfImportError: String?
     @State private var showingPages = false
     @State private var showingBookmarks = false
     @State private var showingOutline = false
@@ -94,6 +99,12 @@ struct EditorView: View {
         let pageID: UUID
         var element: TextElement
         var replacesExisting = false
+    }
+
+    /// 从“文件”或测试参数拿到、等待选页的 PDF。
+    private struct PDFImportPickerItem: Identifiable {
+        let id = UUID()
+        let url: URL
     }
 
     init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil) {
@@ -313,12 +324,37 @@ struct EditorView: View {
             Text(message)
         }
 
-        .sheet(isPresented: $showingNewPage) {
-            NewPageSheet { template, position in
-                let page = model.addPage(after: model.currentPageID, template: template,
-                                         atEnd: position == .end)
-                scrollPageID = page.id
+        .sheet(isPresented: $showingNewPage, onDismiss: beginPendingPDFImport) {
+            NewPageSheet(
+                onConfirm: { template, position in
+                    let page = model.addPage(after: model.currentPageID, template: template,
+                                             atEnd: position == .end)
+                    scrollPageID = page.id
+                },
+                onImportPDF: { position in
+                    pendingPDFImportPosition = position
+                }
+            )
+        }
+        .fileImporter(isPresented: $showingPDFImporter, allowedContentTypes: [.pdf]) { result in
+            switch result {
+            case .success(let url):
+                pdfPickerItem = PDFImportPickerItem(url: url)
+            case .failure(let error):
+                pdfImportError = "无法读取 PDF：\(error.localizedDescription)"
             }
+        }
+        .sheet(item: $pdfPickerItem) { item in
+            PDFPagePickerSheet(url: item.url) { pageIndices in
+                insertPDFPages(from: item.url, pageIndices: pageIndices)
+            }
+        }
+        .alert("无法导入 PDF", isPresented: Binding(get: { pdfImportError != nil }, set: { presented in
+            if !presented { pdfImportError = nil }
+        }), presenting: pdfImportError) { _ in
+            Button("好", role: .cancel) {}
+        } message: { message in
+            Text(message)
         }
         .sheet(isPresented: $showingSettings) {
             WritingSettingsSheet(settings: settings)
@@ -638,6 +674,57 @@ struct EditorView: View {
         return Set(model.pages[lower...upper].map(\.id))
     }
 
+    /// 测试专用：直接指定 PDF 路径，跳过不可控的系统“文件”面板。
+    private var testPDFImportPath: String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-testImportPDFPath"),
+              arguments.indices.contains(index + 1)
+        else { return nil }
+        return arguments[index + 1]
+    }
+
+    /// “添加页面”面板关闭后再弹出文件选择或选页面板，避免两个 sheet 互相抢占。
+    private func beginPendingPDFImport() {
+        guard let position = pendingPDFImportPosition else { return }
+        pendingPDFImportPosition = nil
+        pendingPDFInsertAtEnd = position == .end
+
+        if let path = testPDFImportPath {
+            pdfPickerItem = PDFImportPickerItem(url: URL(fileURLWithPath: path))
+        } else {
+            showingPDFImporter = true
+        }
+    }
+
+    private func insertPDFPages(from url: URL, pageIndices: [Int]) {
+        do {
+            let inserted = try model.insertPDFPages(
+                from: url,
+                pageIndices: pageIndices,
+                after: model.currentPageID,
+                atEnd: pendingPDFInsertAtEnd
+            )
+            pendingPDFInsertAtEnd = false
+            if let first = inserted.first {
+                withAnimation { scrollPageID = first.id }
+            }
+        } catch {
+            pendingPDFInsertAtEnd = false
+            pdfImportError = (error as? LocalizedError)?.errorDescription
+                ?? "无法导入 PDF：\(error.localizedDescription)"
+        }
+    }
+
+    /// 套索、形状、文本、图片等编辑模式下，链接不应抢走画布手势。
+    private var pdfLinkClicksEnabled: Bool {
+        switch tools.mode {
+        case .lasso, .transform, .shape, .text, .image:
+            return false
+        case .ink, .eraser:
+            return true
+        }
+    }
+
     private func pageView(page: Page, index: Int, width: CGFloat) -> some View {
         let currentIndex = scrollPageID.flatMap(model.index(of:)) ?? 0
         let renderingZoom = abs(currentIndex - index) <= 1 ? zoom : 1
@@ -725,6 +812,27 @@ struct EditorView: View {
                 .onAppear { model.ensureDrawingLoaded(page.id) }
                 .onDisappear {
                     model.capturePreview(for: page.id, pageSize: pageSize)
+                }
+
+                // PDF 自带的内部 / 外部链接覆盖在页面之上；空白区域不参与命中，
+                // 因此不影响书写与滚动。
+                if page.pdfSource != nil {
+                    let links = PDFLinkExtractor.links(
+                        for: page,
+                        in: model.pages,
+                        pageSize: pageSize,
+                        pdfURL: { model.pdfURL(assetID: $0) }
+                    )
+                    if !links.isEmpty {
+                        PDFLinkOverlayView(
+                            links: links,
+                            pageSize: pageSize,
+                            isEnabled: pdfLinkClicksEnabled,
+                            onJumpToPage: { target in
+                                withAnimation { scrollPageID = target }
+                            }
+                        )
+                    }
                 }
             }
 
@@ -1596,6 +1704,7 @@ struct NewPageSheet: View {
     @State private var template: PaperTemplate = .lined
     @State private var position: NewPagePosition = .afterCurrent
     let onConfirm: (PaperTemplate, NewPagePosition) -> Void
+    let onImportPDF: (NewPagePosition) -> Void
 
     var body: some View {
         NavigationStack {
@@ -1628,6 +1737,16 @@ struct NewPageSheet: View {
                         }
                         .accessibilityIdentifier("newPage.position.\(option.rawValue)")
                     }
+                }
+
+                Section("PDF") {
+                    Button {
+                        onImportPDF(position)
+                        dismiss()
+                    } label: {
+                        Label("从 PDF 导入…", systemImage: "doc.badge.plus")
+                    }
+                    .accessibilityIdentifier("newPage.importPDF")
                 }
             }
             .navigationTitle("添加页面")
