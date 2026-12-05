@@ -164,6 +164,22 @@ final class HardwareAndIntegrationTests: XCTestCase {
         return (CGFloat(pixel[0]) / 255, CGFloat(pixel[1]) / 255, CGFloat(pixel[2]) / 255)
     }
 
+    func testCorruptedNotebookJSONKeepsFallbackAndReportsError() throws {
+        let store = NotebookStore(directory: tempRoot.appendingPathComponent("corrupted.inkleaf"))
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try Data("{ 这不是有效的笔记本数据".utf8)
+            .write(to: store.directory.appendingPathComponent("notebook.json"), options: .atomic)
+        let corruptedNotebook = Notebook(name: "损坏", cover: .forest, paper: .lined)
+        let model = EditorModel(notebook: corruptedNotebook, store: store)
+        XCTAssertNotNil(model.lastError)
+        XCTAssertEqual(model.pages.count, 1)
+        XCTAssertEqual(model.currentPageID, model.pages.first?.id)
+
+        // 画布挂载会触发一次自动保存；加载错误不能被保存成功清掉。
+        model.saveNow()
+        XCTAssertNotNil(model.lastError, "自动保存后仍应保留无法打开提示")
+    }
+
     // MARK: - #47 工具切换与 Pencil 双击
 
     func testDrawingToolEraserAndPreviousPenRoundTrip() {

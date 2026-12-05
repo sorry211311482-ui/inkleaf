@@ -93,9 +93,13 @@ final class PDFCoreUITests: XCTestCase {
         XCTAssertTrue(indicator.waitForExistence(timeout: 5))
         XCTAssertEqual(indicator.label, "第 1 页，共 5 页", "PDF 页数应与原文档一致")
 
-        // 显式切到钢笔，避免受上一次测试残留工具模式干扰。
+        // 显式切回钢笔与黑色，避免受上一次测试残留工具模式或笔色干扰。
         let penButton = app.buttons["tool.pen"]
         if penButton.waitForExistence(timeout: 5) { penButton.tap() }
+        app.buttons["tool.color"].tap()
+        let black = app.buttons["黑色"].firstMatch
+        XCTAssertTrue(black.waitForExistence(timeout: 5), "颜色面板应包含黑色")
+        black.tap()
 
         // 等 CATiledLayer 完成首屏矢量绘制后再采样。
         Thread.sleep(forTimeInterval: 1.2)
