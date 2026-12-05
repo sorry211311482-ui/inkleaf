@@ -1441,6 +1441,7 @@
       "点击顶部「分享」按钮，确认以圆角气泡卡片（Popover）弹出「分享和导出」面板，清晰分组列出「导出本页（PDF / PNG 图片）」「全部导出（完整 PDF / Inkleaf 原生文件）」「打印」",
       "点击任意导出项能正常触发对应导出与系统分享面板，保持全部既有导出测试通过"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad A16）：EditorMoreMenuView 前往页面改为行内输入框（1 - N）+ 跳转按钮免弹二层弹窗，新增 EditorSharePopoverView 310pt 分组气泡卡片（导出当前页 PDF/PNG、全部导出 PDF/Inkleaf、打印）；ExportTests、EditorMoreMenuTests、MoreAndSharePopoverUITests、EditorMoreMenuUITests 及既有导出 UI 测试共 15/15 通过。"
   }
 ]
