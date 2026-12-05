@@ -1420,7 +1420,8 @@
       "点击任意一条命中结果，右侧实时画布立即跳转到对应页并用橙色高亮框标出关键词，左侧结果列表保留以便继续点击下一条命中",
       "切到「大纲」分段输入章节关键词，可筛选并点击跳转到匹配的大纲页面；点 × 收起搜索边栏并清除高亮"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5）：新增 EditorSearchSidebarView（290pt 左侧并排停靠搜索边栏，与页面边栏互斥，支持笔记/大纲分段、上下文摘要、点击结果右侧实时跳转高亮且列表保留）；SearchSidebarTests、SearchTests、PDFTextAndSearchTests 共 23 单测与 SearchSidebarUITests、PDFTextSearchPerfUITests、testFindBarShowsMatchCount、EditorSidebarUITests 全部通过。"
   },
   {
     "id": 119,
