@@ -628,6 +628,10 @@ struct EditorView: View {
                            fingerDrawingEnabled: settings.fingerDrawingEnabled,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
+                           },
+                           onPullPastEndAddPage: {
+                               let page = model.addDefaultPage(atEnd: true)
+                               scrollPageID = page.id
                            }) {
                 pagesContent(in: geometry.size)
             }
