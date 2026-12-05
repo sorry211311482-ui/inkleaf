@@ -36,6 +36,10 @@ struct EditorView: View {
     @State private var showingMoreMenu = false
     @State private var showingGotoPage = false
     @State private var gotoPageText = ""
+    @State private var showingSqueezePalette = false
+    @State private var squeezePalettePoint: CGPoint?
+    @State private var pencilHUD: PencilHUDMessage?
+    @State private var pencilHUDTask: Task<Void, Never>?
     @State private var showingNewPage = false
     @State private var showingPDFImporter = false
     @State private var pendingPDFImportPosition: NewPagePosition?
@@ -106,6 +110,12 @@ struct EditorView: View {
         var replacesExisting = false
     }
 
+    private struct PencilHUDMessage: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let icon: String
+    }
+
     /// 从“文件”或测试参数拿到、等待选页的 PDF。
     private struct PDFImportPickerItem: Identifiable {
         let id = UUID()
@@ -129,6 +139,16 @@ struct EditorView: View {
         .navigationTitle(model.document.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if pencilTestTriggerEnabled {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        handlePencilSqueeze(at: nil)
+                    } label: {
+                        Label("测试 Pencil 捏压", systemImage: "hand.tap")
+                    }
+                    .accessibilityIdentifier("editor.test.pencilSqueeze")
+                }
+            }
             ToolbarItem(placement: .topBarLeading) {
                 if let pageID = scrollPageID ?? model.currentPageID, let index = model.index(of: pageID) {
                     Text("\(index + 1) / \(model.pages.count)")
@@ -266,6 +286,37 @@ struct EditorView: View {
         .toolbar(isFocusMode ? .hidden : .visible, for: .navigationBar)
         .overlay(alignment: .top) {
             if showingFind { findBar }
+        }
+        .overlay(alignment: .top) {
+            if let pencilHUD {
+                PencilActionHUD(text: pencilHUD.text, systemImage: pencilHUD.icon)
+                    .id(pencilHUD.id)
+                    .padding(.top, 10)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if showingSqueezePalette {
+                PencilSqueezePaletteView(
+                    tools: tools,
+                    controller: controller,
+                    settings: settings,
+                    anchor: squeezePalettePoint,
+                    onDismiss: {
+                        withAnimation { showingSqueezePalette = false }
+                    },
+                    onToolSelected: { text, icon in
+                        showPencilHUD(text, icon: icon)
+                    },
+                    onShowMoreColors: {
+                        withAnimation { showingSqueezePalette = false }
+                        showingPalette = true
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(40)
+            }
         }
         .overlay(alignment: .topTrailing) {
             if isFocusMode {
@@ -431,6 +482,8 @@ struct EditorView: View {
         }
         .onDisappear {
             imageDrop = nil
+            pencilHUDTask?.cancel()
+            showingSqueezePalette = false
             finishText()
             model.saveNow()
             let document = model.document
@@ -708,17 +761,83 @@ struct EditorView: View {
         tools.eraseHighlighterOnly = settings.eraseHighlighterOnly
     }
 
-    /// Apple Pencil 双击或捏压：按设置执行。
+    /// Apple Pencil 双击动作；同时给出短暂 HUD 反馈。
     private func handlePencilTap() {
         switch settings.pencilDoubleTap {
         case .toggleEraser:
             tools.toggleEraser()
+            showCurrentToolHUD()
         case .toggleLastTool:
             tools.selectPreviousPen()
+            showCurrentToolHUD()
         case .showPalette:
             showingPalette = true
+            showPencilHUD("颜色面板", icon: "paintpalette")
         case .none:
             break
+        }
+    }
+
+    /// Apple Pencil Pro 捏压 / 深按动作。
+    private func handlePencilSqueeze(at point: CGPoint?) {
+        switch settings.pencilSqueeze {
+        case .toggleEraser:
+            tools.toggleEraser()
+            showCurrentToolHUD()
+        case .showToolPalette:
+            if showingSqueezePalette {
+                withAnimation { showingSqueezePalette = false }
+            } else {
+                squeezePalettePoint = point
+                withAnimation { showingSqueezePalette = true }
+            }
+        case .toggleLastTool:
+            tools.selectPreviousPen()
+            showCurrentToolHUD()
+        case .showPalette:
+            showingPalette = true
+        case .undo:
+            controller.undo()
+            showPencilHUD("已撤销", icon: "arrow.uturn.backward")
+        case .none:
+            break
+        }
+    }
+
+    private var pencilTestTriggerEnabled: Bool {
+        ProcessInfo.processInfo.arguments.contains("-pencilTestTrigger")
+    }
+
+    private func showCurrentToolHUD() {
+        let (text, icon) = currentToolHUD
+        showPencilHUD(text, icon: icon)
+    }
+
+    private var currentToolHUD: (String, String) {
+        if tools.mode == .eraser {
+            return ("橡皮擦", "eraser")
+        }
+        if tools.mode == .lasso {
+            return ("套索", "lasso")
+        }
+        return (tools.kind.title, tools.kind.systemImage)
+    }
+
+    private func showPencilHUD(_ text: String, icon: String) {
+        pencilHUDTask?.cancel()
+        let message = PencilHUDMessage(text: text, icon: icon)
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+            pencilHUD = message
+        }
+        pencilHUDTask = Task { @MainActor in
+            // 自动化测试通过工具栏触发时，把展示时间放宽，便于 XCUITest 稳定读取；
+            // 正常使用时严格保持约 1.2 秒。
+            let duration: UInt64 = pencilTestTriggerEnabled ? 4_000_000_000 : 1_200_000_000
+            try? await Task.sleep(nanoseconds: duration)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                if pencilHUD?.id == message.id { pencilHUD = nil }
+            }
         }
     }
 
@@ -936,7 +1055,7 @@ struct EditorView: View {
                     fingerDrawingEnabled: settings.fingerDrawingEnabled,
                     controller: controller,
                     onPencilTap: handlePencilTap,
-                    onPencilSqueeze: { _ in paletteRequest += 1 },
+                    onPencilSqueeze: { point in handlePencilSqueeze(at: point) },
                     hoverPreviewWidth: tools.mode == .eraser
                         ? tools.eraserWidth
                         : tools.settings(for: tools.kind).width,
@@ -1970,13 +2089,20 @@ struct WritingSettingsSheet: View {
                     Text("关闭时，手指只用于滚动页面，只有 Apple Pencil 能留下笔迹。")
                 }
 
-                Section("Apple Pencil 双击") {
+                Section("Apple Pencil") {
                     Picker("双击动作", selection: $settings.pencilDoubleTap) {
                         ForEach(PencilDoubleTapAction.allCases) { action in
                             Text(action.title).tag(action)
                         }
                     }
                     .accessibilityIdentifier("settings.pencilDoubleTap")
+
+                    Picker("捏压动作（Pencil Pro）", selection: $settings.pencilSqueeze) {
+                        ForEach(PencilSqueezeAction.allCases) { action in
+                            Text(action.title).tag(action)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.pencilSqueeze")
                 }
 
                 Section("阅读与翻页") {
