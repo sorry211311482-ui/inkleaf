@@ -265,4 +265,67 @@ final class PDFInsertAndLinksUITests: XCTestCase {
         link.tap()
         waitForPageIndicator("第 4 页，共 4 页", in: app)
     }
+
+    // MARK: - #99 横向翻页下的 PDF 页面与目录 / 链接
+
+    func testHorizontalPagingKeepsPDFAspectRatioAndOutlineJump() throws {
+        let pdfURL = try writeOutlineAndLinkPDF(name: "outline-horizontal")
+        let app = launch([
+            "-resetLibrary",
+            "-settings.fingerDrawing", "NO",
+            "-settings.scrollDirection", "horizontal",
+            "-testImportPDFPath", pdfURL.path
+        ])
+        createNotebook(named: "PDF 横向 UI", in: app)
+        openNotebook(named: "PDF 横向 UI", in: app)
+        waitForPageIndicator("第 1 页，共 1 页", in: app)
+
+        openPDFPicker(in: app)
+        let confirm = app.buttons["pdfPicker.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertEqual(confirm.label, "插入 3 页")
+        confirm.tap()
+        waitForPageIndicator("第 2 页，共 4 页", in: app)
+
+        // 横向整页翻页时，插入的 PDF 页应完整位于视口内并保持 300:400 比例。
+        let viewport = app.scrollViews["editor.viewport"]
+        XCTAssertTrue(viewport.waitForExistence(timeout: 10))
+        let pdfPage = app.descendants(matching: .any)["editor.page.2"]
+        XCTAssertTrue(pdfPage.waitForExistence(timeout: 10), "应显示插入的 PDF 第 1 页")
+        XCTAssertTrue(
+            viewport.frame.insetBy(dx: -1, dy: -1).contains(pdfPage.frame),
+            "横向 PDF 页应完整位于视口内，页框 \(pdfPage.frame)，视口 \(viewport.frame)"
+        )
+        XCTAssertEqual(
+            pdfPage.frame.width / pdfPage.frame.height, 300.0 / 400.0, accuracy: 0.02,
+            "横向翻页应按 PDF 原始宽高比显示"
+        )
+
+        // 横向滑动翻到第 3 页。
+        viewport.swipeLeft()
+        waitForPageIndicator("第 3 页，共 4 页", in: app)
+
+        // 目录跳转到第 4 页。
+        app.buttons["editor.outline"].tap()
+        let viewOutline = app.buttons["editor.outline.view"]
+        XCTAssertTrue(viewOutline.waitForExistence(timeout: 5))
+        viewOutline.tap()
+        let section = app.buttons["outline.pdf.2"]
+        XCTAssertTrue(section.waitForExistence(timeout: 10), "横向模式下也应展示 PDF 目录")
+        section.tap()
+        waitForPageIndicator("第 4 页，共 4 页", in: app)
+
+        // 回到 PDF 第 1 页并点击页面内链接。
+        app.buttons["editor.pages"].tap()
+        let secondPage = app.buttons["pages.page.2"]
+        XCTAssertTrue(secondPage.waitForExistence(timeout: 5))
+        secondPage.tap()
+        waitForPageIndicator("第 2 页，共 4 页", in: app)
+
+        let link = app.buttons["editor.pdf.link.1"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "横向模式下内部链接应可点击")
+        XCTAssertTrue(link.isHittable)
+        link.tap()
+        waitForPageIndicator("第 4 页，共 4 页", in: app)
+    }
 }

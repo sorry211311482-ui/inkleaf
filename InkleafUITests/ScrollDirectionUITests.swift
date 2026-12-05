@@ -63,6 +63,11 @@ final class ScrollDirectionUITests: XCTestCase {
         app.buttons["library.settings"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
 
+        // “阅读与翻页”在表单底部，先滚动露出分段选择器。
+        let settingsForm = app.collectionViews.firstMatch
+        XCTAssertTrue(settingsForm.waitForExistence(timeout: 5))
+        settingsForm.swipeUp()
+
         let verticalOption = app.buttons["纵向连续滚动"].firstMatch
         XCTAssertTrue(verticalOption.waitForExistence(timeout: 5), "设置中应有纵向连续滚动选项")
         if !verticalOption.isSelected { verticalOption.tap() }
@@ -120,6 +125,9 @@ final class ScrollDirectionUITests: XCTestCase {
         // 编辑器设置：切回纵向连续滚动。
         app.buttons["editor.settings"].tap()
         let verticalInSheet = app.buttons["纵向连续滚动"].firstMatch
+        if !verticalInSheet.exists {
+            app.collectionViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(verticalInSheet.waitForExistence(timeout: 5), "编辑器设置中应有纵向选项")
         verticalInSheet.tap()
         app.buttons["完成"].tap()
