@@ -375,7 +375,7 @@ final class LibraryModel {
         }
     }
 
-    /// 按内容搜索：文本框文字与手写 OCR 索引（PDF 文本可后续接入）。
+    /// 按内容搜索：文本框文字、PDF 文字与手写 OCR 索引。
     func searchContent(matching query: String) -> [NotebookContentResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -391,6 +391,11 @@ final class LibraryModel {
                 hits: hits
             )
         }
+    }
+
+    /// `searchContent` 的简写，语义更贴近“内容搜索”。
+    func contentSearch(query: String) -> [NotebookContentResult] {
+        searchContent(matching: query)
     }
 
     private static func name(_ name: String, contains query: String) -> Bool {
@@ -558,6 +563,13 @@ final class LibraryModel {
             notebook.pageCount = pages.count
             let document = NotebookDocument(id: notebook.id, name: notebook.name, pages: pages)
             try store.save(document)
+            // 快速建立文本框 + PDF 文字索引，让书架搜索在导入后立即可用；
+            // 手写 OCR 仍由编辑器退出时的完整索引补上。
+            NotebookTextIndexStore.buildTextOnlyAndSave(
+                notebookID: notebook.id,
+                document: document,
+                pdfURL: store.pdfURL(assetID:)
+            )
             notebooks.insert(notebook, at: 0)
             persist()
             return notebook

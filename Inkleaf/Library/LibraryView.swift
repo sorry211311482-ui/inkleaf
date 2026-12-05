@@ -38,7 +38,7 @@ struct LibraryView: View {
                     .searchable(
                         text: $searchText,
                         placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "搜索笔记本名称"
+                        prompt: "搜索名称或内容"
                     )
             } else {
                 shelfContent
@@ -219,7 +219,7 @@ struct LibraryView: View {
                 ContentUnavailableView {
                     Label("没有找到笔记本", systemImage: "magnifyingglass")
                 } description: {
-                    Text("换个名称试试，或检查是否输入了错别字。")
+                    Text("换个名称或关键词试试，也可以先用编辑器写入文本框内容。")
                 }
                 .accessibilityIdentifier("library.search.empty")
                 .frame(maxWidth: .infinity)
@@ -480,6 +480,11 @@ struct LibraryView: View {
                         NotebookCell(notebook: notebook)
                     }
                     .buttonStyle(.plain)
+                    // -perfProbe 性能验收：记录点按卡片到 PDF 首页显示的耗时。
+                    .simultaneousGesture(
+                        TapGesture().onEnded { PerformanceProbe.markNotebookOpenStart() },
+                        including: PerformanceProbe.isEnabled ? .all : .none
+                    )
                     .accessibilityIdentifier("library.notebook.\(notebook.name)")
 
                     NotebookMenu(notebook: notebook)
