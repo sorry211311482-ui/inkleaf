@@ -1383,5 +1383,17 @@
     ],
     "passes": true,
     "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：AppSettings.pencilSqueeze 支持 6 种动作持久化（默认切换橡皮擦），DrawingCanvas 传递 hoverPose 窗口坐标，新增 PencilSqueezePaletteView 与 PencilActionHUD；PencilSqueezeTests（7/7）、HardwareAndIntegrationTests（5/5）与 PencilSqueezeUITests（3/3，通过 -pencilTestTrigger 端到端验证切换橡皮擦与呼出快捷工具盘）全部通过；实际 Pencil Pro 捏压硬件体感建议真机复核。"
+  },
+  {
+    "id": 116,
+    "category": "界面",
+    "description": "GoodNotes 风格左侧停靠边栏：缩略图双列网格、书签筛选与大纲同栏切换",
+    "steps": [
+      "在编辑器左上角点击「边栏 / 页面」按钮，确认左侧滑出停靠边栏（不遮挡右侧主画布，可边浏览边跳转）",
+      "在「页面」标签下确认以 2 列缩略图网格显示全部页面（当前页蓝色高亮框、每页右上角书签角标、下方页码），可按「所有页面 / 已加书签」筛选并点击任意页即时跳转",
+      "在边栏顶部切到「大纲」标签，确认同栏展示 PDF 目录与用户大纲并可点击跳转或添加当前页到大纲",
+      "点击边栏右上角关闭按钮或再次点左上角边栏按钮，平滑收起边栏"
+    ],
+    "passes": false
   }
 ]
