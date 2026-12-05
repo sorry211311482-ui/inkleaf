@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PDFKit
 import PencilKit
 import UIKit
 
@@ -162,6 +163,9 @@ final class EditorModel {
 
     func imageURL(assetID: UUID) -> URL { store.imageURL(assetID: assetID) }
 
+    /// 页面 PDF 背景的原件路径。
+    func pdfURL(assetID: UUID) -> URL { store.pdfURL(assetID: assetID) }
+
     func insertImage(_ data: Data, frame: CGRect, on pageID: UUID, undoManager: UndoManager?) throws -> ImageElement? {
         guard index(of: pageID) != nil else { return nil }
         let image = ImageElement(assetID: UUID(), frame: frame)
@@ -316,6 +320,80 @@ final class EditorModel {
     /// 已加入大纲的页面，按页面顺序返回。
     func outlineEntries() -> [Page] {
         document.pages.filter { !($0.title ?? "").isEmpty }
+    }
+
+    /// 当前笔记本中所有 PDF 自带的目录，已映射到笔记页 ID 与页码。
+    func pdfOutlineEntries() -> [PDFOutlineEntry] {
+        PDFOutlineExtractor.entries(for: document) { [store] assetID in
+            store.pdfURL(assetID: assetID)
+        }
+    }
+
+    /// 从 PDF 中挑选若干页插入当前笔记本。
+    ///
+    /// 源 PDF 只复制一次到 `assets/<assetID>.pdf`，所有插入页共享该资源。
+    /// - Parameters:
+    ///   - url: 源 PDF；支持安全作用域 URL。
+    ///   - pageIndices: PDF 中的 0-based 页码，允许乱序或重复，最终按升序插入。
+    ///   - pageID: 插入位置参照页；为 nil 或找不到时追加到末尾。
+    ///   - atEnd: 为真时忽略 `pageID`，直接追加到末尾。
+    /// - Returns: 新插入的页面，按插入顺序（对应升序后的 `pageIndices`）。
+    @discardableResult
+    func insertPDFPages(
+        from url: URL,
+        pageIndices: [Int],
+        after pageID: UUID?,
+        atEnd: Bool = false
+    ) throws -> [Page] {
+        let requestedIndices = Array(Set(pageIndices)).sorted()
+        guard !requestedIndices.isEmpty else { return [] }
+
+        return try PDFImporter.withSecurityScope(url) {
+            guard let pdfDocument = PDFDocument(url: url), pdfDocument.pageCount > 0 else {
+                throw PDFImportError.unreadable
+            }
+
+            let assetID = UUID()
+            var newPages: [Page] = []
+            newPages.reserveCapacity(requestedIndices.count)
+            for pageIndex in requestedIndices {
+                guard pageIndex >= 0,
+                      pageIndex < pdfDocument.pageCount,
+                      let pdfPage = pdfDocument.page(at: pageIndex)
+                else { continue }
+                let size = PDFImporter.pageSize(of: pdfPage)
+                guard size.width > 0, size.height > 0 else { continue }
+                var page = Page(template: .blank, paperFormat: paperFormat)
+                page.pdfSource = PDFPageSource(
+                    assetID: assetID,
+                    pageIndex: pageIndex,
+                    pageWidth: size.width,
+                    pageHeight: size.height
+                )
+                newPages.append(page)
+            }
+            guard !newPages.isEmpty else { throw PDFImportError.empty }
+
+            // 校验完目标页后才复制，避免无效选择留下孤立资源。
+            try store.savePDF(from: url, assetID: assetID)
+
+            let insertionIndex: Int
+            if !atEnd, let pageID, let referenceIndex = index(of: pageID) {
+                insertionIndex = referenceIndex + 1
+            } else {
+                insertionIndex = document.pages.count
+            }
+            document.pages.insert(contentsOf: newPages, at: insertionIndex)
+            for page in newPages {
+                drawings[page.id] = PKDrawing()
+            }
+            let firstPageID = newPages[0].id
+            currentPageID = firstPageID
+            document.lastOpenedPageID = firstPageID
+            markStructureChanged()
+            saveNow()
+            return newPages
+        }
     }
 
     /// 在当前页之后插入新页；`atEnd` 为真时追加到末尾。

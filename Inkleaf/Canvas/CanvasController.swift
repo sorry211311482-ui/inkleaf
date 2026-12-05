@@ -72,6 +72,21 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+/// 编辑器滚动方向：纵向连续滚动或横向整页翻页。
+enum ScrollDirection: String, CaseIterable, Identifiable {
+    case vertical
+    case horizontal
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .vertical: return "纵向连续滚动"
+        case .horizontal: return "横向翻页"
+        }
+    }
+}
+
 /// 最近使用的自定义颜色。
 struct RecentInkColor: Codable, Identifiable, Equatable {
     let id: UUID
@@ -167,6 +182,11 @@ final class AppSettings {
         didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
     }
 
+    /// 编辑器滚动方向。
+    var scrollDirection: ScrollDirection {
+        didSet { defaults.set(scrollDirection.rawValue, forKey: Key.scrollDirection) }
+    }
+
     /// 橡皮擦大小。
     var eraserSize: EraserSize {
         didSet { defaults.set(eraserSize.rawValue, forKey: Key.eraserSize) }
@@ -214,6 +234,8 @@ final class AppSettings {
         pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .toggleEraser
         let appearanceRaw = defaults.string(forKey: Key.appearance) ?? ""
         appearance = AppAppearance(rawValue: appearanceRaw) ?? .system
+        let scrollDirectionRaw = defaults.string(forKey: Key.scrollDirection) ?? ""
+        scrollDirection = ScrollDirection(rawValue: scrollDirectionRaw) ?? .vertical
         let eraserRaw = defaults.string(forKey: Key.eraserSize) ?? ""
         eraserSize = EraserSize(rawValue: eraserRaw) ?? .medium
         let modeRaw = defaults.string(forKey: Key.eraserMode) ?? ""

@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import PencilKit
+import UIKit
 
 /// 仅用于性能验收的进程内存探针与 200 页测试数据生成器。
 /// 只有带 `-perfProbe` / `-seedPerformanceNotebook <页数>` 启动参数时才启用。
@@ -13,6 +14,16 @@ enum PerformanceProbe {
     static var seededPageCount: Int {
         let arguments = CommandLine.arguments
         guard let index = arguments.firstIndex(of: "-seedPerformanceNotebook"),
+              arguments.indices.contains(index + 1),
+              let count = Int(arguments[index + 1]), count > 0
+        else { return 0 }
+        return count
+    }
+
+    /// 从启动参数读取要生成的 PDF 测试页数（`-seedPerformancePDF <页数>`）。
+    static var seededPDFPageCount: Int {
+        let arguments = CommandLine.arguments
+        guard let index = arguments.firstIndex(of: "-seedPerformancePDF"),
               arguments.indices.contains(index + 1),
               let count = Int(arguments[index + 1]), count > 0
         else { return 0 }
@@ -37,6 +48,76 @@ enum PerformanceProbe {
 
 /// 生成带笔迹的多页笔记本，供 #95 的 200 页压测使用。
 enum PerformanceFixture {
+    /// 生成一份指定页数、带矢量文字和图形的真实 PDF 文件。
+    /// UI 测试通过 `-seedPerformancePDF <页数>` 调用，随后走正常 `importPDF` 路径。
+    static func makePDFFile(pageCount: Int) throws -> URL {
+        let data = makePDFData(pageCount: pageCount)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PDF 性能测试 \(pageCount) 页.pdf")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    static func makePDFData(pageCount: Int) -> Data {
+        let pageSize = CGSize(width: 595, height: 842)   // A4，单位 PDF 点
+        let bounds = CGRect(origin: .zero, size: pageSize)
+        let renderer = UIGraphicsPDFRenderer(bounds: bounds)
+        let titleAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 22, weight: .semibold),
+            .foregroundColor: UIColor(red: 0.12, green: 0.20, blue: 0.34, alpha: 1)
+        ]
+        let bodyAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 9),
+            .foregroundColor: UIColor(white: 0.12, alpha: 1)
+        ]
+        let numberAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.monospacedDigitSystemFont(ofSize: 48, weight: .bold),
+            .foregroundColor: UIColor(red: 0.82, green: 0.25, blue: 0.20, alpha: 1)
+        ]
+        return renderer.pdfData { context in
+            for index in 0..<pageCount {
+                autoreleasepool {
+                    context.beginPage()
+                    let cg = context.cgContext
+                    cg.saveGState()
+
+                    // 矢量图形：色块、圆与细线，用于检查 PDF 背景是否清晰。
+                    cg.setFillColor(UIColor(red: 0.20, green: 0.45, blue: 0.65, alpha: 0.25).cgColor)
+                    cg.fill(CGRect(x: 42, y: 150, width: pageSize.width - 84, height: 120))
+                    cg.setStrokeColor(UIColor(red: 0.82, green: 0.25, blue: 0.20, alpha: 1).cgColor)
+                    cg.setLineWidth(2.5)
+                    cg.strokeEllipse(in: CGRect(x: pageSize.width - 190, y: 300, width: 120, height: 120))
+                    cg.setStrokeColor(UIColor(white: 0.45, alpha: 1).cgColor)
+                    cg.setLineWidth(0.8)
+                    for line in 0..<8 {
+                        let y = CGFloat(320 + line * 18)
+                        cg.move(to: CGPoint(x: 42, y: y))
+                        cg.addLine(to: CGPoint(x: pageSize.width - 42, y: y))
+                    }
+                    cg.strokePath()
+
+                    UIGraphicsPushContext(cg)
+                    ("PDF 性能测试 · 第 \(index + 1) 页" as NSString)
+                        .draw(at: CGPoint(x: 42, y: 48), withAttributes: titleAttributes)
+                    for line in 0..<10 {
+                        let text = "第 \(index + 1) 页第 \(line + 1) 行：Inkleaf 使用矢量文字与图形验证 400% 缩放清晰度。"
+                        (text as NSString).draw(
+                            at: CGPoint(x: 42, y: CGFloat(96 + line * 13)),
+                            withAttributes: bodyAttributes
+                        )
+                    }
+                    ("\(index + 1)" as NSString).draw(
+                        at: CGPoint(x: pageSize.width - 150, y: pageSize.height - 130),
+                        withAttributes: numberAttributes
+                    )
+                    UIGraphicsPopContext()
+
+                    cg.restoreGState()
+                }
+            }
+        }
+    }
+
     static func makeNotebook(pageCount: Int) -> Notebook {
         var notebook = Notebook(name: "性能测试 \(pageCount) 页", cover: .slate,
                                 paper: .grid, paperFormat: PaperFormat(size: .a4, color: .white))

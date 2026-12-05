@@ -7,45 +7,83 @@ struct OutlinePanel: View {
     let onSelect: (UUID) -> Void
 
     private var entries: [Page] { model.outlineEntries() }
+    private var pdfEntries: [PDFOutlineEntry] { model.pdfOutlineEntries() }
 
     var body: some View {
         NavigationStack {
             Group {
-                if entries.isEmpty {
+                if entries.isEmpty && pdfEntries.isEmpty {
                     ContentUnavailableView {
                         Label("大纲还是空的", systemImage: "list.bullet.indent")
                     } description: {
-                        Text("在当前页选择“添加到大纲”并输入标题，就能在这里跳转。")
+                        Text("在当前页选择“添加到大纲”并输入标题，就能在这里跳转；带目录的 PDF 会自动显示。")
                     }
                     .accessibilityIdentifier("outline.empty")
                 } else {
                     List {
-                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, page in
-                            Button {
-                                onSelect(page.id)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "text.book.closed")
-                                        .foregroundStyle(.tint)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(page.title ?? "")
-                                            .font(.headline)
-                                            .foregroundStyle(.primary)
-                                        Text("第 \(pageNumber(page.id)) 页 · \(page.template.title)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                        if !entries.isEmpty {
+                            Section("我的大纲") {
+                                ForEach(Array(entries.enumerated()), id: \.element.id) { index, page in
+                                    Button {
+                                        onSelect(page.id)
+                                        dismiss()
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "text.book.closed")
+                                                .foregroundStyle(.tint)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(page.title ?? "")
+                                                    .font(.headline)
+                                                    .foregroundStyle(.primary)
+                                                Text("第 \(pageNumber(page.id)) 页 · \(page.template.title)")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer(minLength: 0)
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        .contentShape(Rectangle())
                                     }
-                                    Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundStyle(.tertiary)
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("outline.entry.\(index + 1)")
+                                    .accessibilityLabel("\(page.title ?? "")，第 \(pageNumber(page.id)) 页")
                                 }
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("outline.entry.\(index + 1)")
-                            .accessibilityLabel("\(page.title ?? "")，第 \(pageNumber(page.id)) 页")
+                        }
+
+                        if !pdfEntries.isEmpty {
+                            Section("PDF 目录") {
+                                ForEach(Array(pdfEntries.enumerated()), id: \.element.id) { index, entry in
+                                    Button {
+                                        onSelect(entry.pageID)
+                                        dismiss()
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "doc.text")
+                                                .foregroundStyle(.tint)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(entry.title)
+                                                    .font(.subheadline.weight(entry.depth == 0 ? .semibold : .regular))
+                                                    .foregroundStyle(.primary)
+                                                Text("第 \(entry.pageNumber) 页")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer(minLength: 0)
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        .padding(.leading, CGFloat(max(0, entry.depth)) * 16)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("outline.pdf.\(index + 1)")
+                                    .accessibilityLabel("\(entry.title)，第 \(entry.pageNumber) 页")
+                                }
+                            }
                         }
                     }
                 }

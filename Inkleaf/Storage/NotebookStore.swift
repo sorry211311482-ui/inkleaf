@@ -12,6 +12,8 @@ struct Page: Codable, Identifiable, Hashable {
     var elements: [PageElement] = []
     /// 大纲标题；为空表示未加入大纲。
     var title: String?
+    /// 若该页来自 PDF，记录原 PDF 资源与页码；nil 表示普通纸张页。
+    var pdfSource: PDFPageSource?
     var createdAt: Date
     var modifiedAt: Date
 
@@ -24,7 +26,7 @@ struct Page: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, template, paperFormat, rollHeight, elements, title, createdAt, modifiedAt
+        case id, template, paperFormat, rollHeight, elements, title, pdfSource, createdAt, modifiedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -35,11 +37,17 @@ struct Page: Codable, Identifiable, Hashable {
         rollHeight = try container.decodeIfPresent(CGFloat.self, forKey: .rollHeight)
         elements = try container.decodeIfPresent([PageElement].self, forKey: .elements) ?? []
         title = try container.decodeIfPresent(String.self, forKey: .title)
+        // 旧数据没有 pdfSource，缺失时保持普通纸张页。
+        pdfSource = try container.decodeIfPresent(PDFPageSource.self, forKey: .pdfSource)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
     }
 
     func height(forWidth width: CGFloat) -> CGFloat {
+        // PDF 页保持原文档宽高比，不套用笔记本默认纸张的 A4 比例。
+        if let pdfSource, pdfSource.pageWidth > 0 {
+            return width * (pdfSource.pageHeight / pdfSource.pageWidth)
+        }
         let baseHeight = width / paperFormat.size.aspectRatio
         return paperFormat.size == .roll ? max(baseHeight, rollHeight ?? 0) : baseHeight
     }
@@ -160,6 +168,27 @@ struct NotebookStore {
     func saveImage(_ data: Data, assetID: UUID) throws {
         try FileManager.default.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
         try data.write(to: imageURL(assetID: assetID), options: .atomic)
+    }
+
+    /// 导入的 PDF 原件路径：`assets/<assetID>.pdf`。
+    func pdfURL(assetID: UUID) -> URL {
+        assetsDirectory.appendingPathComponent("\(assetID.uuidString).pdf")
+    }
+
+    /// 把 PDF 原件复制进笔记本；原文件保持不变。
+    func savePDF(from sourceURL: URL, assetID: UUID) throws {
+        try FileManager.default.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
+        let destination = pdfURL(assetID: assetID)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.copyItem(at: sourceURL, to: destination)
+    }
+
+    /// 写入内存中的 PDF 数据（性能测试与单元测试使用）。
+    func savePDF(_ data: Data, assetID: UUID) throws {
+        try FileManager.default.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
+        try data.write(to: pdfURL(assetID: assetID), options: .atomic)
     }
 
     /// 页面缩略图缓存目录。

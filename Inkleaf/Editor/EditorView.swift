@@ -33,6 +33,11 @@ struct EditorView: View {
     @State private var paletteRequest = 0
     @State private var showingSettings = false
     @State private var showingNewPage = false
+    @State private var showingPDFImporter = false
+    @State private var pendingPDFImportPosition: NewPagePosition?
+    @State private var pendingPDFInsertAtEnd = false
+    @State private var pdfPickerItem: PDFImportPickerItem?
+    @State private var pdfImportError: String?
     @State private var showingPages = false
     @State private var showingBookmarks = false
     @State private var showingOutline = false
@@ -94,6 +99,12 @@ struct EditorView: View {
         let pageID: UUID
         var element: TextElement
         var replacesExisting = false
+    }
+
+    /// 从“文件”或测试参数拿到、等待选页的 PDF。
+    private struct PDFImportPickerItem: Identifiable {
+        let id = UUID()
+        let url: URL
     }
 
     init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil) {
@@ -313,12 +324,37 @@ struct EditorView: View {
             Text(message)
         }
 
-        .sheet(isPresented: $showingNewPage) {
-            NewPageSheet { template, position in
-                let page = model.addPage(after: model.currentPageID, template: template,
-                                         atEnd: position == .end)
-                scrollPageID = page.id
+        .sheet(isPresented: $showingNewPage, onDismiss: beginPendingPDFImport) {
+            NewPageSheet(
+                onConfirm: { template, position in
+                    let page = model.addPage(after: model.currentPageID, template: template,
+                                             atEnd: position == .end)
+                    scrollPageID = page.id
+                },
+                onImportPDF: { position in
+                    pendingPDFImportPosition = position
+                }
+            )
+        }
+        .fileImporter(isPresented: $showingPDFImporter, allowedContentTypes: [.pdf]) { result in
+            switch result {
+            case .success(let url):
+                pdfPickerItem = PDFImportPickerItem(url: url)
+            case .failure(let error):
+                pdfImportError = "无法读取 PDF：\(error.localizedDescription)"
             }
+        }
+        .sheet(item: $pdfPickerItem) { item in
+            PDFPagePickerSheet(url: item.url) { pageIndices in
+                insertPDFPages(from: item.url, pageIndices: pageIndices)
+            }
+        }
+        .alert("无法导入 PDF", isPresented: Binding(get: { pdfImportError != nil }, set: { presented in
+            if !presented { pdfImportError = nil }
+        }), presenting: pdfImportError) { _ in
+            Button("好", role: .cancel) {}
+        } message: { message in
+            Text(message)
         }
         .sheet(isPresented: $showingSettings) {
             WritingSettingsSheet(settings: settings)
@@ -500,7 +536,8 @@ struct EditorView: View {
         guard !pages.isEmpty else { return }
         let drawings = model.drawingsForExport(pageIDs: pages.map(\.id))
         let items = pages.map { (page: $0, drawing: drawings[$0.id] ?? PKDrawing(), elements: $0.elements) }
-        let data = PageExporter.pdfData(pages: items, imageURL: model.imageURL(assetID:), width: 1240)
+        let data = PageExporter.pdfData(pages: items, imageURL: model.imageURL(assetID:), width: 1240,
+                                        pdfURL: model.pdfURL(assetID:))
         let name = model.document.name.replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
         try? data.write(to: url, options: .atomic)
@@ -525,7 +562,8 @@ struct EditorView: View {
                 drawing: model.drawingsForExport(pageIDs: [page.id])[page.id] ?? PKDrawing(),
                 elements: page.elements,
                 imageURL: model.imageURL(assetID:),
-                width: 1240
+                width: 1240,
+                pdfURL: model.pdfURL(assetID:)
               )
         else { return }
         let name = model.document.name.replacingOccurrences(of: "/", with: "-")
@@ -557,33 +595,16 @@ struct EditorView: View {
 
     private var pagesScrollView: some View {
         GeometryReader { geometry in
-            let pageWidth = max(1, geometry.size.width - 40)
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                            historyController: textDraft == nil ? controller : nil,
+                           scrollDirection: settings.scrollDirection,
                            scrollEnabled: tools.mode != .transform && tools.mode != .shape
                                && textSelection == nil && selectedImage == nil && activeMixedSelection == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
                            }) {
-                LazyVStack(spacing: 18) {
-                    ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                        pageView(page: page, index: index, width: pageWidth)
-                            .reportEditorPageFrame(page.id)
-                    }
-
-                    Button {
-                        showingNewPage = true
-                    } label: {
-                        Label("添加页面", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 22)
-                            .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .padding(.horizontal, 20)
-                    .accessibilityIdentifier("editor.addPageInline")
-                }
-                .padding(.vertical, 16)
+                pagesContent(in: geometry.size)
             }
         }
         .onChange(of: scrollPageID) { _, pageID in
@@ -594,6 +615,47 @@ struct EditorView: View {
             if pageID != textSelection?.pageID { textSelection = nil }
             if pageID != imageSelection?.pageID { imageSelection = nil }
         }
+    }
+
+    @ViewBuilder
+    private func pagesContent(in size: CGSize) -> some View {
+        switch settings.scrollDirection {
+        case .vertical:
+            LazyVStack(spacing: 18) {
+                ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                    pageView(page: page, index: index, width: max(1, size.width - 40))
+                        .reportEditorPageFrame(page.id)
+                }
+
+                Button {
+                    showingNewPage = true
+                } label: {
+                    Label("添加页面", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 22)
+                        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .padding(.horizontal, 20)
+                .accessibilityIdentifier("editor.addPageInline")
+            }
+            .padding(.vertical, 16)
+        case .horizontal:
+            LazyHStack(spacing: 0) {
+                ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                    pageView(page: page, index: index, width: horizontalPageWidth(for: page, in: size))
+                        .reportEditorPageFrame(page.id)
+                        .frame(width: max(1, size.width), height: max(1, size.height))
+                }
+            }
+        }
+    }
+
+    /// 横向翻页时按宽高比把整页放进槽位，四周留出边距。
+    private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
+        let maximumWidth = max(1, size.width - 40)
+        let maximumHeight = max(1, size.height - 40)
+        let aspectRatio = page.pdfSource?.aspectRatio ?? page.paperFormat.size.aspectRatio
+        return max(1, min(maximumWidth, maximumHeight * aspectRatio))
     }
 
     private var currentPageIndex: Int {
@@ -610,6 +672,57 @@ struct EditorView: View {
         let lower = max(0, currentPageIndex - 1)
         let upper = min(count - 1, currentPageIndex + 1)
         return Set(model.pages[lower...upper].map(\.id))
+    }
+
+    /// 测试专用：直接指定 PDF 路径，跳过不可控的系统“文件”面板。
+    private var testPDFImportPath: String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-testImportPDFPath"),
+              arguments.indices.contains(index + 1)
+        else { return nil }
+        return arguments[index + 1]
+    }
+
+    /// “添加页面”面板关闭后再弹出文件选择或选页面板，避免两个 sheet 互相抢占。
+    private func beginPendingPDFImport() {
+        guard let position = pendingPDFImportPosition else { return }
+        pendingPDFImportPosition = nil
+        pendingPDFInsertAtEnd = position == .end
+
+        if let path = testPDFImportPath {
+            pdfPickerItem = PDFImportPickerItem(url: URL(fileURLWithPath: path))
+        } else {
+            showingPDFImporter = true
+        }
+    }
+
+    private func insertPDFPages(from url: URL, pageIndices: [Int]) {
+        do {
+            let inserted = try model.insertPDFPages(
+                from: url,
+                pageIndices: pageIndices,
+                after: model.currentPageID,
+                atEnd: pendingPDFInsertAtEnd
+            )
+            pendingPDFInsertAtEnd = false
+            if let first = inserted.first {
+                withAnimation { scrollPageID = first.id }
+            }
+        } catch {
+            pendingPDFInsertAtEnd = false
+            pdfImportError = (error as? LocalizedError)?.errorDescription
+                ?? "无法导入 PDF：\(error.localizedDescription)"
+        }
+    }
+
+    /// 套索、形状、文本、图片等编辑模式下，链接不应抢走画布手势。
+    private var pdfLinkClicksEnabled: Bool {
+        switch tools.mode {
+        case .lasso, .transform, .shape, .text, .image:
+            return false
+        case .ink, .eraser:
+            return true
+        }
     }
 
     private func pageView(page: Page, index: Int, width: CGFloat) -> some View {
@@ -632,7 +745,26 @@ struct EditorView: View {
                 .accessibilityValue(page.template.title)
                 .accessibilityIdentifier("editor.page.\(index + 1)")
 
-            if isActive {
+            if let source = page.pdfSource {
+                let pdfURL = model.pdfURL(assetID: source.assetID)
+                if isActive {
+                    // 活跃页：CATiledLayer 矢量背景；缩放到 400% 时按新倍率重绘。
+                    PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom)
+                        .frame(width: pageSize.width, height: pageSize.height)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .accessibilityIdentifier("editor.pdf.page.\(index + 1)")
+                } else {
+                    // 非活跃页：只显示轻量缩略图；不在 200 页上挂载 200 个 PDFPageView。
+                    PDFThumbnailView(url: pdfURL, pageIndex: source.pageIndex, size: pageSize)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    if let preview = model.previewImage(for: page.id) {
+                        Image(uiImage: preview)
+                            .resizable()
+                            .frame(width: pageSize.width, height: pageSize.height)
+                            .clipped()
+                    }
+                }
+            } else if isActive {
                 PaperBackground(template: page.template, color: page.paperFormat.color)
             } else if let preview = model.previewImage(for: page.id) {
                 Image(uiImage: preview)
@@ -680,6 +812,27 @@ struct EditorView: View {
                 .onAppear { model.ensureDrawingLoaded(page.id) }
                 .onDisappear {
                     model.capturePreview(for: page.id, pageSize: pageSize)
+                }
+
+                // PDF 自带的内部 / 外部链接覆盖在页面之上；空白区域不参与命中，
+                // 因此不影响书写与滚动。
+                if page.pdfSource != nil {
+                    let links = PDFLinkExtractor.links(
+                        for: page,
+                        in: model.pages,
+                        pageSize: pageSize,
+                        pdfURL: { model.pdfURL(assetID: $0) }
+                    )
+                    if !links.isEmpty {
+                        PDFLinkOverlayView(
+                            links: links,
+                            pageSize: pageSize,
+                            isEnabled: pdfLinkClicksEnabled,
+                            onJumpToPage: { target in
+                                withAnimation { scrollPageID = target }
+                            }
+                        )
+                    }
                 }
             }
 
@@ -1551,6 +1704,7 @@ struct NewPageSheet: View {
     @State private var template: PaperTemplate = .lined
     @State private var position: NewPagePosition = .afterCurrent
     let onConfirm: (PaperTemplate, NewPagePosition) -> Void
+    let onImportPDF: (NewPagePosition) -> Void
 
     var body: some View {
         NavigationStack {
@@ -1583,6 +1737,16 @@ struct NewPageSheet: View {
                         }
                         .accessibilityIdentifier("newPage.position.\(option.rawValue)")
                     }
+                }
+
+                Section("PDF") {
+                    Button {
+                        onImportPDF(position)
+                        dismiss()
+                    } label: {
+                        Label("从 PDF 导入…", systemImage: "doc.badge.plus")
+                    }
+                    .accessibilityIdentifier("newPage.importPDF")
                 }
             }
             .navigationTitle("添加页面")
@@ -1650,6 +1814,16 @@ struct WritingSettingsSheet: View {
                         }
                     }
                     .accessibilityIdentifier("settings.pencilDoubleTap")
+                }
+
+                Section("阅读与翻页") {
+                    Picker("滚动方向", selection: $settings.scrollDirection) {
+                        ForEach(ScrollDirection.allCases) { direction in
+                            Text(direction.title).tag(direction)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.scrollDirection")
                 }
             }
             .navigationTitle("书写设置")
