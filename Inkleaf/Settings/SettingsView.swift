@@ -52,6 +52,16 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.appearance")
                 }
+
+                Section("阅读与翻页") {
+                    Picker("滚动方向", selection: $settings.scrollDirection) {
+                        ForEach(ScrollDirection.allCases) { direction in
+                            Text(direction.title).tag(direction)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.scrollDirection")
+                }
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)

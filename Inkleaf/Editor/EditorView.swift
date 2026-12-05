@@ -557,33 +557,16 @@ struct EditorView: View {
 
     private var pagesScrollView: some View {
         GeometryReader { geometry in
-            let pageWidth = max(1, geometry.size.width - 40)
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                            historyController: textDraft == nil ? controller : nil,
+                           scrollDirection: settings.scrollDirection,
                            scrollEnabled: tools.mode != .transform && tools.mode != .shape
                                && textSelection == nil && selectedImage == nil && activeMixedSelection == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
                            }) {
-                LazyVStack(spacing: 18) {
-                    ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                        pageView(page: page, index: index, width: pageWidth)
-                            .reportEditorPageFrame(page.id)
-                    }
-
-                    Button {
-                        showingNewPage = true
-                    } label: {
-                        Label("添加页面", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 22)
-                            .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .padding(.horizontal, 20)
-                    .accessibilityIdentifier("editor.addPageInline")
-                }
-                .padding(.vertical, 16)
+                pagesContent(in: geometry.size)
             }
         }
         .onChange(of: scrollPageID) { _, pageID in
@@ -594,6 +577,46 @@ struct EditorView: View {
             if pageID != textSelection?.pageID { textSelection = nil }
             if pageID != imageSelection?.pageID { imageSelection = nil }
         }
+    }
+
+    @ViewBuilder
+    private func pagesContent(in size: CGSize) -> some View {
+        switch settings.scrollDirection {
+        case .vertical:
+            LazyVStack(spacing: 18) {
+                ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                    pageView(page: page, index: index, width: max(1, size.width - 40))
+                        .reportEditorPageFrame(page.id)
+                }
+
+                Button {
+                    showingNewPage = true
+                } label: {
+                    Label("添加页面", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 22)
+                        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .padding(.horizontal, 20)
+                .accessibilityIdentifier("editor.addPageInline")
+            }
+            .padding(.vertical, 16)
+        case .horizontal:
+            LazyHStack(spacing: 0) {
+                ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                    pageView(page: page, index: index, width: horizontalPageWidth(for: page, in: size))
+                        .reportEditorPageFrame(page.id)
+                        .frame(width: max(1, size.width), height: max(1, size.height))
+                }
+            }
+        }
+    }
+
+    /// 横向翻页时按宽高比把整页放进槽位，四周留出边距。
+    private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
+        let maximumWidth = max(1, size.width - 40)
+        let maximumHeight = max(1, size.height - 40)
+        return max(1, min(maximumWidth, maximumHeight * page.paperFormat.size.aspectRatio))
     }
 
     private var currentPageIndex: Int {
@@ -1650,6 +1673,16 @@ struct WritingSettingsSheet: View {
                         }
                     }
                     .accessibilityIdentifier("settings.pencilDoubleTap")
+                }
+
+                Section("阅读与翻页") {
+                    Picker("滚动方向", selection: $settings.scrollDirection) {
+                        ForEach(ScrollDirection.allCases) { direction in
+                            Text(direction.title).tag(direction)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.scrollDirection")
                 }
             }
             .navigationTitle("书写设置")

@@ -29,6 +29,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     @Binding var zoom: CGFloat
     let canvasViewport: CanvasViewport
     let historyController: CanvasController?
+    let scrollDirection: ScrollDirection
     let scrollEnabled: Bool
     let fingerDrawingEnabled: Bool
     var onThreeFingerSwipeDown: (() -> Void)?
@@ -43,7 +44,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         controller.onZoomChanged = { zoom = $0 }
         controller.canvasViewport = canvasViewport
         controller.historyController = historyController
-        controller.update(content: content(), pageID: pageID, scrollEnabled: scrollEnabled,
+        controller.update(content: content(), pageID: pageID, scrollDirection: scrollDirection,
+                          scrollEnabled: scrollEnabled,
                           fingerDrawingEnabled: fingerDrawingEnabled,
                           onThreeFingerSwipeDown: onThreeFingerSwipeDown)
     }
@@ -74,6 +76,9 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private var bindingPageID: UUID?
         private var visiblePageID: UUID?
         private var requestedPageID: UUID?
+        private var scrollDirection: ScrollDirection = .vertical
+        private var hostWidthConstraint: NSLayoutConstraint!
+        private var hostHeightConstraint: NSLayoutConstraint!
 
         init(content: Content) {
             host = UIHostingController(rootView: DocumentContent(content: content, onPageFramesChanged: { _ in }))
@@ -110,12 +115,14 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             host.view.backgroundColor = .clear
             host.view.translatesAutoresizingMaskIntoConstraints = false
             scroll.addSubview(host.view)
+            hostWidthConstraint = host.view.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
+            hostHeightConstraint = host.view.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
             NSLayoutConstraint.activate([
                 host.view.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
                 host.view.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
                 host.view.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
                 host.view.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-                host.view.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
+                hostWidthConstraint
             ])
             host.didMove(toParent: self)
         }
@@ -155,13 +162,24 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
             centerDocument()
+            updatePagingEnabled()
             applyRequestedPage()
             canvasViewport?.updateDrawingRegions()
         }
 
-        func update(content: Content, pageID: UUID?, scrollEnabled: Bool, fingerDrawingEnabled: Bool,
+        func update(content: Content, pageID: UUID?, scrollDirection: ScrollDirection,
+                    scrollEnabled: Bool, fingerDrawingEnabled: Bool,
                     onThreeFingerSwipeDown: (() -> Void)?) {
             self.onThreeFingerSwipeDown = onThreeFingerSwipeDown
+            if scrollDirection != self.scrollDirection {
+                loadViewIfNeeded()
+                self.scrollDirection = scrollDirection
+                hostWidthConstraint.isActive = scrollDirection == .vertical
+                hostHeightConstraint.isActive = scrollDirection == .horizontal
+                updatePagingEnabled()
+                pageFrames = [:]
+                requestedPageID = pageID ?? visiblePageID
+            }
             if pageID != bindingPageID {
                 bindingPageID = pageID
                 if pageID != visiblePageID { requestedPageID = pageID }
@@ -174,7 +192,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 let previousFrame = visiblePageID.flatMap { self.pageFrames[$0] }
                 pageFrames = frames
                 if requestedPageID == nil, let visiblePageID, let previousFrame,
-                   let frame = frames[visiblePageID], abs(frame.minY - previousFrame.minY) > 1 {
+                   let frame = frames[visiblePageID],
+                   abs(frame.minX - previousFrame.minX) > 1 || abs(frame.minY - previousFrame.minY) > 1 {
                     requestedPageID = visiblePageID
                 }
                 applyRequestedPage()
@@ -192,6 +211,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             centerDocument()
+            updatePagingEnabled()
             canvasViewport?.updateDrawingRegions()
             reportVisiblePage()
         }
@@ -214,12 +234,26 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             }
         }
 
+        private func updatePagingEnabled() {
+            scroll.isPagingEnabled = scrollDirection == .horizontal && scroll.zoomScale <= 1.01
+        }
+
         private func applyRequestedPage() {
             guard let id = requestedPageID, let frame = pageFrames[id], scroll.bounds.height > 0,
-                  frame.maxY * scroll.zoomScale <= scroll.contentSize.height + 1 else { return }
-            let maximumY = max(0, scroll.contentSize.height - scroll.bounds.height)
-            let offset = CGPoint(x: scroll.contentOffset.x, y: min(frame.minY * scroll.zoomScale, maximumY))
-            scroll.setContentOffset(offset, animated: false)
+                  scroll.bounds.width > 0 else { return }
+            switch scrollDirection {
+            case .vertical:
+                guard frame.maxY * scroll.zoomScale <= scroll.contentSize.height + 1 else { return }
+                let maximumY = max(0, scroll.contentSize.height - scroll.bounds.height)
+                let offset = CGPoint(x: scroll.contentOffset.x, y: min(frame.minY * scroll.zoomScale, maximumY))
+                scroll.setContentOffset(offset, animated: false)
+            case .horizontal:
+                guard frame.maxX * scroll.zoomScale <= scroll.contentSize.width + 1 else { return }
+                let maximumX = max(0, scroll.contentSize.width - scroll.bounds.width)
+                let centeredX = frame.midX * scroll.zoomScale - scroll.bounds.width / 2
+                let offset = CGPoint(x: min(max(0, centeredX), maximumX), y: scroll.contentOffset.y)
+                scroll.setContentOffset(offset, animated: false)
+            }
             visiblePageID = id
             requestedPageID = nil
         }
@@ -227,10 +261,17 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private func reportVisiblePage() {
             guard requestedPageID == nil else { return }
             let center = CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY)
-            let readingY = scroll.convert(center, to: host.view).y
-            guard let id = pageFrames.min(by: {
-                abs($0.value.midY - readingY) < abs($1.value.midY - readingY)
-            })?.key, id != visiblePageID else { return }
+            let reading = scroll.convert(center, to: host.view)
+            let id = pageFrames.min(by: {
+                let first = scrollDirection == .vertical
+                    ? abs($0.value.midY - reading.y)
+                    : abs($0.value.midX - reading.x)
+                let second = scrollDirection == .vertical
+                    ? abs($1.value.midY - reading.y)
+                    : abs($1.value.midX - reading.x)
+                return first < second
+            })?.key
+            guard let id, id != visiblePageID else { return }
             visiblePageID = id
             DispatchQueue.main.async { [weak self] in
                 guard let self, visiblePageID == id, requestedPageID == nil else { return }
