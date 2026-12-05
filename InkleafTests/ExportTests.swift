@@ -45,7 +45,8 @@ final class ExportTests: XCTestCase {
         ))
         let image = try XCTUnwrap(UIImage(data: data))
 
-        XCTAssertEqual(image.size.width, 600, accuracy: 1)
+        // PNG 没有 scale 元数据，解码后 size 为像素尺寸：600pt × 2x = 1200px。
+        XCTAssertEqual(image.size.width, 1200, accuracy: 1)
         XCTAssertGreaterThan(darkPixelCount(in: image), 0, "导出的图片应包含笔迹")
     }
 
