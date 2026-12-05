@@ -33,6 +33,9 @@ struct EditorView: View {
     @State private var findHighlight: FindMatch?
     @State private var paletteRequest = 0
     @State private var showingSettings = false
+    @State private var showingMoreMenu = false
+    @State private var showingGotoPage = false
+    @State private var gotoPageText = ""
     @State private var showingNewPage = false
     @State private var showingPDFImporter = false
     @State private var pendingPDFImportPosition: NewPagePosition?
@@ -248,6 +251,16 @@ struct EditorView: View {
                     Label("设置", systemImage: "slider.horizontal.3")
                 }
                 .accessibilityIdentifier("editor.settings")
+
+                Button {
+                    showingMoreMenu = true
+                } label: {
+                    Label("更多", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("editor.more")
+                .popover(isPresented: $showingMoreMenu, arrowEdge: .top) {
+                    moreMenuContent
+                }
             }
         }
         .toolbar(isFocusMode ? .hidden : .visible, for: .navigationBar)
@@ -357,6 +370,11 @@ struct EditorView: View {
             Button("好", role: .cancel) {}
         } message: { message in
             Text(message)
+        }
+        .sheet(isPresented: $showingGotoPage) {
+            GotoPageSheet(pageText: $gotoPageText, pageCount: model.pages.count) { number in
+                jumpToPage(number)
+            }
         }
         .sheet(isPresented: $showingSettings) {
             WritingSettingsSheet(settings: settings)
@@ -546,6 +564,93 @@ struct EditorView: View {
         let match = findMatches[findIndex]
         scrollPageID = match.pageID
         findHighlight = match
+    }
+
+    // MARK: 更多菜单
+
+    private var currentMorePageID: UUID? {
+        scrollPageID ?? model.currentPageID
+    }
+
+    @ViewBuilder
+    private var moreMenuContent: some View {
+        if let pageID = currentMorePageID, let index = model.index(of: pageID) {
+            EditorMoreMenuView(
+                model: model,
+                pageID: pageID,
+                pageNumber: index + 1,
+                pageCount: model.pages.count,
+                settings: settings,
+                onToggleBookmark: { model.toggleBookmark(pageID) },
+                onDuplicatePage: {
+                    duplicateCurrentPage()
+                    showingMoreMenu = false
+                },
+                onAddToOutline: {
+                    closeMoreMenuThen {
+                        outlineTitleDraft = model.pages.indices.contains(index)
+                            ? (model.pages[index].title ?? "")
+                            : ""
+                        showingOutlineTitle = true
+                    }
+                },
+                onScrollDirectionChange: { settings.scrollDirection = $0 },
+                onOpenSettings: {
+                    closeMoreMenuThen { showingSettings = true }
+                },
+                onChangeTemplate: { template in
+                    model.setTemplate(template, for: pageID)
+                },
+                onGotoPage: {
+                    closeMoreMenuThen {
+                        gotoPageText = ""
+                        showingGotoPage = true
+                    }
+                },
+                onClearPage: {
+                    clearCurrentPageInk()
+                    showingMoreMenu = false
+                },
+                onDeletePage: {
+                    deleteCurrentPage()
+                    showingMoreMenu = false
+                }
+            )
+        }
+    }
+
+    private func closeMoreMenuThen(_ action: @escaping () -> Void) {
+        showingMoreMenu = false
+        DispatchQueue.main.async(execute: action)
+    }
+
+    private func duplicateCurrentPage() {
+        guard let pageID = currentMorePageID, let copy = model.duplicatePage(pageID) else { return }
+        scrollPageID = copy.id
+    }
+
+    private func deleteCurrentPage() {
+        guard model.pages.count > 1, let pageID = currentMorePageID else { return }
+        model.deletePage(pageID)
+        if let newPageID = model.currentPageID {
+            scrollPageID = newPageID
+        }
+    }
+
+    /// 清空当前页笔迹；同时直接更新活跃 PKCanvasView，让屏幕上的墨迹立即消失。
+    private func clearCurrentPageInk() {
+        guard let pageID = currentMorePageID else { return }
+        model.clearPageInk(pageID)
+        if let canvas = canvasViewport.canvas(for: pageID) {
+            canvas.drawing = PKDrawing()
+            controller.canvas = canvas
+            controller.bump()
+        }
+    }
+
+    private func jumpToPage(_ number: Int) {
+        guard model.pages.indices.contains(number - 1) else { return }
+        withAnimation { scrollPageID = model.pages[number - 1].id }
     }
 
     // MARK: 导出
