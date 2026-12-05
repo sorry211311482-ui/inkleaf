@@ -1299,7 +1299,8 @@
       "分别在横屏、竖屏与分屏窄宽下检查悬浮胶囊不重叠、不遮挡页面顶部内容",
       "进入全屏专注模式，确认顶部栏与双悬浮胶囊一并隐藏，退出后完整恢复"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5）：新增 FloatingToolBar，彻底移除底部工具栏，顶部左侧为独立撤销/重做悬浮胶囊、右侧为可横向滚动主胶囊，配深炭黑/中性浅灰画布背景；FloatingToolBarUITests（3/3）、横竖屏与专注模式回归及全量 69/69 UI 测试全部通过。"
   },
   {
     "id": 109,
@@ -1310,7 +1311,8 @@
       "直接点击悬浮胶囊中的快捷颜色圆点（黑、蓝、红、绿、橙），确认选中态有高亮外圈且落笔立即变色",
       "点击颜色面板入口仍可打开完整调色盘与最近使用颜色"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5）：FloatingToolBar 内联三档笔粗横线（tool.quickWidth.thin/medium/thick）与五种常用色点（tool.quickColor.black/blue/red/green/orange），保留原 tool.width/tool.color 与收藏笔；FloatingToolBarUITests 与全量 117/117 单测通过。"
   },
   {
     "id": 110,
