@@ -193,24 +193,35 @@ final class EditorMoreMenuUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
                        "当前页模板应实时变为方格")
 
-        let gotoPage = app.buttons["editor.more.gotoPage"]
-        XCTAssertTrue(gotoPage.waitForExistence(timeout: 5))
-        gotoPage.tap()
-
-        let field = app.textFields["editor.gotoPage.field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "应弹出输入页码表单")
+        let field = app.textFields["editor.more.gotoPage.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "前往页面行应内置页码输入框")
         field.tap()
         field.typeText("1")
 
-        let confirm = app.buttons["editor.gotoPage.confirm"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let go = app.buttons["editor.more.gotoPage.go"].firstMatch
+        XCTAssertTrue(go.waitForExistence(timeout: 5))
         let enabled = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isEnabled == true"),
-            object: confirm
+            object: go
         )
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 3), .completed)
-        confirm.tap()
+
+        // iPad 的 numberPad 为浮动键盘，先收起键盘再点击行内“跳转”。
+        let hideKeyboard = app.buttons["Hide keyboard"].firstMatch
+        if hideKeyboard.waitForExistence(timeout: 2) {
+            hideKeyboard.tap()
+        }
+        let hittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isHittable == true"),
+            object: go
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 3), .completed)
+        go.tap()
         waitForPageIndicator("第 1 页，共 2 页", in: app)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["editor.more.pageHeader"].exists,
+            "行内跳转后更多气泡应收起"
+        )
     }
 
     // MARK: - #112 清除笔迹与删除页面
@@ -223,7 +234,7 @@ final class EditorMoreMenuUITests: XCTestCase {
         duplicateCurrentPage(in: app)
 
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-        Thread.sleep(forTimeInterval: 0.5)
+        Thread.sleep(forTimeInterval: 2.5)
         let before = darkPixelCount(around: center)
 
         center.withOffset(CGVector(dx: -55, dy: 0))
