@@ -17,6 +17,7 @@ final class PDFDocumentCache {
         var width: Int
         var height: Int
         var scale: Int
+        var rotation: Int
     }
 
     static let defaultDocumentLimit = 4
@@ -86,14 +87,16 @@ final class PDFDocumentCache {
     }
 
     /// 仅读取已缓存的缩略图，不阻塞主线程离屏渲染。
-    func cachedThumbnail(for url: URL, pageIndex: Int, size: CGSize, scale: CGFloat = 1) -> UIImage? {
+    func cachedThumbnail(for url: URL, pageIndex: Int, size: CGSize, scale: CGFloat = 1,
+                         extraRotation: Int = 0) -> UIImage? {
         guard size.width > 0, size.height > 0, scale > 0, pageIndex >= 0 else { return nil }
         let key = ThumbnailKey(
             url: url,
             pageIndex: pageIndex,
             width: Int(size.width.rounded()),
             height: Int(size.height.rounded()),
-            scale: Int((scale * 100).rounded())
+            scale: Int((scale * 100).rounded()),
+            rotation: Page.normalizedRotation(extraRotation)
         )
         lock.lock()
         defer { lock.unlock() }
@@ -105,14 +108,17 @@ final class PDFDocumentCache {
     }
 
     /// 离屏渲染并缓存一页缩略图。`size` 为显示点尺寸，`scale` 为像素倍率。
-    func thumbnail(for url: URL, pageIndex: Int, size: CGSize, scale: CGFloat = 1) -> UIImage? {
+    func thumbnail(for url: URL, pageIndex: Int, size: CGSize, scale: CGFloat = 1,
+                   extraRotation: Int = 0) -> UIImage? {
         guard size.width > 0, size.height > 0, scale > 0, pageIndex >= 0 else { return nil }
+        let rotation = Page.normalizedRotation(extraRotation)
         let key = ThumbnailKey(
             url: url,
             pageIndex: pageIndex,
             width: Int(size.width.rounded()),
             height: Int(size.height.rounded()),
-            scale: Int((scale * 100).rounded())
+            scale: Int((scale * 100).rounded()),
+            rotation: rotation
         )
 
         lock.lock()
@@ -124,7 +130,8 @@ final class PDFDocumentCache {
         lock.unlock()
 
         guard let page = page(at: url, index: pageIndex),
-              let image = PDFPageRenderer.render(page: page, size: size, scale: scale)
+              let image = PDFPageRenderer.render(page: page, size: size, scale: scale,
+                                                 extraRotation: rotation)
         else { return nil }
 
         lock.lock()

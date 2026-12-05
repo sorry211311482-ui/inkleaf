@@ -13,7 +13,10 @@ final class EditorModel {
     private static let previewLimit = 10
 
     let notebookID: UUID
-    private let paperFormat: PaperFormat
+    /// 笔记本创建时选择的默认纸张模板；自动加页始终使用它。
+    let defaultTemplate: PaperTemplate
+    /// 笔记本的纸张格式（尺寸 / 颜色），自动加页与 PDF 插入页共用。
+    let paperFormat: PaperFormat
     private(set) var document: NotebookDocument
     private(set) var drawings: [UUID: PKDrawing] = [:]
     private(set) var currentPageID: UUID?
@@ -40,6 +43,7 @@ final class EditorModel {
         loadDrawings: Bool = true
     ) {
         self.notebookID = notebook.id
+        self.defaultTemplate = notebook.paper
         self.paperFormat = notebook.paperFormat
         self.loadsLazily = !loadDrawings
         let resolvedStore = store ?? NotebookStore(notebookID: notebook.id)
@@ -277,6 +281,14 @@ final class EditorModel {
         scheduleSave()
     }
 
+    /// 清空指定页的全部笔迹，并持久化到 `pages/<id>.drawing`。
+    func clearPageInk(_ pageID: UUID) {
+        guard index(of: pageID) != nil else { return }
+        previews[pageID] = nil
+        previewLRU.removeAll { $0 == pageID }
+        updateDrawing(PKDrawing(), pageID: pageID)
+    }
+
     func setCurrentPage(_ pageID: UUID) {
         guard currentPageID != pageID else { return }
         currentPageID = pageID
@@ -415,6 +427,28 @@ final class EditorModel {
         return page
     }
 
+    /// 按笔记本创建时的默认设置新增页面。
+    ///
+    /// 与 `addPage(after:template:atEnd:)` 不同，这里忽略当前页被临时改过的模板或
+    /// PDF 来源，始终使用 `defaultTemplate` 与 `paperFormat`，满足“滑过末页自动加页”
+    /// 与 GoodNotes 一致的默认纸张行为。
+    @discardableResult
+    func addDefaultPage(atEnd: Bool = true) -> Page {
+        let page = Page(template: defaultTemplate, paperFormat: paperFormat)
+        if !atEnd, let current = currentPageID, let index = index(of: current) {
+            document.pages.insert(page, at: index + 1)
+        } else {
+            document.pages.append(page)
+        }
+        drawings[page.id] = PKDrawing()
+        drawingBytes[page.id] = max(1, PKDrawing().dataRepresentation().count * 4)
+        touchDrawing(page.id)
+        currentPageID = page.id
+        document.lastOpenedPageID = page.id
+        markStructureChanged()
+        return page
+    }
+
     /// 删除页面；至少保留一页。
     func deletePage(_ pageID: UUID) {
         guard document.pages.count > 1,
@@ -471,6 +505,18 @@ final class EditorModel {
         guard let index = index(of: pageID) else { return }
         document.pages[index].template = template
         document.pages[index].modifiedAt = Date()
+        markStructureChanged()
+    }
+
+    /// 顺时针或逆时针旋转当前页 90°，清理预览缓存并持久化。
+    func rotatePage(_ pageID: UUID, clockwise: Bool = true) {
+        guard let index = index(of: pageID) else { return }
+        let delta = clockwise ? 90 : 270
+        document.pages[index].rotationDegrees =
+            (document.pages[index].rotationDegrees + delta) % 360
+        document.pages[index].modifiedAt = Date()
+        previews[pageID] = nil
+        previewLRU.removeAll { $0 == pageID }
         markStructureChanged()
     }
 

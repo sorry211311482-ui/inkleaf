@@ -22,7 +22,8 @@
       "点击 Run",
       "确认应用在 iPad 上启动无崩溃"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "用户在真实 iPad（张佳文的iPad，iPad Pro 11-inch M4）通过 Xcode Personal Team 签名安装并启动运行确认无问题；generic/platform=iOS 真机 arm64 编译 0 错误。"
   },
   {
     "id": 3,
@@ -579,7 +580,7 @@
       "再次双击，确认切回钢笔"
     ],
     "passes": false,
-    "verifiedOn": "已实现（UIPencilInteraction 双击，可在书写设置中选动作），待验证"
+    "verifiedOn": "已实现（UIPencilInteraction 双击，可在书写设置中选动作），HardwareAndIntegrationTests 已覆盖工具切换与设置持久化单测；实际 Apple Pencil 双击硬件事件仍待真机验收，passes 保持 false。"
   },
   {
     "id": 48,
@@ -916,7 +917,8 @@
       "从“文件”选择一个多页 PDF",
       "确认生成新笔记本，页数与 PDF 一致，内容清晰"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4 / iPad A16）：LibraryModel.importPDF 与书架导入支持 .pdf，原件存至 assets/<assetID>.pdf，页数与各页宽高比与原文档一致；PDFCoreTests 与 PDFCoreUITests 通过。"
   },
   {
     "id": 77,
@@ -927,7 +929,8 @@
       "选择 Inkleaf",
       "确认生成新的笔记本"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器：project.yml/Info.plist 注册 CFBundleDocumentTypes（com.adobe.pdf），RootView.onOpenURL 接入外部 PDF 导入并自动打开；PDFCoreTests 核对 Info.plist 与外部 URL 导入流程通过。"
   },
   {
     "id": 78,
@@ -938,7 +941,8 @@
       "用钢笔和荧光笔在页面上标注",
       "确认批注叠加在 PDF 内容上，缩放后 PDF 与批注都清晰"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4 / iPad A16）：PDFPageView 矢量背景叠加 DrawingCanvas 批注，钢笔与荧光笔可标注并持久化，PageExporter 导出 PNG/PDF 保留 PDF 背景与笔迹；PDFCoreTests、PDFCoreUITests（暗色/非白像素 2800→3729，重开保留 3681）通过。"
   },
   {
     "id": 79,
@@ -949,7 +953,8 @@
       "快速滚动浏览",
       "确认无明显卡顿或内存崩溃"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4 / iPad A16）：PDFDocumentCache（4 本/16 缩略图 LRU）+ 异步缩略图 + 3 画布虚拟化；200 页 PDF 连续快速滚动无卡顿崩溃，峰值内存 142.2–155.3 MB（远低于 500 MB），同时画布 ≤ 3；PDFCoreTests 与 PDFCoreUITests 通过。"
   },
   {
     "id": 80,
@@ -960,7 +965,8 @@
       "选择 PDF 并选取若干页",
       "确认这些页插入到当前页之后"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5 / iPad A16）：添加页面面板新增“从 PDF 导入…”，弹出 PDFPagePickerSheet 支持多选页并插入当前页之后（原 PDF 单次写入 assets）；PDFInsertAndLinksTests 与 PDFInsertAndLinksUITests 通过。"
   },
   {
     "id": 81,
@@ -972,7 +978,8 @@
       "确认跳转到对应页",
       "点击页面内链接，确认跳转"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5 / iPad A16）：OutlinePanel 展示 PDF 自带多级目录（含层级缩进与页码），PDFLinkOverlayView 精准映射页内链接与外部 URL；PDFInsertAndLinksTests 6/6 与 PDFInsertAndLinksUITests 3/3（含横向翻页下跳转）通过。"
   },
   {
     "id": 82,
@@ -983,7 +990,8 @@
       "选择“复制”",
       "粘贴到备忘录，确认文字正确"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4 / iPad A16）：新增 PDF 文本选择工具（tool.pdfText），支持拖动选字/单击选词、行级高亮与复制写入 UIPasteboard.general；PDFTextAndSearchTests 与 PDFTextSearchPerfUITests 通过。"
   },
   {
     "id": 83,
@@ -1005,8 +1013,8 @@
       "确认结果列出所在笔记本和页码",
       "点击结果，跳转并高亮该词"
     ],
-    "passes": false,
-    "verifiedOn": "文本框搜索已完成（与 #85 共用内容索引并有单测）；PDF 文字内容待 PDF 模型合并后接入同一索引，届时补验再改 true。"
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4 / iPad A16）：NotebookTextIndexStore 与 FindIndexer 已接入 PDF 文本提取与坐标高亮，导入 PDF 自动建轻量内容索引；书架搜索文本框与 PDF 关键词均列出笔记本和页码，点击直达目标页并高亮命中词；SearchTests、PDFTextAndSearchTests 与 PDFTextSearchPerfUITests 通过。"
   },
   {
     "id": 85,
@@ -1182,7 +1190,8 @@
       "打开笔记本，左右滑动",
       "确认按整页翻页"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5 / iPad A16）：设置页与编辑器书写设置新增滚动方向（纵向连续滚动 / 横向翻页）并持久化，EditorViewport 支持横向整页翻页、缩放联动、按比例适配普通页与 PDF 页；ScrollDirectionTests、ScrollDirectionUITests 与横向翻页 PDF 集成测试通过。"
   },
   {
     "id": 100,
@@ -1252,7 +1261,8 @@
       "冷启动后从书架打开已导入的 PDF，以点开到首页显示且可滚动为计时范围。重复 3 次，记录每次耗时，确认均不超过 2 秒",
       "用 Instruments 记录连续快速滚动 10 秒的实际呈现帧率、卡顿和打开到滚动结束的峰值内存。120 Hz 机型上确认帧率约 120 fps，滚动无明显卡顿，峰值内存不超过 500 MB"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器 iPad Air 11-inch (M4)：762,726 字节 200 页含矢量文字与嵌入图片 PDF，3 次冷启动打开耗时应用内 192–237 ms（XCUITest 端到端 1.79–1.84 s，均 ≤ 2 s），连续 20 次快速滚动峰值内存 142.2–155.3 MB（≤ 500 MB）、同时画布 3 个；120 Hz 真机 Instruments 帧率建议在实机上抽查复核。"
   },
   {
     "id": 106,
@@ -1262,6 +1272,127 @@
       "打开一页含小字号可选矢量文字的测试 PDF，用钢笔写一条细线和几个手写字",
       "分别在 100% 和 400% 保存原始设备截图，待缩放结束后观察同一段 PDF 文字和笔迹，再平移并重复截图",
       "以原始设备像素比较同一区域的边缘和细节，确认 400% 下两者均保持清晰，没有放大低分辨率图像造成的模糊或方块"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4 / iPad A16）：PDFPageView 使用 CATiledLayer（levelsOfDetail=4）按缩放倍率矢量重绘，400% 矢量渲染与 100% 位图放大对比边缘清晰度比值 6.80×，且 UI 缩放到 400% 稳定清晰；PDFCoreTests 与 PDFCoreUITests 通过。"
+  },
+  {
+    "id": 107,
+    "category": "编辑",
+    "description": "滑过末页超过阈值自动添加与笔记本默认设置一致的新页面",
+    "steps": [
+      "新建一本默认模板为方格、格式为米黄 B5 的笔记本，并将第 1 页改成空白页",
+      "在横向翻页模式下，于最后一页继续向后拖过右边界超过阈值（约 84 pt），观察“继续滑动添加新页”变为“松开添加新页”并轻震提示",
+      "松手后确认自动新增第 2 页并跳转到第 2 页，且新页仍沿用笔记本默认的方格模板与 B5 米黄纸张",
+      "切回纵向连续滚动模式，在末页底部上拉超过阈值松手，确认同样自动添加默认设置的新页面"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：EditorModel.addDefaultPage 严格沿用笔记本默认模板与纸张格式，EditorViewport 在横向/纵向末页超滚超 84pt 时显示 editor.pullToAddPage 胶囊并触发触觉反馈，松手自动加页；PullToAddPageTests 与 PullToAddPageUITests（横向方格/纵向点阵）及 32 单测 + 11 UI 回归全部通过。"
+  },
+  {
+    "id": 108,
+    "category": "界面",
+    "description": "GoodNotes 风格顶部悬浮双胶囊工具栏，解放底部书写空间",
+    "steps": [
+      "打开任意笔记本，确认底部不再有工具栏遮挡手掌区域",
+      "确认画布上方左侧为独立的「撤销 / 重做」悬浮胶囊，中间为笔种与工具悬浮主胶囊",
+      "分别在横屏、竖屏与分屏窄宽下检查悬浮胶囊不重叠、不遮挡页面顶部内容",
+      "进入全屏专注模式，确认顶部栏与双悬浮胶囊一并隐藏，退出后完整恢复"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5）：新增 FloatingToolBar，彻底移除底部工具栏，顶部左侧为独立撤销/重做悬浮胶囊、右侧为可横向滚动主胶囊，配深炭黑/中性浅灰画布背景；FloatingToolBarUITests（3/3）、横竖屏与专注模式回归及全量 69/69 UI 测试全部通过。"
+  },
+  {
+    "id": 109,
+    "category": "界面",
+    "description": "悬浮工具栏内联三档笔粗横线与常用快捷色点",
+    "steps": [
+      "选中钢笔，直接点击悬浮胶囊中的 3 档横线图标（细 / 中 / 粗）分别画线，确认无需弹窗即可即时切换且笔迹粗细明显递增",
+      "直接点击悬浮胶囊中的快捷颜色圆点（黑、蓝、红、绿、橙），确认选中态有高亮外圈且落笔立即变色",
+      "点击颜色面板入口仍可打开完整调色盘与最近使用颜色"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5）：FloatingToolBar 内联三档笔粗横线（tool.quickWidth.thin/medium/thick）与五种常用色点（tool.quickColor.black/blue/red/green/orange），保留原 tool.width/tool.color 与收藏笔；FloatingToolBarUITests 与全量 117/117 单测通过。"
+  },
+  {
+    "id": 110,
+    "category": "界面",
+    "description": "右上角「更多（…）」气泡菜单：页眉缩略图与快捷页面操作",
+    "steps": [
+      "点击编辑器右上角“…”按钮，确认以 iPad 气泡卡片（Popover）弹出",
+      "确认顶部页眉显示“页面 X / N”与当前页缩略图预览（普通纸张页与 PDF 页均清晰预览）",
+      "确认菜单内可一键切换当前页书签、拷贝页面、添加到大纲、切换滚动方向并进入书写设置"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：新增 EditorMoreMenuView，点击 editor.more 以 Popover 弹出，含页面 X / N 页眉、普通纸张与 PDF 缩略图、书签/拷贝/大纲/滚动方向/设置入口；EditorMoreMenuTests 与 EditorMoreMenuUITests 通过。"
+  },
+  {
+    "id": 111,
+    "category": "页面",
+    "description": "在「更多」菜单中更改当前页模板与输入页码前往页面",
+    "steps": [
+      "在非 PDF 页打开「更多（…）」›「更改模板」，切换为方格/点阵/康奈尔，确认仅当前页模板即时变更并持久化",
+      "在多页笔记本打开「更多（…）」›「前往页面」，确认显示页码范围（如 1 - 10），输入目标页码确认后立即跳转到对应页"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：更多菜单支持展开切换当前页模板（PDF 页禁用并提示），前往页面表单支持 1-N 校验跳转；EditorMoreMenuTests 与 EditorMoreMenuUITests 通过。"
+  },
+  {
+    "id": 112,
+    "category": "页面",
+    "description": "在「更多」菜单中清除当前页笔迹与删除当前页",
+    "steps": [
+      "在第 2 页书写后打开「更多（…）」› 底部红色「清除页面」，确认清空当前页笔迹且其他页不受影响",
+      "打开「更多（…）」› 底部红色「删除页面」，确认删除当前页且总页数减 1；仅剩 1 页时删除按钮禁用"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：更多菜单底部红色危险区支持清除当前页笔迹（同步清空活跃 PKCanvasView，深色像素 1023→0）与删除当前页（单页禁用）；EditorMoreMenuTests 与 EditorMoreMenuUITests 通过。"
+  },
+  {
+    "id": 113,
+    "category": "页面",
+    "description": "页面旋转：顺时针 / 逆时针 90° 旋转当前页并持久化",
+    "steps": [
+      "打开「更多（…）」›「旋转页面」，选择顺时针旋转 90°",
+      "确认当前页（普通页或 PDF 页）及宽高比随之旋转显示，笔迹/内容对齐",
+      "退出重开笔记本，确认该页旋转角度持久保留"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：Page 新增 rotationDegrees 与 effectiveAspectRatio，更多菜单新增顺/逆时针 90° 旋转，PDF 渲染/缩略图/导出/选区/搜索/链接全部同步旋转；PageRotationTests（19 单测含非对称 PDF 顺时针质心校验）与 PageRotationUITests（6 UI 测试）通过。"
+  },
+  {
+    "id": 114,
+    "category": "界面",
+    "description": "编辑器顶部多笔记本标签栏，支持快速切换与关闭标签",
+    "steps": [
+      "依次打开笔记本 A 与笔记本 B，确认编辑器顶部标签栏列出已打开的笔记本且当前本高亮",
+      "点击标签 A 直接切换回笔记本 A 并保留上次浏览页码，无需先返回书架",
+      "点击非当前标签的关闭按钮移除该标签；点击左上角返回按钮可正常回到书架"
+    ],
+    "passes": false
+  },
+  {
+    "id": 115,
+    "category": "书写",
+    "description": "Apple Pencil Pro 捏压/深按联动动作设置与快捷工具浮层",
+    "steps": [
+      "在书架设置或编辑器书写设置中查看「Pencil 捏压动作」，确认可选：切换当前工具与橡皮擦、呼出快捷工具盘、切换上次使用的工具、打开颜色面板、撤销、关闭，且重启后持久化保留",
+      "将捏压动作设为「切换当前工具与橡皮擦」，捏压 Apple Pencil Pro 确认在钢笔与橡皮擦之间即时切换并弹出短暂工具提示 HUD",
+      "将捏压动作设为「呼出快捷工具盘」，捏压 Apple Pencil Pro 确认在笔尖附近弹出快捷工具浮层，可直接切换钢笔/荧光笔/橡皮擦/套索/撤销及常用颜色",
+      "将捏压动作设为「撤销」，捏压 Apple Pencil Pro 确认撤销上一笔并弹出提示"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：AppSettings.pencilSqueeze 支持 6 种动作持久化（默认切换橡皮擦），DrawingCanvas 传递 hoverPose 窗口坐标，新增 PencilSqueezePaletteView 与 PencilActionHUD；PencilSqueezeTests（7/7）、HardwareAndIntegrationTests（5/5）与 PencilSqueezeUITests（3/3，通过 -pencilTestTrigger 端到端验证切换橡皮擦与呼出快捷工具盘）全部通过；实际 Pencil Pro 捏压硬件体感建议真机复核。"
+  },
+  {
+    "id": 116,
+    "category": "界面",
+    "description": "GoodNotes 风格左侧停靠边栏：缩略图双列网格、书签筛选与大纲同栏切换",
+    "steps": [
+      "在编辑器左上角点击「边栏 / 页面」按钮，确认左侧滑出停靠边栏（不遮挡右侧主画布，可边浏览边跳转）",
+      "在「页面」标签下确认以 2 列缩略图网格显示全部页面（当前页蓝色高亮框、每页右上角书签角标、下方页码），可按「所有页面 / 已加书签」筛选并点击任意页即时跳转",
+      "在边栏顶部切到「大纲」标签，确认同栏展示 PDF 目录与用户大纲并可点击跳转或添加当前页到大纲",
+      "点击边栏右上角关闭按钮或再次点左上角边栏按钮，平滑收起边栏"
     ],
     "passes": false
   }

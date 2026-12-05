@@ -11,7 +11,8 @@ enum PDFPageRenderer {
         page: PDFPage,
         size: CGSize,
         scale: CGFloat = 1,
-        backgroundColor: UIColor = .white
+        backgroundColor: UIColor = .white,
+        extraRotation: Int = 0
     ) -> UIImage? {
         guard size.width > 0, size.height > 0, scale > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
@@ -22,7 +23,8 @@ enum PDFPageRenderer {
                 page: page,
                 in: rendererContext.cgContext,
                 bounds: CGRect(origin: .zero, size: size),
-                backgroundColor: backgroundColor
+                backgroundColor: backgroundColor,
+                extraRotation: extraRotation
             )
         }
     }
@@ -35,7 +37,8 @@ enum PDFPageRenderer {
         page: PDFPage,
         in context: CGContext,
         bounds: CGRect,
-        backgroundColor: UIColor? = .white
+        backgroundColor: UIColor? = .white,
+        extraRotation: Int = 0
     ) {
         guard bounds.width > 0, bounds.height > 0, let cgPage = page.pageRef else { return }
 
@@ -51,7 +54,8 @@ enum PDFPageRenderer {
         context.scaleBy(x: 1, y: -1)
         let pageRect = CGRect(origin: .zero, size: bounds.size)
         context.concatenate(
-            cgPage.getDrawingTransform(.cropBox, rect: pageRect, rotate: 0, preserveAspectRatio: true)
+            cgPage.getDrawingTransform(.cropBox, rect: pageRect, rotate: Int32(extraRotation),
+                                       preserveAspectRatio: true)
         )
         context.interpolationQuality = .high
         context.setShouldAntialias(true)
@@ -72,19 +76,25 @@ struct PDFPageView: UIViewRepresentable {
     let pageIndex: Int
     /// 当前编辑器缩放倍率（1...4）。变化时主动让瓦片重绘。
     var zoom: CGFloat = 1
+    /// 首页配置完成时记录 `-perfProbe` 打开耗时，写入 accessibilityValue。
+    var reportOpenTiming: Bool = false
+    /// 页面旋转角度（0/90/180/270），与 PDF 内容一起旋转。
+    var extraRotation: Int = 0
 
     func makeUIView(context: Context) -> TiledPDFView {
         TiledPDFView()
     }
 
     func updateUIView(_ view: TiledPDFView, context: Context) {
-        view.configure(url: url, pageIndex: pageIndex, zoom: zoom)
+        view.configure(url: url, pageIndex: pageIndex, zoom: zoom,
+                       reportOpenTiming: reportOpenTiming, extraRotation: extraRotation)
     }
 
     final class TiledPDFView: UIView {
         private var configuredURL: URL?
         private var configuredPageIndex = -1
         private var configuredZoom: CGFloat = 0
+        private var configuredExtraRotation = 0
         private var document: PDFDocument?
 
         override class var layerClass: AnyClass { PDFTiledLayer.self }
@@ -106,7 +116,8 @@ struct PDFPageView: UIViewRepresentable {
 
         required init?(coder: NSCoder) { nil }
 
-        func configure(url: URL, pageIndex: Int, zoom: CGFloat) {
+        func configure(url: URL, pageIndex: Int, zoom: CGFloat, reportOpenTiming: Bool,
+                       extraRotation: Int) {
             guard let tiled = layer as? PDFTiledLayer else { return }
 
             if configuredURL != url || configuredPageIndex != pageIndex {
@@ -117,6 +128,15 @@ struct PDFPageView: UIViewRepresentable {
                 accessibilityIdentifier = "editor.pdf.page.\(pageIndex + 1)"
                 accessibilityLabel = "PDF 第 \(pageIndex + 1) 页"
                 isAccessibilityElement = true
+                if reportOpenTiming, let millis = PerformanceProbe.finishNotebookOpen() {
+                    accessibilityValue = String(format: "openMillis=%.0f", millis)
+                }
+            }
+
+            let normalizedRotation = Page.normalizedRotation(extraRotation)
+            if normalizedRotation != configuredExtraRotation {
+                configuredExtraRotation = normalizedRotation
+                tiled.extraRotation = normalizedRotation
             }
 
             if abs(zoom - configuredZoom) > 0.01 {
@@ -137,6 +157,7 @@ struct PDFPageView: UIViewRepresentable {
     final class PDFTiledLayer: CATiledLayer {
         private let stateLock = NSLock()
         private var renderPage: PDFPage?
+        private var renderExtraRotation = 0
 
         override class func fadeDuration() -> CFTimeInterval { 0 }
 
@@ -148,13 +169,23 @@ struct PDFPageView: UIViewRepresentable {
             }
         }
 
+        var extraRotation: Int {
+            get { stateLock.withLock { renderExtraRotation } }
+            set {
+                stateLock.withLock { renderExtraRotation = Page.normalizedRotation(newValue) }
+                setNeedsDisplay()
+            }
+        }
+
         override func draw(in context: CGContext) {
-            guard let page = page else {
+            let snapshot = stateLock.withLock { (renderPage, renderExtraRotation) }
+            guard let page = snapshot.0 else {
                 context.setFillColor(UIColor.white.cgColor)
                 context.fill(bounds)
                 return
             }
-            PDFPageRenderer.draw(page: page, in: context, bounds: bounds, backgroundColor: .white)
+            PDFPageRenderer.draw(page: page, in: context, bounds: bounds,
+                                 backgroundColor: .white, extraRotation: snapshot.1)
         }
     }
 }
@@ -166,21 +197,28 @@ struct PDFThumbnailView: View {
     let url: URL
     let pageIndex: Int
     let size: CGSize
+    var extraRotation: Int = 0
     @State private var rendered: UIImage?
+
+    private var normalizedRotation: Int {
+        Page.normalizedRotation(extraRotation)
+    }
 
     private var targetSize: CGSize {
         Self.thumbnailSize(for: size)
     }
 
     private var taskKey: String {
-        "\(url.path)#\(pageIndex)#\(Int(targetSize.width.rounded()))x\(Int(targetSize.height.rounded()))"
+        "\(url.path)#\(pageIndex)#\(normalizedRotation)#"
+            + "\(Int(targetSize.width.rounded()))x\(Int(targetSize.height.rounded()))"
     }
 
     var body: some View {
         let image = rendered ?? PDFDocumentCache.shared.cachedThumbnail(
             for: url,
             pageIndex: pageIndex,
-            size: targetSize
+            size: targetSize,
+            extraRotation: normalizedRotation
         )
         Group {
             if let image {
@@ -197,7 +235,8 @@ struct PDFThumbnailView: View {
             if let cached = PDFDocumentCache.shared.cachedThumbnail(
                 for: url,
                 pageIndex: pageIndex,
-                size: targetSize
+                size: targetSize,
+                extraRotation: normalizedRotation
             ) {
                 rendered = cached
                 return
@@ -205,8 +244,10 @@ struct PDFThumbnailView: View {
             let target = targetSize
             let url = url
             let pageIndex = pageIndex
+            let rotation = normalizedRotation
             let generated = await Task.detached(priority: .utility) {
-                PDFDocumentCache.shared.thumbnail(for: url, pageIndex: pageIndex, size: target)
+                PDFDocumentCache.shared.thumbnail(for: url, pageIndex: pageIndex,
+                                                  size: target, extraRotation: rotation)
             }.value
             guard !Task.isCancelled else { return }
             rendered = generated

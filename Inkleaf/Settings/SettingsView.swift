@@ -34,13 +34,20 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.eraseHighlighterOnly")
                 }
 
-                Section("Pencil 双击") {
+                Section("Apple Pencil") {
                     Picker("双击动作", selection: $settings.pencilDoubleTap) {
                         ForEach(PencilDoubleTapAction.allCases) { action in
                             Text(action.title).tag(action)
                         }
                     }
                     .accessibilityIdentifier("settings.pencilDoubleTap")
+
+                    Picker("捏压动作（Pencil Pro）", selection: $settings.pencilSqueeze) {
+                        ForEach(PencilSqueezeAction.allCases) { action in
+                            Text(action.title).tag(action)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.pencilSqueeze")
                 }
 
                 Section("外观") {

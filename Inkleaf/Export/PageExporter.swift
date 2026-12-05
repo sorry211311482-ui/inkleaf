@@ -78,7 +78,9 @@ enum PageExporter {
     ) {
         context.saveGState()
 
-        if let source = page.pdfSource, drawPDFPage(source, pdfURL: pdfURL, size: size, in: context) {
+        if let source = page.pdfSource,
+           drawPDFPage(source, pdfURL: pdfURL, size: size,
+                       extraRotation: page.rotationDegrees, in: context) {
             // PDF 原页已作为矢量背景绘制；不再叠加纸张纹理。
         } else {
             // 纸张底色
@@ -111,6 +113,7 @@ enum PageExporter {
         _ source: PDFPageSource,
         pdfURL: ((UUID) -> URL?)?,
         size: CGSize,
+        extraRotation: Int,
         in context: CGContext
     ) -> Bool {
         guard let pdfURL,
@@ -122,7 +125,8 @@ enum PageExporter {
             page: page,
             in: context,
             bounds: CGRect(origin: .zero, size: size),
-            backgroundColor: .white
+            backgroundColor: .white,
+            extraRotation: extraRotation
         )
         return true
     }

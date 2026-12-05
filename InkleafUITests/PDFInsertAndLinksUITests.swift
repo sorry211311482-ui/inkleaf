@@ -251,8 +251,8 @@ final class PDFInsertAndLinksUITests: XCTestCase {
         section.tap()
         waitForPageIndicator("第 4 页，共 4 页", in: app)
 
-        // 通过页面面板回到插入的 PDF 第 1 页。
-        app.buttons["editor.pages"].tap()
+        // 大纲侧栏仍展开，直接切回页面标签回到插入的 PDF 第 1 页。
+        app.buttons["sidebar.tab.pages"].tap()
         let secondPage = app.buttons["pages.page.2"]
         XCTAssertTrue(secondPage.waitForExistence(timeout: 5))
         secondPage.tap()
@@ -316,7 +316,7 @@ final class PDFInsertAndLinksUITests: XCTestCase {
         waitForPageIndicator("第 4 页，共 4 页", in: app)
 
         // 回到 PDF 第 1 页并点击页面内链接。
-        app.buttons["editor.pages"].tap()
+        app.buttons["sidebar.tab.pages"].tap()
         let secondPage = app.buttons["pages.page.2"]
         XCTAssertTrue(secondPage.waitForExistence(timeout: 5))
         secondPage.tap()

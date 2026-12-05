@@ -123,7 +123,7 @@ enum RuntimeEnvironment {
 @Observable
 final class DrawingToolState {
     enum Mode {
-        case ink, eraser, lasso, transform, shape, text, image
+        case ink, eraser, lasso, transform, shape, text, image, pdfText
     }
 
     private(set) var kind: PenKind = .pen
@@ -176,7 +176,7 @@ final class DrawingToolState {
             }
             let type: PKEraserTool.EraserType = eraserMode == .whole ? .vector : .bitmap
             return PKEraserTool(type, width: eraserWidth)
-        case .lasso, .transform, .shape, .text, .image:
+        case .lasso, .transform, .shape, .text, .image, .pdfText:
             return PKLassoTool()
         }
     }
@@ -315,7 +315,7 @@ struct DrawingCanvas: UIViewRepresentable {
     /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
     /// 放在 onDrawingChanged 之前，保证尾随闭包绑定到 onDrawingChanged。
     var onPencilTap: (() -> Void)? = nil
-    /// Apple Pencil Pro 捏压回调（参数为笔尖附近位置，可能为 nil）。
+    /// Apple Pencil Pro 捏压回调（参数为笔尖在窗口坐标中的位置，可能为 nil）。
     var onPencilSqueeze: ((CGPoint?) -> Void)? = nil
     /// 悬停预览圆点直径。
     var hoverPreviewWidth: CGFloat = 4
@@ -705,7 +705,13 @@ struct DrawingCanvas: UIViewRepresentable {
             didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze
         ) {
             guard squeeze.phase == .ended else { return }
-            onPencilSqueeze?(squeeze.hoverPose?.location)
+            // hoverPose.location 位于画布视图坐标系；转换为窗口坐标，供编辑器把
+            // 快捷工具盘安全地放在笔尖附近。
+            let location = squeeze.hoverPose.flatMap { pose -> CGPoint? in
+                guard let page else { return nil }
+                return page.convert(pose.location, to: nil)
+            }
+            onPencilSqueeze?(location)
         }
 
         /// Pencil 悬停预览：在笔尖位置显示当前笔宽的圆点。

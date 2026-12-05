@@ -1,5 +1,6 @@
 import SwiftUI
 import PencilKit
+import PDFKit
 
 /// 当前笔记本内的查找命中。
 struct FindMatch: Identifiable, Equatable {
@@ -32,19 +33,28 @@ struct EditorView: View {
     @State private var findHighlight: FindMatch?
     @State private var paletteRequest = 0
     @State private var showingSettings = false
+    @State private var showingMoreMenu = false
+    @State private var showingGotoPage = false
+    @State private var gotoPageText = ""
+    @State private var showingSqueezePalette = false
+    @State private var squeezePalettePoint: CGPoint?
+    @State private var pencilHUD: PencilHUDMessage?
+    @State private var pencilHUDTask: Task<Void, Never>?
     @State private var showingNewPage = false
     @State private var showingPDFImporter = false
     @State private var pendingPDFImportPosition: NewPagePosition?
     @State private var pendingPDFInsertAtEnd = false
     @State private var pdfPickerItem: PDFImportPickerItem?
     @State private var pdfImportError: String?
-    @State private var showingPages = false
     @State private var showingBookmarks = false
-    @State private var showingOutline = false
+    @State private var showingSidebar = false
+    @State private var sidebarTab: EditorSidebarTab = .pages
+    @State private var sidebarFilter: SidebarPageFilter = .all
     @State private var showingOutlineTitle = false
     @State private var outlineTitleDraft = ""
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
+    @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
     @State private var perfPeakMB: Double = 0
     @State private var perfFootprintMB: Double = 0
@@ -101,6 +111,12 @@ struct EditorView: View {
         var replacesExisting = false
     }
 
+    private struct PencilHUDMessage: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let icon: String
+    }
+
     /// 从“文件”或测试参数拿到、等待选页的 PDF。
     private struct PDFImportPickerItem: Identifiable {
         let id = UUID()
@@ -117,13 +133,61 @@ struct EditorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            pagesScrollView
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                if showingSidebar && !isFocusMode {
+                    EditorSidebarView(
+                        model: model,
+                        tab: $sidebarTab,
+                        filter: $sidebarFilter,
+                        currentPageID: model.currentPageID ?? scrollPageID,
+                        onSelectPage: { pageID in
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scrollPageID = pageID
+                            }
+                        },
+                        onClose: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                showingSidebar = false
+                            }
+                        },
+                        onAddPage: {
+                            showingNewPage = true
+                        },
+                        onAddOutline: { pageID in
+                            outlineTitleDraft = model.pages.first { $0.id == pageID }?.title ?? ""
+                            showingOutlineTitle = true
+                        }
+                    )
+                    .frame(width: min(290, geometry.size.width * 0.42))
+                    .transition(.move(edge: .leading))
+                }
+
+                pagesScrollView
+            }
+            .clipped()
+            .animation(.easeInOut(duration: 0.22), value: showingSidebar)
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(
+            Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.075, green: 0.082, blue: 0.09, alpha: 1)
+                    : UIColor(red: 0.94, green: 0.935, blue: 0.91, alpha: 1)
+            }).ignoresSafeArea()
+        )
         .navigationTitle(model.document.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if pencilTestTriggerEnabled {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        handlePencilSqueeze(at: nil)
+                    } label: {
+                        Label("测试 Pencil 捏压", systemImage: "hand.tap")
+                    }
+                    .accessibilityIdentifier("editor.test.pencilSqueeze")
+                }
+            }
             ToolbarItem(placement: .topBarLeading) {
                 if let pageID = scrollPageID ?? model.currentPageID, let index = model.index(of: pageID) {
                     Text("\(index + 1) / \(model.pages.count)")
@@ -153,7 +217,10 @@ struct EditorView: View {
                     .accessibilityIdentifier("editor.outline.add")
 
                     Button {
-                        showingOutline = true
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            sidebarTab = .outline
+                            showingSidebar = true
+                        }
                     } label: {
                         Label("查看大纲", systemImage: "list.bullet.indent")
                     }
@@ -198,7 +265,15 @@ struct EditorView: View {
                 .keyboardShortcut("e", modifiers: [.command, .shift])
 
                 Button {
-                    showingPages = true
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        if showingSidebar {
+                            showingSidebar = false
+                        } else {
+                            sidebarTab = .pages
+                            sidebarFilter = .all
+                            showingSidebar = true
+                        }
+                    }
                 } label: {
                     Label("页面", systemImage: "square.grid.2x2")
                 }
@@ -246,11 +321,52 @@ struct EditorView: View {
                     Label("设置", systemImage: "slider.horizontal.3")
                 }
                 .accessibilityIdentifier("editor.settings")
+
+                Button {
+                    showingMoreMenu = true
+                } label: {
+                    Label("更多", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("editor.more")
+                .popover(isPresented: $showingMoreMenu, arrowEdge: .top) {
+                    moreMenuContent
+                }
             }
         }
         .toolbar(isFocusMode ? .hidden : .visible, for: .navigationBar)
         .overlay(alignment: .top) {
             if showingFind { findBar }
+        }
+        .overlay(alignment: .top) {
+            if let pencilHUD {
+                PencilActionHUD(text: pencilHUD.text, systemImage: pencilHUD.icon)
+                    .id(pencilHUD.id)
+                    .padding(.top, 10)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if showingSqueezePalette {
+                PencilSqueezePaletteView(
+                    tools: tools,
+                    controller: controller,
+                    settings: settings,
+                    anchor: squeezePalettePoint,
+                    onDismiss: {
+                        withAnimation { showingSqueezePalette = false }
+                    },
+                    onToolSelected: { text, icon in
+                        showPencilHUD(text, icon: icon)
+                    },
+                    onShowMoreColors: {
+                        withAnimation { showingSqueezePalette = false }
+                        showingPalette = true
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(40)
+            }
         }
         .overlay(alignment: .topTrailing) {
             if isFocusMode {
@@ -269,16 +385,16 @@ struct EditorView: View {
                 .accessibilityHint("也可以三指下滑退出全屏")
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaInset(edge: .top, spacing: 0) {
             if !isFocusMode {
-                ToolBar(tools: tools, controller: controller, settings: settings,
-                        showPaletteRequest: paletteRequest,
-                        onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                        onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
-                        onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
-                        textFormatting: textDraft == nil ? nil : textFormatting,
-                        onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                        onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
+                FloatingToolBar(tools: tools, controller: controller, settings: settings,
+                                showPaletteRequest: paletteRequest,
+                                onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                                onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                                onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                                textFormatting: textDraft == nil ? nil : textFormatting,
+                                onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
+                                onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
             }
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto,
@@ -356,6 +472,11 @@ struct EditorView: View {
         } message: { message in
             Text(message)
         }
+        .sheet(isPresented: $showingGotoPage) {
+            GotoPageSheet(pageText: $gotoPageText, pageCount: model.pages.count) { number in
+                jumpToPage(number)
+            }
+        }
         .sheet(isPresented: $showingSettings) {
             WritingSettingsSheet(settings: settings)
         }
@@ -368,18 +489,8 @@ struct EditorView: View {
         .sheet(item: $exportedFile) { file in
             ShareSheet(url: file.url)
         }
-        .sheet(isPresented: $showingPages) {
-            PagesPanel(model: model) { pageID in
-                withAnimation { scrollPageID = pageID }
-            }
-        }
         .sheet(isPresented: $showingBookmarks) {
             BookmarksPanel(model: model) { pageID in
-                withAnimation { scrollPageID = pageID }
-            }
-        }
-        .sheet(isPresented: $showingOutline) {
-            OutlinePanel(model: model) { pageID in
                 withAnimation { scrollPageID = pageID }
             }
         }
@@ -411,6 +522,8 @@ struct EditorView: View {
         }
         .onDisappear {
             imageDrop = nil
+            pencilHUDTask?.cancel()
+            showingSqueezePalette = false
             finishText()
             model.saveNow()
             let document = model.document
@@ -503,9 +616,31 @@ struct EditorView: View {
     }
 
     private func updateFind() {
-        findMatches = FindIndexer.matches(query: findQuery, pages: model.pages)
+        findMatches = FindIndexer.matches(
+            query: findQuery,
+            pages: model.pages,
+            pdfURL: model.pdfURL(assetID:),
+            pageWidth: currentFindPageWidth
+        )
         findIndex = 0
         jumpToFind()
+    }
+
+    /// 当前页在编辑器中的渲染宽度，用于把 PDF 文字选区换算成准确的高亮矩形。
+    private var currentFindPageWidth: CGFloat {
+        guard let page = model.pages.first(where: { $0.id == (scrollPageID ?? model.currentPageID) })
+        else { return 600 }
+        return renderedWidth(for: page)
+    }
+
+    private func renderedWidth(for page: Page) -> CGFloat {
+        guard viewportSize.width > 1 else { return 600 }
+        switch settings.scrollDirection {
+        case .vertical:
+            return max(1, viewportSize.width - 40)
+        case .horizontal:
+            return horizontalPageWidth(for: page, in: viewportSize)
+        }
     }
 
     private func stepFind(_ delta: Int) {
@@ -522,6 +657,97 @@ struct EditorView: View {
         let match = findMatches[findIndex]
         scrollPageID = match.pageID
         findHighlight = match
+    }
+
+    // MARK: 更多菜单
+
+    private var currentMorePageID: UUID? {
+        scrollPageID ?? model.currentPageID
+    }
+
+    @ViewBuilder
+    private var moreMenuContent: some View {
+        if let pageID = currentMorePageID, let index = model.index(of: pageID) {
+            EditorMoreMenuView(
+                model: model,
+                pageID: pageID,
+                pageNumber: index + 1,
+                pageCount: model.pages.count,
+                settings: settings,
+                onToggleBookmark: { model.toggleBookmark(pageID) },
+                onDuplicatePage: {
+                    duplicateCurrentPage()
+                    showingMoreMenu = false
+                },
+                onRotatePage: { clockwise in
+                    model.rotatePage(pageID, clockwise: clockwise)
+                    showingMoreMenu = false
+                },
+                onAddToOutline: {
+                    closeMoreMenuThen {
+                        outlineTitleDraft = model.pages.indices.contains(index)
+                            ? (model.pages[index].title ?? "")
+                            : ""
+                        showingOutlineTitle = true
+                    }
+                },
+                onScrollDirectionChange: { settings.scrollDirection = $0 },
+                onOpenSettings: {
+                    closeMoreMenuThen { showingSettings = true }
+                },
+                onChangeTemplate: { template in
+                    model.setTemplate(template, for: pageID)
+                },
+                onGotoPage: {
+                    closeMoreMenuThen {
+                        gotoPageText = ""
+                        showingGotoPage = true
+                    }
+                },
+                onClearPage: {
+                    clearCurrentPageInk()
+                    showingMoreMenu = false
+                },
+                onDeletePage: {
+                    deleteCurrentPage()
+                    showingMoreMenu = false
+                }
+            )
+        }
+    }
+
+    private func closeMoreMenuThen(_ action: @escaping () -> Void) {
+        showingMoreMenu = false
+        DispatchQueue.main.async(execute: action)
+    }
+
+    private func duplicateCurrentPage() {
+        guard let pageID = currentMorePageID, let copy = model.duplicatePage(pageID) else { return }
+        scrollPageID = copy.id
+    }
+
+    private func deleteCurrentPage() {
+        guard model.pages.count > 1, let pageID = currentMorePageID else { return }
+        model.deletePage(pageID)
+        if let newPageID = model.currentPageID {
+            scrollPageID = newPageID
+        }
+    }
+
+    /// 清空当前页笔迹；同时直接更新活跃 PKCanvasView，让屏幕上的墨迹立即消失。
+    private func clearCurrentPageInk() {
+        guard let pageID = currentMorePageID else { return }
+        model.clearPageInk(pageID)
+        if let canvas = canvasViewport.canvas(for: pageID) {
+            canvas.drawing = PKDrawing()
+            controller.canvas = canvas
+            controller.bump()
+        }
+    }
+
+    private func jumpToPage(_ number: Int) {
+        guard model.pages.indices.contains(number - 1) else { return }
+        withAnimation { scrollPageID = model.pages[number - 1].id }
     }
 
     // MARK: 导出
@@ -579,17 +805,83 @@ struct EditorView: View {
         tools.eraseHighlighterOnly = settings.eraseHighlighterOnly
     }
 
-    /// Apple Pencil 双击或捏压：按设置执行。
+    /// Apple Pencil 双击动作；同时给出短暂 HUD 反馈。
     private func handlePencilTap() {
         switch settings.pencilDoubleTap {
         case .toggleEraser:
             tools.toggleEraser()
+            showCurrentToolHUD()
         case .toggleLastTool:
             tools.selectPreviousPen()
+            showCurrentToolHUD()
         case .showPalette:
             showingPalette = true
+            showPencilHUD("颜色面板", icon: "paintpalette")
         case .none:
             break
+        }
+    }
+
+    /// Apple Pencil Pro 捏压 / 深按动作。
+    private func handlePencilSqueeze(at point: CGPoint?) {
+        switch settings.pencilSqueeze {
+        case .toggleEraser:
+            tools.toggleEraser()
+            showCurrentToolHUD()
+        case .showToolPalette:
+            if showingSqueezePalette {
+                withAnimation { showingSqueezePalette = false }
+            } else {
+                squeezePalettePoint = point
+                withAnimation { showingSqueezePalette = true }
+            }
+        case .toggleLastTool:
+            tools.selectPreviousPen()
+            showCurrentToolHUD()
+        case .showPalette:
+            showingPalette = true
+        case .undo:
+            controller.undo()
+            showPencilHUD("已撤销", icon: "arrow.uturn.backward")
+        case .none:
+            break
+        }
+    }
+
+    private var pencilTestTriggerEnabled: Bool {
+        ProcessInfo.processInfo.arguments.contains("-pencilTestTrigger")
+    }
+
+    private func showCurrentToolHUD() {
+        let (text, icon) = currentToolHUD
+        showPencilHUD(text, icon: icon)
+    }
+
+    private var currentToolHUD: (String, String) {
+        if tools.mode == .eraser {
+            return ("橡皮擦", "eraser")
+        }
+        if tools.mode == .lasso {
+            return ("套索", "lasso")
+        }
+        return (tools.kind.title, tools.kind.systemImage)
+    }
+
+    private func showPencilHUD(_ text: String, icon: String) {
+        pencilHUDTask?.cancel()
+        let message = PencilHUDMessage(text: text, icon: icon)
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+            pencilHUD = message
+        }
+        pencilHUDTask = Task { @MainActor in
+            // 自动化测试通过工具栏触发时，把展示时间放宽，便于 XCUITest 稳定读取；
+            // 正常使用时严格保持约 1.2 秒。
+            let duration: UInt64 = pencilTestTriggerEnabled ? 4_000_000_000 : 1_200_000_000
+            try? await Task.sleep(nanoseconds: duration)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                if pencilHUD?.id == message.id { pencilHUD = nil }
+            }
         }
     }
 
@@ -599,13 +891,20 @@ struct EditorView: View {
                            historyController: textDraft == nil ? controller : nil,
                            scrollDirection: settings.scrollDirection,
                            scrollEnabled: tools.mode != .transform && tools.mode != .shape
+                               && tools.mode != .pdfText
                                && textSelection == nil && selectedImage == nil && activeMixedSelection == nil,
                            fingerDrawingEnabled: settings.fingerDrawingEnabled,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
+                           },
+                           onPullPastEndAddPage: {
+                               let page = model.addDefaultPage(atEnd: true)
+                               scrollPageID = page.id
                            }) {
                 pagesContent(in: geometry.size)
             }
+            .onAppear { updateViewportSize(geometry.size) }
+            .onChange(of: geometry.size) { _, size in updateViewportSize(size) }
         }
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
@@ -615,6 +914,13 @@ struct EditorView: View {
             if pageID != textSelection?.pageID { textSelection = nil }
             if pageID != imageSelection?.pageID { imageSelection = nil }
         }
+    }
+
+    /// 记录视口尺寸；从书架带着搜索词进入时，等布局完成后再按准确页宽重算高亮。
+    private func updateViewportSize(_ size: CGSize) {
+        guard size.width > 1, size.height > 1, size != viewportSize else { return }
+        viewportSize = size
+        if showingFind, !findQuery.isEmpty { updateFind() }
     }
 
     @ViewBuilder
@@ -654,7 +960,7 @@ struct EditorView: View {
     private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
         let maximumWidth = max(1, size.width - 40)
         let maximumHeight = max(1, size.height - 40)
-        let aspectRatio = page.pdfSource?.aspectRatio ?? page.paperFormat.size.aspectRatio
+        let aspectRatio = page.effectiveAspectRatio
         return max(1, min(maximumWidth, maximumHeight * aspectRatio))
     }
 
@@ -715,10 +1021,10 @@ struct EditorView: View {
         }
     }
 
-    /// 套索、形状、文本、图片等编辑模式下，链接不应抢走画布手势。
+    /// 套索、形状、文本、图片、PDF 选字等编辑模式下，链接不应抢走画布手势。
     private var pdfLinkClicksEnabled: Bool {
         switch tools.mode {
-        case .lasso, .transform, .shape, .text, .image:
+        case .lasso, .transform, .shape, .text, .image, .pdfText:
             return false
         case .ink, .eraser:
             return true
@@ -749,13 +1055,16 @@ struct EditorView: View {
                 let pdfURL = model.pdfURL(assetID: source.assetID)
                 if isActive {
                     // 活跃页：CATiledLayer 矢量背景；缩放到 400% 时按新倍率重绘。
-                    PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom)
+                    PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom,
+                                reportOpenTiming: isActive && source.pageIndex == 0,
+                                extraRotation: page.rotationDegrees)
                         .frame(width: pageSize.width, height: pageSize.height)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .accessibilityIdentifier("editor.pdf.page.\(index + 1)")
                 } else {
                     // 非活跃页：只显示轻量缩略图；不在 200 页上挂载 200 个 PDFPageView。
-                    PDFThumbnailView(url: pdfURL, pageIndex: source.pageIndex, size: pageSize)
+                    PDFThumbnailView(url: pdfURL, pageIndex: source.pageIndex, size: pageSize,
+                                     extraRotation: page.rotationDegrees)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                     if let preview = model.previewImage(for: page.id) {
                         Image(uiImage: preview)
@@ -792,7 +1101,7 @@ struct EditorView: View {
                     fingerDrawingEnabled: settings.fingerDrawingEnabled,
                     controller: controller,
                     onPencilTap: handlePencilTap,
-                    onPencilSqueeze: { _ in paletteRequest += 1 },
+                    onPencilSqueeze: { point in handlePencilSqueeze(at: point) },
                     hoverPreviewWidth: tools.mode == .eraser
                         ? tools.eraserWidth
                         : tools.settings(for: tools.kind).width,
@@ -821,6 +1130,7 @@ struct EditorView: View {
                         for: page,
                         in: model.pages,
                         pageSize: pageSize,
+                        extraRotation: page.rotationDegrees,
                         pdfURL: { model.pdfURL(assetID: $0) }
                     )
                     if !links.isEmpty {
@@ -850,6 +1160,16 @@ struct EditorView: View {
 
             if isActive, tools.mode == .image {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
+            }
+
+            if isActive, tools.mode == .pdfText, let source = page.pdfSource,
+               let pdfPage = PDFDocumentCache.shared.page(
+                   at: model.pdfURL(assetID: source.assetID),
+                   index: source.pageIndex
+               ) {
+                PDFTextSelectionView(page: pdfPage, pageSize: pageSize,
+                                     extraRotation: page.rotationDegrees)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
             }
 
             if let findHighlight, findHighlight.pageID == page.id {
@@ -1402,6 +1722,16 @@ struct ToolBar: View {
             }
             .accessibilityHint("圈住笔迹后，拖动可移动，轻点可打开编辑菜单")
 
+            toolButton(
+                title: "PDF 文字选择",
+                systemImage: "character.cursor.ibeam",
+                isSelected: tools.mode == .pdfText,
+                identifier: "tool.pdfText"
+            ) {
+                tools.select(tools.mode == .pdfText ? .ink : .pdfText)
+            }
+            .accessibilityHint("在 PDF 文字上拖动选择文字，然后点“复制”")
+
             if showsLassoControls {
                 toolButton(
                     title: "调整笔迹",
@@ -1807,13 +2137,20 @@ struct WritingSettingsSheet: View {
                     Text("关闭时，手指只用于滚动页面，只有 Apple Pencil 能留下笔迹。")
                 }
 
-                Section("Apple Pencil 双击") {
+                Section("Apple Pencil") {
                     Picker("双击动作", selection: $settings.pencilDoubleTap) {
                         ForEach(PencilDoubleTapAction.allCases) { action in
                             Text(action.title).tag(action)
                         }
                     }
                     .accessibilityIdentifier("settings.pencilDoubleTap")
+
+                    Picker("捏压动作（Pencil Pro）", selection: $settings.pencilSqueeze) {
+                        ForEach(PencilSqueezeAction.allCases) { action in
+                            Text(action.title).tag(action)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.pencilSqueeze")
                 }
 
                 Section("阅读与翻页") {
