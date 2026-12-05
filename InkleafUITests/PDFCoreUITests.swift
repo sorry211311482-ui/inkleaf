@@ -65,7 +65,8 @@ final class PDFCoreUITests: XCTestCase {
             let red = Double(buffer[offset]) / 255
             let green = Double(buffer[offset + 1]) / 255
             let blue = Double(buffer[offset + 2]) / 255
-            if 0.299 * red + 0.587 * green + 0.114 * blue < 0.35 {
+            // 兼容任意持久化笔色（黑、红、蓝、绿等）在白色 PDF 页面上的落笔像素。
+            if red < 0.85 || green < 0.85 || blue < 0.85 {
                 count += 1
             }
         }
@@ -91,6 +92,10 @@ final class PDFCoreUITests: XCTestCase {
         let indicator = pageIndicator(app)
         XCTAssertTrue(indicator.waitForExistence(timeout: 5))
         XCTAssertEqual(indicator.label, "第 1 页，共 5 页", "PDF 页数应与原文档一致")
+
+        // 显式切到钢笔，避免受上一次测试残留工具模式干扰。
+        let penButton = app.buttons["tool.pen"]
+        if penButton.waitForExistence(timeout: 5) { penButton.tap() }
 
         // 等 CATiledLayer 完成首屏矢量绘制后再采样。
         Thread.sleep(forTimeInterval: 1.2)

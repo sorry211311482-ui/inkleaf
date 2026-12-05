@@ -442,3 +442,22 @@ Inkleaf 进度日志
 - 压测（iPadOS 27.2，iPad Air 11-inch (M4)，Debug）：同时画布 2→3 个；16 次快速滑动后峰值 131.9 MB、回落 124.8 MB（目标 ≤500 MB）；滚动切换页面正常，随后落笔正常。
 - 回归：EditorModelTests 28 项全过；testAutoSaveKeepsStrokesAfterTerminate、testPageDuplicateDeleteReorderAndPersist、testLassoSwitchesToolsAndDoesNotInkEmptyPaper 通过。
 - 标注通过：#95。
+
+## 2026-12-05 · 滚动方向与 PDF 完整能力交付（#99 #76–#82 #84 #105 #106）
+
+- **滚动方向（#99）**：`AppSettings` 新增 `scrollDirection`（纵向连续滚动 / 横向翻页）并持久化；书架 `SettingsView` 与编辑器 `WritingSettingsSheet` 均可切换；`EditorViewport` 与 `EditorView` 支持横向 `LazyHStack` 整页分页、缩放联动与自定义宽高比 PDF 页适配。
+- **PDF 核心、批注、大型 PDF 与 400% 清晰度（#76 #77 #78 #79 #106）**：
+  - 新增 `Inkleaf/PDF/`（`PDFPageSource`、`PDFDocumentCache`、`PDFPageView`、`PDFImporter`），`Page` 增加向后兼容的 `pdfSource`，原 PDF 保存在 `assets/<assetID>.pdf`。
+  - 书架导入扩展支持 `.pdf` 与 `.inkleaf`；`project.yml` / `Info.plist` 注册 `CFBundleDocumentTypes`（`com.adobe.pdf`），`RootView.onOpenURL` 接入外部应用共享/打开 PDF。
+  - `PDFPageView` 采用 `CATiledLayer`（`levelsOfDetail = 4`）矢量渲染，叠加 `DrawingCanvas` 手写批注并接入 `PageExporter` 导出；非活跃 PDF 缩略图改为缓存命中 + 后台异步渲染，搭配 4 文档 / 16 缩略图 LRU 缓存与 3 画布虚拟化。
+- **PDF 插页、目录与页内超链接（#80 #81）**：
+  - 新增 `PDFPagePickerSheet` 与 `EditorModel.insertPDFPages`，在“添加页面”中支持“从 PDF 导入…”多选页插入当前页之后。
+  - 新增 `PDFOutlineAndLinks`，大纲面板同时展示用户标题与 PDF 自带多级目录，`PDFLinkOverlayView` 精准映射页内跳转链接与外部 URL。
+- **PDF 文字选择复制与全文搜索（#82 #84）**：
+  - 新增 `PDFTextSelectionView` 与工具栏 `tool.pdfText` 模式，支持拖动选字/单击选词、行级高亮与复制写入系统剪贴板。
+  - `NotebookTextIndexStore` 与 `FindIndexer` 接入 PDF 文字抽取与坐标高亮，导入 PDF 立即写入轻量内容索引；书架搜索点击结果直达目标页并高亮命中词。
+- **200 页 PDF 性能基准与质量加固（#105 #2）**：
+  - 762,726 字节 200 页含矢量文字与嵌入图片 PDF 实测（iPad Air 11-inch M4 模拟器，iPadOS 27.2）：3 次冷启动打开应用内 192–237 ms（XCUITest 端到端 1.79–1.84 s，均 ≤ 2 s），连续 20 次快速滚动峰值内存 142.2–155.3 MB（≤ 500 MB）、同时画布 3 个；400% 矢量渲染相对 100% 位图放大边缘清晰度比值 6.80×。
+  - 修复基线两个不稳定 UI 测试（`testCreateNotebookFromEmptyState`、`testSettingsSheetShowsFingerDrawingAndDoubleTap`）；补齐 `HardwareAndIntegrationTests` 与横向翻页 × PDF 集成测试。
+  - 验证：合并分支全量单元测试 `InkleafTests` 112/112 通过；`ScrollDirectionUITests`、`PDFCoreUITests`、`PDFInsertAndLinksUITests`、`PDFTextSearchPerfUITests` 共 10/10 通过；`generic/platform=iOS` 真机 arm64 编译 0 错误。
+- **标注通过**：#76 #77 #78 #79 #80 #81 #82 #84 #99 #105 #106（累计 96/106；剩余 10 项 #2 #35 #37 #39 #47 #48 #49 #71 #94 #104 均需真实 iPad / Pencil / 相机 / Apple ID / 240fps 硬件验收）。
