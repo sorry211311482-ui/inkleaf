@@ -46,6 +46,29 @@ enum PencilDoubleTapAction: String, CaseIterable, Identifiable {
     }
 }
 
+/// Apple Pencil Pro 捏压 / 深按要执行的动作。
+enum PencilSqueezeAction: String, CaseIterable, Identifiable {
+    case toggleEraser
+    case showToolPalette
+    case toggleLastTool
+    case showPalette
+    case undo
+    case none
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .toggleEraser: return "切换当前工具与橡皮擦"
+        case .showToolPalette: return "呼出快捷工具盘"
+        case .toggleLastTool: return "切换上次使用的工具"
+        case .showPalette: return "打开颜色面板"
+        case .undo: return "撤销上一笔"
+        case .none: return "关闭"
+        }
+    }
+}
+
 
 /// 应用外观。
 enum AppAppearance: String, CaseIterable, Identifiable {
@@ -158,6 +181,7 @@ final class AppSettings {
     private enum Key {
         static let fingerDrawing = "settings.fingerDrawing"
         static let pencilDoubleTap = "settings.pencilDoubleTap"
+        static let pencilSqueeze = "settings.pencilSqueeze"
         static let scrollDirection = "settings.scrollDirection"
         static let favoritePens = "settings.favoritePens"
         static let appearance = "settings.appearance"
@@ -175,6 +199,11 @@ final class AppSettings {
     /// Pencil 双击动作。
     var pencilDoubleTap: PencilDoubleTapAction {
         didSet { defaults.set(pencilDoubleTap.rawValue, forKey: Key.pencilDoubleTap) }
+    }
+
+    /// Pencil Pro 捏压动作。
+    var pencilSqueeze: PencilSqueezeAction {
+        didSet { defaults.set(pencilSqueeze.rawValue, forKey: Key.pencilSqueeze) }
     }
 
     /// 应用外观。
@@ -232,6 +261,8 @@ final class AppSettings {
         }
         let raw = defaults.string(forKey: Key.pencilDoubleTap) ?? ""
         pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .toggleEraser
+        let squeezeRaw = defaults.string(forKey: Key.pencilSqueeze) ?? ""
+        pencilSqueeze = PencilSqueezeAction(rawValue: squeezeRaw) ?? .toggleEraser
         let appearanceRaw = defaults.string(forKey: Key.appearance) ?? ""
         appearance = AppAppearance(rawValue: appearanceRaw) ?? .system
         let scrollDirectionRaw = defaults.string(forKey: Key.scrollDirection) ?? ""
