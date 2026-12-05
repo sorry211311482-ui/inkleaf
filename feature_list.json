@@ -1378,6 +1378,7 @@
       "将捏压动作设为「呼出快捷工具盘」，捏压 Apple Pencil Pro 确认在笔尖附近弹出快捷工具浮层，可直接切换钢笔/荧光笔/橡皮擦/套索/撤销及常用颜色",
       "将捏压动作设为「撤销」，捏压 Apple Pencil Pro 确认撤销上一笔并弹出提示"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Air M4）：AppSettings.pencilSqueeze 支持 6 种动作持久化（默认切换橡皮擦），DrawingCanvas 传递 hoverPose 窗口坐标，新增 PencilSqueezePaletteView 与 PencilActionHUD；PencilSqueezeTests（7/7）、HardwareAndIntegrationTests（5/5）与 PencilSqueezeUITests（3/3，通过 -pencilTestTrigger 端到端验证切换橡皮擦与呼出快捷工具盘）全部通过；实际 Pencil Pro 捏压硬件体感建议真机复核。"
   }
 ]
