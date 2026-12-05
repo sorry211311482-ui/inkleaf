@@ -162,10 +162,35 @@ struct EditorView: View {
                     .transition(.move(edge: .leading))
                 }
 
+                if showingFind && !isFocusMode {
+                    EditorSearchSidebarView(
+                        model: model,
+                        query: $findQuery,
+                        matches: findMatches,
+                        matchIndex: findIndex,
+                        pdfURL: model.pdfURL(assetID:),
+                        onQueryChange: { updateFind() },
+                        onSelectMatch: { index in
+                            selectFindMatch(index)
+                        },
+                        onStep: { stepFind($0) },
+                        onSelectPage: { pageID in
+                            findHighlight = nil
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scrollPageID = pageID
+                            }
+                        },
+                        onClose: { closeFind() }
+                    )
+                    .frame(width: min(290, geometry.size.width * 0.42))
+                    .transition(.move(edge: .leading))
+                }
+
                 pagesScrollView
             }
             .clipped()
             .animation(.easeInOut(duration: 0.22), value: showingSidebar)
+            .animation(.easeInOut(duration: 0.22), value: showingFind)
         }
         .background(
             Color(uiColor: UIColor { traits in
@@ -217,6 +242,7 @@ struct EditorView: View {
 
                     Button {
                         withAnimation(.easeInOut(duration: 0.22)) {
+                            closeFind()
                             sidebarTab = .outline
                             showingSidebar = true
                         }
@@ -259,6 +285,7 @@ struct EditorView: View {
 
                 Button {
                     withAnimation(.easeInOut(duration: 0.22)) {
+                        closeFind()
                         if showingSidebar {
                             showingSidebar = false
                         } else {
@@ -281,8 +308,14 @@ struct EditorView: View {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
 
                 Button {
-                    showingFind.toggle()
-                    if !showingFind { findQuery = "" }
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        if showingFind {
+                            closeFind()
+                        } else {
+                            showingSidebar = false
+                            showingFind = true
+                        }
+                    }
                 } label: {
                     Label("查找", systemImage: "magnifyingglass")
                 }
@@ -301,7 +334,7 @@ struct EditorView: View {
                 }
 
                 Button {
-                    showingFind = false
+                    closeFind()
                     withAnimation { isFocusMode = true }
                 } label: {
                     Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
@@ -327,9 +360,6 @@ struct EditorView: View {
             }
         }
         .toolbar(isFocusMode ? .hidden : .visible, for: .navigationBar)
-        .overlay(alignment: .top) {
-            if showingFind { findBar }
-        }
         .overlay(alignment: .top) {
             if let pencilHUD {
                 PencilActionHUD(text: pencilHUD.text, systemImage: pencilHUD.icon)
@@ -578,31 +608,6 @@ struct EditorView: View {
 
     // MARK: 查找
 
-    private var findBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField("在当前笔记本中查找", text: $findQuery)
-                .textFieldStyle(.roundedBorder)
-                .onChange(of: findQuery) { _, _ in updateFind() }
-                .accessibilityIdentifier("find.field")
-            Text(findMatches.isEmpty ? "0" : "\(findIndex + 1)/\(findMatches.count)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("find.count")
-            Button { stepFind(-1) } label: { Image(systemName: "chevron.up") }
-                .accessibilityIdentifier("find.prev")
-            Button { stepFind(1) } label: { Image(systemName: "chevron.down") }
-                .accessibilityIdentifier("find.next")
-            Button("完成") { showingFind = false }
-                .accessibilityIdentifier("find.done")
-        }
-        .padding(10)
-        .background(.bar, in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-    }
-
     private func updateFind() {
         findMatches = FindIndexer.matches(
             query: findQuery,
@@ -611,6 +616,22 @@ struct EditorView: View {
             pageWidth: currentFindPageWidth
         )
         findIndex = 0
+        jumpToFind()
+    }
+
+    /// 收起搜索边栏时同时清空命中与橙色高亮，避免画布留下旧标记。
+    private func closeFind() {
+        showingFind = false
+        findQuery = ""
+        findMatches = []
+        findIndex = 0
+        findHighlight = nil
+    }
+
+    /// 点击左侧结果条目：右侧画布跳页并高亮，边栏与结果列表保持展开。
+    private func selectFindMatch(_ index: Int) {
+        guard findMatches.indices.contains(index) else { return }
+        findIndex = index
         jumpToFind()
     }
 
