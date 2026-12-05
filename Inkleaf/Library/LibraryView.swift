@@ -233,7 +233,7 @@ struct LibraryView: View {
 
                     LazyVStack(spacing: 0) {
                         ForEach(nameResults) { result in
-                            NavigationLink(value: result.notebook) {
+                            NavigationLink(value: EditorRoute(notebook: result.notebook)) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(result.notebook.name)
                                         .font(.headline)
@@ -266,13 +266,11 @@ struct LibraryView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(contentResults) { result in
                             ForEach(result.hits, id: \.pageID) { hit in
-                                NavigationLink {
-                                    EditorView(
-                                        notebook: result.notebook,
-                                        initialPageID: hit.pageID,
-                                        initialSearchQuery: searchText
-                                    )
-                                } label: {
+                                NavigationLink(value: EditorRoute(
+                                    notebook: result.notebook,
+                                    initialPageID: hit.pageID,
+                                    initialSearchQuery: searchText
+                                )) {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text("\(result.notebook.name) · 第 \(hit.pageNumber) 页")
                                             .font(.headline)
@@ -345,7 +343,7 @@ struct LibraryView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(library.favorites.prefix(5)) { notebook in
-                        NavigationLink(value: notebook) {
+                        NavigationLink(value: EditorRoute(notebook: notebook)) {
                             VStack(spacing: 4) {
                                 CoverView(cover: notebook.cover)
                                     .frame(width: 72, height: 96)
@@ -425,7 +423,7 @@ struct LibraryView: View {
         LazyVStack(spacing: 0) {
             ForEach(currentNotebooks) { notebook in
                 HStack(spacing: 12) {
-                    NavigationLink(value: notebook) {
+                    NavigationLink(value: EditorRoute(notebook: notebook)) {
                         HStack(spacing: 14) {
                             CoverView(cover: notebook.cover)
                                 .frame(width: 44, height: 58)
@@ -476,7 +474,7 @@ struct LibraryView: View {
         ) {
             ForEach(currentNotebooks) { notebook in
                 HStack(alignment: .top, spacing: 4) {
-                    NavigationLink(value: notebook) {
+                    NavigationLink(value: EditorRoute(notebook: notebook)) {
                         NotebookCell(notebook: notebook)
                     }
                     .buttonStyle(.plain)

@@ -186,6 +186,7 @@ final class PDFInsertAndLinksUITests: XCTestCase {
         let app = launch([
             "-resetLibrary",
             "-settings.fingerDrawing", "NO",
+            "-settings.scrollDirection", "vertical",
             "-testImportPDFPath", pdfURL.path
         ])
         createNotebook(named: "PDF 插入 UI", in: app)
@@ -225,6 +226,7 @@ final class PDFInsertAndLinksUITests: XCTestCase {
         let app = launch([
             "-resetLibrary",
             "-settings.fingerDrawing", "NO",
+            "-settings.scrollDirection", "vertical",
             "-testImportPDFPath", pdfURL.path
         ])
         createNotebook(named: "PDF 链接 UI", in: app)

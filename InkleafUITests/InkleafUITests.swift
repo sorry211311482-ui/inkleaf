@@ -77,7 +77,7 @@ final class InkleafUITests: XCTestCase {
             "点击笔记本应进入编辑器"
         )
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["editor.backToLibrary"].tap()
         XCTAssertTrue(
             app.buttons["library.newNotebook"].waitForExistence(timeout: 5),
             "返回后应回到书架"
@@ -247,7 +247,7 @@ final class InkleafUITests: XCTestCase {
 
         app.buttons["editor.addPage"].tap()
         app.buttons["newPage.add"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["editor.backToLibrary"].tap()
 
         openMenu(for: "Paged Original", in: app)
         app.buttons["复制"].firstMatch.tap()
@@ -503,7 +503,8 @@ final class InkleafUITests: XCTestCase {
     func testLargeNotebookUsesThreeCanvasesAndBoundedMemory() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-resetLibrary", "-seedPerformanceNotebook", "200", "-perfProbe",
-                               "-settings.fingerDrawing", "NO"]
+                               "-settings.fingerDrawing", "NO",
+                               "-settings.scrollDirection", "vertical"]
         app.launch()
 
         let cell = app.descendants(matching: .any)["library.notebook.性能测试 200 页"]
@@ -586,7 +587,7 @@ final class InkleafUITests: XCTestCase {
         }
         XCTAssertEqual(app.staticTexts["editor.pageIndicator"].label, "第 5 页，共 5 页")
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["editor.backToLibrary"].tap()
         XCTAssertTrue(app.buttons["library.newNotebook"].waitForExistence(timeout: 5))
         app.descendants(matching: .any)["library.notebook.LastPage"].tap()
 
@@ -603,7 +604,7 @@ final class InkleafUITests: XCTestCase {
         app.buttons["editor.addPage"].tap()
         app.buttons["newPage.add"].tap()
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["editor.backToLibrary"].tap()
         // 视图模式存在 AppStorage，可能被上一次运行留在列表视图。
         let toggle = app.buttons["library.toggleView"]
         if toggle.label == "列表视图" {
@@ -672,7 +673,7 @@ final class InkleafUITests: XCTestCase {
             app.staticTexts["editor.error"].waitForExistence(timeout: 5),
             "损坏的笔记本应显示无法打开提示"
         )
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["editor.backToLibrary"].tap()
 
         XCTAssertTrue(app.buttons["library.newNotebook"].waitForExistence(timeout: 5), "返回后书架仍可用")
         let good = app.descendants(matching: .any)["library.notebook.Good"]
@@ -1033,7 +1034,7 @@ final class InkleafUITests: XCTestCase {
         // 先各打开一次，让笔记本的数据文件真正落到磁盘上。
         app.descendants(matching: .any)["library.notebook.Bad"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["editor.backToLibrary"].tap()
         app.terminate()
 
         app = XCUIApplication()
@@ -1047,7 +1048,7 @@ final class InkleafUITests: XCTestCase {
             app.staticTexts["editor.error"].waitForExistence(timeout: 5),
             "数据损坏时应提示笔记本无法打开"
         )
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["editor.backToLibrary"].tap()
 
         let good = app.descendants(matching: .any)["library.notebook.Good"]
         XCTAssertTrue(good.waitForExistence(timeout: 5))

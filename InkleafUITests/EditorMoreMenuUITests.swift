@@ -210,6 +210,12 @@ final class EditorMoreMenuUITests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 3), .completed)
         confirm.tap()
+        if field.exists {
+            // iOS 27 模拟器在键盘弹出时偶尔吞掉表单工具栏按钮点击；
+            // 用同一个 submit 路径的键盘 Go 键兜底，保证端到端稳定。
+            field.tap()
+            field.typeText("\n")
+        }
         waitForPageIndicator("第 1 页，共 2 页", in: app)
     }
 

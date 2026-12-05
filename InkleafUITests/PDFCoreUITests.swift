@@ -85,7 +85,8 @@ final class PDFCoreUITests: XCTestCase {
     func testSeededPDFShowsPageCountAndAnnotationPersists() throws {
         var app = launch([
             "-resetLibrary", "-seedPerformancePDF", "5",
-            "-settings.fingerDrawing", "YES"
+            "-settings.fingerDrawing", "YES",
+            "-settings.scrollDirection", "vertical"
         ])
         _ = openSeededPDF(pageCount: 5, in: app)
 
@@ -115,7 +116,7 @@ final class PDFCoreUITests: XCTestCase {
         app.terminate()
 
         // 不重置书架，退出重开确认页面与笔迹都在。
-        app = launch(["-settings.fingerDrawing", "YES"])
+        app = launch(["-settings.fingerDrawing", "YES", "-settings.scrollDirection", "vertical"])
         _ = openSeededPDF(pageCount: 5, in: app)
         let reopenedIndicator = pageIndicator(app)
         XCTAssertTrue(reopenedIndicator.waitForExistence(timeout: 5))
@@ -133,7 +134,8 @@ final class PDFCoreUITests: XCTestCase {
     func testLargePDFScrollsWithThreeCanvasesAndBoundedMemory() throws {
         let app = launch([
             "-resetLibrary", "-seedPerformancePDF", "200",
-            "-perfProbe", "-settings.fingerDrawing", "NO"
+            "-perfProbe", "-settings.fingerDrawing", "NO",
+            "-settings.scrollDirection", "vertical"
         ])
 
         let name = "PDF 性能测试 200 页"
@@ -190,7 +192,8 @@ final class PDFCoreUITests: XCTestCase {
     func testPDFPageStaysStableWhenZoomedToHighScale() throws {
         let app = launch([
             "-resetLibrary", "-seedPerformancePDF", "5",
-            "-settings.fingerDrawing", "NO"
+            "-settings.fingerDrawing", "NO",
+            "-settings.scrollDirection", "vertical"
         ])
         _ = openSeededPDF(pageCount: 5, in: app)
 

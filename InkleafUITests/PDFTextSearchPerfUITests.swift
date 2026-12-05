@@ -213,14 +213,15 @@ final class PDFTextSearchPerfUITests: XCTestCase {
         // 首次启动生成并导入 200 页含矢量文字与嵌入图片的 PDF。
         var app = launch([
             "-resetLibrary", "-seedPerformancePDF", "200",
-            "-perfProbe", "-settings.fingerDrawing", "NO"
+            "-perfProbe", "-settings.fingerDrawing", "NO",
+            "-settings.scrollDirection", "vertical"
         ])
         _ = libraryCell(pageCount: 200, in: app, timeout: 300)
         app.terminate()
 
         var openSeconds: [Double] = []
         for attempt in 1...3 {
-            app = launch(["-perfProbe", "-settings.fingerDrawing", "NO"])
+            app = launch(["-perfProbe", "-settings.fingerDrawing", "NO", "-settings.scrollDirection", "vertical"])
             let cell = libraryCell(pageCount: 200, in: app, timeout: 60)
             // 让书架完成启动后的布局与动画，避免把 XCTest 的点击前同步计入打开耗时。
             Thread.sleep(forTimeInterval: 1.5)
