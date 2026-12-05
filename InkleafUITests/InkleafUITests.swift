@@ -7,9 +7,9 @@ final class InkleafUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launchApp(resetLibrary: Bool) -> XCUIApplication {
+    private func launchApp(resetLibrary: Bool, extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = resetLibrary ? ["-resetLibrary"] : []
+        app.launchArguments = (resetLibrary ? ["-resetLibrary"] : []) + extraArguments
         app.launch()
         return app
     }
@@ -42,7 +42,14 @@ final class InkleafUITests: XCTestCase {
         nameField.typeText("Math")
 
         app.buttons["newNotebook.cover.ocean"].tap()
-        app.buttons["newNotebook.paper.grid"].tap()
+
+        // “纸张”在中等高度表单中位于首屏之外；先滚动到网格选项再点击。
+        let gridPaper = app.buttons["newNotebook.paper.grid"]
+        if !gridPaper.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(gridPaper.waitForExistence(timeout: 5), "滚动后应看到网格纸张选项")
+        gridPaper.tap()
         app.buttons["newNotebook.create"].tap()
 
         let cell = app.descendants(matching: .any)["library.notebook.Math"]
@@ -692,7 +699,9 @@ final class InkleafUITests: XCTestCase {
     }
 
     func testSettingsSheetShowsFingerDrawingAndDoubleTap() throws {
-        let app = launchApp(resetLibrary: true)
+        // 显式指定启动状态，避免其他用例持久化到 UserDefaults 的开关影响本用例。
+        let app = launchApp(resetLibrary: true,
+                            extraArguments: ["-settings.fingerDrawing", "YES"])
         createNotebook(named: "Settings", in: app)
         app.descendants(matching: .any)["library.notebook.Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
@@ -701,7 +710,7 @@ final class InkleafUITests: XCTestCase {
 
         let toggle = app.switches["settings.fingerDrawing"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), "应有手指绘图开关")
-        XCTAssertEqual(toggle.value as? String, "1", "模拟器默认开启手指绘图")
+        XCTAssertEqual(toggle.value as? String, "1", "启动参数应开启手指绘图")
 
         XCTAssertTrue(app.buttons["settings.pencilDoubleTap"].exists, "应有 Pencil 双击设置")
     }
