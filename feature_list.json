@@ -1395,7 +1395,8 @@
       "点击顶部「已加书签」筛选胶囊确认只显示已加书签页面；切回「所有页面」点击第 3 页缩略图，右侧实时画布立即跳转至第 3 页且边栏保持展开便于连续浏览",
       "点击边栏顶部分段条切至「大纲」，确认同栏列出 PDF 自带目录与用户大纲并可点击跳转或添加当前页到大纲；点右上角 × 关闭边栏"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2 模拟器（iPad Pro M5）：新增 EditorSidebarView（290pt 左侧并排停靠边栏，2 列纸张/PDF 缩略图网格、2.5pt 蓝框高亮、单页书签角标、所有页面/已加书签筛选、右键操作与大纲同栏分段切换）；InkleafTests 134/134、EditorSidebarUITests 2/2、PDFInsertAndLinksUITests 3/3 与既有缩略图/书签/大纲 UI 测试及真机编译全过。"
   },
   {
     "id": 117,
