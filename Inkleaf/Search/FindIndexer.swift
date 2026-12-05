@@ -59,7 +59,10 @@ enum FindIndexer {
             guard found.location != NSNotFound else { break }
             if let selection = pdfPage.selection(for: found) {
                 let bounds = selection.bounds(for: pdfPage)
-                let rect = PDFTextSelectionView.pdfRectToViewRect(bounds, page: pdfPage, pageSize: pdfPageSize)
+                let rect = PDFTextSelectionView.pdfRectToViewRect(
+                    bounds, page: pdfPage, pageSize: pdfPageSize,
+                    extraRotation: page.rotationDegrees
+                )
                 if rect.width > 0.5, rect.height > 0.5, rect.intersects(CGRect(origin: .zero, size: pdfPageSize)) {
                     matches.append(FindMatch(pageID: page.id, rect: rect))
                 }
@@ -73,7 +76,7 @@ enum FindIndexer {
 
     /// PDF 页在当前编辑器宽度下的显示尺寸，保持原文档宽高比。
     private static func viewPageSize(for page: Page, width: CGFloat) -> CGSize? {
-        guard let source = page.pdfSource, width > 0, source.pageWidth > 0 else { return nil }
-        return CGSize(width: width, height: width * source.pageHeight / source.pageWidth)
+        guard page.pdfSource != nil, width > 0 else { return nil }
+        return CGSize(width: width, height: width / max(0.0001, page.effectiveAspectRatio))
     }
 }

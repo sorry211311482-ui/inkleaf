@@ -639,6 +639,10 @@ struct EditorView: View {
                     duplicateCurrentPage()
                     showingMoreMenu = false
                 },
+                onRotatePage: { clockwise in
+                    model.rotatePage(pageID, clockwise: clockwise)
+                    showingMoreMenu = false
+                },
                 onAddToOutline: {
                     closeMoreMenuThen {
                         outlineTitleDraft = model.pages.indices.contains(index)
@@ -916,7 +920,7 @@ struct EditorView: View {
     private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
         let maximumWidth = max(1, size.width - 40)
         let maximumHeight = max(1, size.height - 40)
-        let aspectRatio = page.pdfSource?.aspectRatio ?? page.paperFormat.size.aspectRatio
+        let aspectRatio = page.effectiveAspectRatio
         return max(1, min(maximumWidth, maximumHeight * aspectRatio))
     }
 
@@ -1012,13 +1016,15 @@ struct EditorView: View {
                 if isActive {
                     // 活跃页：CATiledLayer 矢量背景；缩放到 400% 时按新倍率重绘。
                     PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom,
-                                reportOpenTiming: isActive && source.pageIndex == 0)
+                                reportOpenTiming: isActive && source.pageIndex == 0,
+                                extraRotation: page.rotationDegrees)
                         .frame(width: pageSize.width, height: pageSize.height)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .accessibilityIdentifier("editor.pdf.page.\(index + 1)")
                 } else {
                     // 非活跃页：只显示轻量缩略图；不在 200 页上挂载 200 个 PDFPageView。
-                    PDFThumbnailView(url: pdfURL, pageIndex: source.pageIndex, size: pageSize)
+                    PDFThumbnailView(url: pdfURL, pageIndex: source.pageIndex, size: pageSize,
+                                     extraRotation: page.rotationDegrees)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                     if let preview = model.previewImage(for: page.id) {
                         Image(uiImage: preview)
@@ -1084,6 +1090,7 @@ struct EditorView: View {
                         for: page,
                         in: model.pages,
                         pageSize: pageSize,
+                        extraRotation: page.rotationDegrees,
                         pdfURL: { model.pdfURL(assetID: $0) }
                     )
                     if !links.isEmpty {
@@ -1120,7 +1127,8 @@ struct EditorView: View {
                    at: model.pdfURL(assetID: source.assetID),
                    index: source.pageIndex
                ) {
-                PDFTextSelectionView(page: pdfPage, pageSize: pageSize)
+                PDFTextSelectionView(page: pdfPage, pageSize: pageSize,
+                                     extraRotation: page.rotationDegrees)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
 

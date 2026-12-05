@@ -10,6 +10,8 @@ import UIKit
 struct PDFTextSelectionView: View {
     let page: PDFPage
     let pageSize: CGSize
+    /// 页面旋转角度（0/90/180/270），与 PDF 渲染保持一致。
+    var extraRotation: Int = 0
 
     @State private var selection: PDFSelection?
     @State private var showingCopied = false
@@ -26,15 +28,23 @@ struct PDFTextSelectionView: View {
                         .onChanged { value in
                             guard isDragging(value) else { return }
                             selection = page.selection(
-                                from: Self.viewPointToPDFPoint(value.startLocation, page: page, pageSize: pageSize),
-                                to: Self.viewPointToPDFPoint(value.location, page: page, pageSize: pageSize)
+                                from: Self.viewPointToPDFPoint(value.startLocation, page: page,
+                                                               pageSize: pageSize,
+                                                               extraRotation: extraRotation),
+                                to: Self.viewPointToPDFPoint(value.location, page: page,
+                                                             pageSize: pageSize,
+                                                             extraRotation: extraRotation)
                             )
                         }
                         .onEnded { value in
-                            let end = Self.viewPointToPDFPoint(value.location, page: page, pageSize: pageSize)
+                            let end = Self.viewPointToPDFPoint(value.location, page: page,
+                                                               pageSize: pageSize,
+                                                               extraRotation: extraRotation)
                             if isDragging(value) {
                                 selection = page.selection(
-                                    from: Self.viewPointToPDFPoint(value.startLocation, page: page, pageSize: pageSize),
+                                    from: Self.viewPointToPDFPoint(value.startLocation, page: page,
+                                                                   pageSize: pageSize,
+                                                                   extraRotation: extraRotation),
                                     to: end
                                 )
                             } else {
@@ -137,7 +147,8 @@ struct PDFTextSelectionView: View {
     private var highlightRects: [CGRect] {
         guard let selection else { return [] }
         return selection.selectionsByLine().compactMap { line in
-            let rect = Self.pdfRectToViewRect(line.bounds(for: page), page: page, pageSize: pageSize)
+            let rect = Self.pdfRectToViewRect(line.bounds(for: page), page: page,
+                                              pageSize: pageSize, extraRotation: extraRotation)
             guard rect.width > 0.5, rect.height > 0.5 else { return nil }
             return rect
         }
@@ -179,30 +190,35 @@ struct PDFTextSelectionView: View {
     // MARK: 坐标转换
 
     /// 与 `PDFPageRenderer.draw` 相同：把裁剪框等比映射到页面矩形。
-    static func drawingTransform(for page: PDFPage, pageSize: CGSize) -> CGAffineTransform? {
+    static func drawingTransform(for page: PDFPage, pageSize: CGSize,
+                                 extraRotation: Int = 0) -> CGAffineTransform? {
         guard pageSize.width > 0, pageSize.height > 0, let cgPage = page.pageRef else { return nil }
         return cgPage.getDrawingTransform(
             .cropBox,
             rect: CGRect(origin: .zero, size: pageSize),
-            rotate: 0,
+            rotate: Int32(Page.normalizedRotation(extraRotation)),
             preserveAspectRatio: true
         )
     }
 
     /// SwiftUI 视图坐标（左上原点、Y 向下）→ PDF 页面坐标（左下原点、Y 向上）。
-    static func viewPointToPDFPoint(_ point: CGPoint, page: PDFPage, pageSize: CGSize) -> CGPoint {
+    static func viewPointToPDFPoint(_ point: CGPoint, page: PDFPage, pageSize: CGSize,
+                                    extraRotation: Int = 0) -> CGPoint {
         guard pageSize.width > 0, pageSize.height > 0 else { return .zero }
         let flipped = CGPoint(x: point.x, y: pageSize.height - point.y)
-        guard let transform = drawingTransform(for: page, pageSize: pageSize) else {
+        guard let transform = drawingTransform(for: page, pageSize: pageSize,
+                                               extraRotation: extraRotation) else {
             return flipped
         }
         return flipped.applying(transform.inverted())
     }
 
     /// PDF 页面坐标 → SwiftUI 视图坐标（左上原点、Y 向下）。
-    static func pdfRectToViewRect(_ rect: CGRect, page: PDFPage, pageSize: CGSize) -> CGRect {
+    static func pdfRectToViewRect(_ rect: CGRect, page: PDFPage, pageSize: CGSize,
+                                  extraRotation: Int = 0) -> CGRect {
         guard pageSize.width > 0, pageSize.height > 0 else { return .zero }
-        guard let transform = drawingTransform(for: page, pageSize: pageSize) else {
+        guard let transform = drawingTransform(for: page, pageSize: pageSize,
+                                               extraRotation: extraRotation) else {
             let converted = CGRect(x: rect.minX, y: pageSize.height - rect.maxY,
                                    width: rect.width, height: rect.height)
             return converted
