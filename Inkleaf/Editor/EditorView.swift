@@ -34,8 +34,7 @@ struct EditorView: View {
     @State private var paletteRequest = 0
     @State private var showingSettings = false
     @State private var showingMoreMenu = false
-    @State private var showingGotoPage = false
-    @State private var gotoPageText = ""
+    @State private var showingSharePopover = false
     @State private var showingSqueezePalette = false
     @State private var squeezePalettePoint: CGPoint?
     @State private var pencilHUD: PencilHUDMessage?
@@ -211,22 +210,16 @@ struct EditorView: View {
                 .disabled(selectedPhoto != nil || capturedPhoto != nil)
                 .accessibilityIdentifier("editor.insert")
 
-                Menu {
-                    Button("导出 PDF（全部页面）") { exportPDF(allPages: true) }
-                        .accessibilityIdentifier("editor.export.pdfAll")
-                    Button("导出 PDF（当前页）") { exportPDF(allPages: false) }
-                        .accessibilityIdentifier("editor.export.pdfCurrent")
-                    Button("导出图片（当前页）") { exportImage() }
-                        .accessibilityIdentifier("editor.export.imageCurrent")
-                    Button("打印") { exportPDF(allPages: true) }
-                        .accessibilityIdentifier("editor.export.print")
-                    Button("导出 Inkleaf 文件") { exportNative() }
-                        .accessibilityIdentifier("editor.export.native")
+                Button {
+                    showingSharePopover = true
                 } label: {
                     Label("分享", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("editor.share")
                 .keyboardShortcut("e", modifiers: [.command, .shift])
+                .popover(isPresented: $showingSharePopover, arrowEdge: .top) {
+                    sharePopoverContent
+                }
 
                 Button {
                     showingPages = true
@@ -428,11 +421,6 @@ struct EditorView: View {
         } message: { message in
             Text(message)
         }
-        .sheet(isPresented: $showingGotoPage) {
-            GotoPageSheet(pageText: $gotoPageText, pageCount: model.pages.count) { number in
-                jumpToPage(number)
-            }
-        }
         .sheet(isPresented: $showingSettings) {
             WritingSettingsSheet(settings: settings)
         }
@@ -625,6 +613,24 @@ struct EditorView: View {
         findHighlight = match
     }
 
+    // MARK: 分享和导出
+
+    @ViewBuilder
+    private var sharePopoverContent: some View {
+        let pageID = scrollPageID ?? model.currentPageID
+        let index = pageID.flatMap { model.index(of: $0) } ?? 0
+        EditorSharePopoverView(
+            notebookName: model.document.name,
+            pageNumber: index + 1,
+            pageCount: model.pages.count,
+            onExportPDFCurrent: { exportPDF(allPages: false) },
+            onExportImageCurrent: { exportImage() },
+            onExportPDFAll: { exportPDF(allPages: true) },
+            onExportNative: { exportNative() },
+            onPrint: { exportPDF(allPages: true) }
+        )
+    }
+
     // MARK: 更多菜单
 
     private var currentMorePageID: UUID? {
@@ -664,11 +670,9 @@ struct EditorView: View {
                 onChangeTemplate: { template in
                     model.setTemplate(template, for: pageID)
                 },
-                onGotoPage: {
-                    closeMoreMenuThen {
-                        gotoPageText = ""
-                        showingGotoPage = true
-                    }
+                onJumpToPageNumber: { number in
+                    showingMoreMenu = false
+                    jumpToPageNumber(number)
                 },
                 onClearPage: {
                     clearCurrentPageInk()
@@ -711,7 +715,7 @@ struct EditorView: View {
         }
     }
 
-    private func jumpToPage(_ number: Int) {
+    private func jumpToPageNumber(_ number: Int) {
         guard model.pages.indices.contains(number - 1) else { return }
         withAnimation { scrollPageID = model.pages[number - 1].id }
     }
