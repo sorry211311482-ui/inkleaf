@@ -508,6 +508,18 @@ final class EditorModel {
         markStructureChanged()
     }
 
+    /// 顺时针或逆时针旋转当前页 90°，清理预览缓存并持久化。
+    func rotatePage(_ pageID: UUID, clockwise: Bool = true) {
+        guard let index = index(of: pageID) else { return }
+        let delta = clockwise ? 90 : 270
+        document.pages[index].rotationDegrees =
+            (document.pages[index].rotationDegrees + delta) % 360
+        document.pages[index].modifiedAt = Date()
+        previews[pageID] = nil
+        previewLRU.removeAll { $0 == pageID }
+        markStructureChanged()
+    }
+
     // MARK: 保存
 
     private func markStructureChanged() {

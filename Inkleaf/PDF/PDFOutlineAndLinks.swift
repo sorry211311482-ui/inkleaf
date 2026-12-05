@@ -131,6 +131,7 @@ enum PDFLinkExtractor {
         for page: Page,
         in pages: [Page],
         pageSize: CGSize? = nil,
+        extraRotation: Int = 0,
         pdfURL: (UUID) -> URL
     ) -> [PDFLinkTarget] {
         guard let source = page.pdfSource,
@@ -167,7 +168,8 @@ enum PDFLinkExtractor {
             }
 
             guard let destination,
-                  let rect = annotationRect(annotation.bounds, on: pdfPage, pageSize: size)
+                  let rect = annotationRect(annotation.bounds, on: pdfPage, pageSize: size,
+                                            extraRotation: extraRotation)
             else { continue }
             candidates.append(Candidate(rect: rect, destination: destination))
         }
@@ -193,7 +195,8 @@ enum PDFLinkExtractor {
     /// `PDFPageRenderer.draw` 先翻转 UIKit 上下文，再拼接 `getDrawingTransform`；
     /// 这里对注释矩形应用同一个 transform 后在显示高度内翻转 y，即可得到一致的
     /// 位置，并正确处理 `/Rotate` 页面与非零 cropBox。
-    static func annotationRect(_ bounds: CGRect, on page: PDFPage, pageSize: CGSize) -> CGRect? {
+    static func annotationRect(_ bounds: CGRect, on page: PDFPage, pageSize: CGSize,
+                               extraRotation: Int = 0) -> CGRect? {
         guard let cgPage = page.pageRef,
               pageSize.width > 0, pageSize.height > 0
         else { return nil }
@@ -201,7 +204,7 @@ enum PDFLinkExtractor {
         let transform = cgPage.getDrawingTransform(
             .cropBox,
             rect: CGRect(origin: .zero, size: pageSize),
-            rotate: 0,
+            rotate: Int32(Page.normalizedRotation(extraRotation)),
             preserveAspectRatio: true
         )
         var rect = bounds.applying(transform).standardized

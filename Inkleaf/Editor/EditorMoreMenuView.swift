@@ -12,6 +12,7 @@ struct EditorMoreMenuView: View {
 
     var onToggleBookmark: () -> Void
     var onDuplicatePage: () -> Void
+    var onRotatePage: (Bool) -> Void
     var onAddToOutline: () -> Void
     var onScrollDirectionChange: (ScrollDirection) -> Void
     var onOpenSettings: () -> Void
@@ -84,6 +85,8 @@ struct EditorMoreMenuView: View {
             menuRow(title: "拷贝页面", icon: "doc.on.doc",
                     identifier: "editor.more.duplicate", action: onDuplicatePage)
             divider
+            rotationRow
+            divider
             menuRow(title: "将页面添加到大纲", icon: "text.badge.plus",
                     identifier: "editor.more.outline", action: onAddToOutline)
             divider
@@ -107,6 +110,55 @@ struct EditorMoreMenuView: View {
             menuRow(title: "书写与翻页设置", icon: "slider.horizontal.3",
                     identifier: "editor.more.settings", action: onOpenSettings)
         }
+    }
+
+    private var rotationRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                onRotatePage(true)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "rotate.right")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 22)
+                    Text("旋转页面")
+                        .font(.subheadline.weight(.medium))
+                    Spacer(minLength: 5)
+                    Text("\(page.rotationDegrees)°")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("editor.more.rotate")
+
+            Button {
+                onRotatePage(false)
+            } label: {
+                Image(systemName: "rotate.left")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 32, height: 32)
+                    .background(Color.primary.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("逆时针旋转")
+            .accessibilityIdentifier("editor.more.rotateCCW")
+
+            Button {
+                onRotatePage(true)
+            } label: {
+                Image(systemName: "rotate.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 32, height: 32)
+                    .background(Color.primary.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("顺时针旋转")
+            .accessibilityIdentifier("editor.more.rotateCW")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 46)
     }
 
     // MARK: 页面操作
@@ -248,7 +300,7 @@ private struct EditorMoreThumbnail: View {
     let model: EditorModel
     let page: Page
 
-    private var aspectRatio: CGFloat {
+    private var baseAspectRatio: CGFloat {
         if let source = page.pdfSource, source.pageWidth > 0 {
             return source.pageWidth / max(1, source.pageHeight)
         }
@@ -257,24 +309,34 @@ private struct EditorMoreThumbnail: View {
 
     private var size: CGSize {
         let width: CGFloat = 58
-        return CGSize(width: width, height: min(86, width / aspectRatio))
+        return CGSize(width: width, height: min(86, width / max(0.2, page.effectiveAspectRatio)))
+    }
+
+    /// 普通纸张页旋转前的内容尺寸；旋转 90° / 270° 时交换宽高后再整体旋转。
+    private var baseContentSize: CGSize {
+        if page.rotationDegrees % 180 == 0 {
+            return size
+        }
+        return CGSize(width: size.width * baseAspectRatio, height: size.width)
     }
 
     var body: some View {
         Group {
             if let source = page.pdfSource {
                 PDFThumbnailView(url: model.pdfURL(assetID: source.assetID),
-                                 pageIndex: source.pageIndex, size: size)
+                                 pageIndex: source.pageIndex, size: size,
+                                 extraRotation: page.rotationDegrees)
             } else {
                 ZStack(alignment: .topLeading) {
                     page.paperFormat.color.surface
                     PaperBackground(template: page.template, color: page.paperFormat.color)
                     PageElementsView(elements: page.elements,
                                      imageURL: model.imageURL(assetID:))
-                        .scaleEffect(size.width / 600, anchor: .topLeading)
+                        .scaleEffect(baseContentSize.width / 600, anchor: .topLeading)
                 }
-                .frame(width: size.width, height: size.height)
+                .frame(width: baseContentSize.width, height: baseContentSize.height)
                 .clipped()
+                .rotationEffect(.degrees(Double(page.rotationDegrees)))
             }
         }
         .frame(width: size.width, height: size.height)
