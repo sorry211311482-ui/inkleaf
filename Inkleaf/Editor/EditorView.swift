@@ -135,7 +135,13 @@ struct EditorView: View {
         VStack(spacing: 0) {
             pagesScrollView
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(
+            Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.075, green: 0.082, blue: 0.09, alpha: 1)
+                    : UIColor(red: 0.94, green: 0.935, blue: 0.91, alpha: 1)
+            }).ignoresSafeArea()
+        )
         .navigationTitle(model.document.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -335,16 +341,16 @@ struct EditorView: View {
                 .accessibilityHint("也可以三指下滑退出全屏")
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaInset(edge: .top, spacing: 0) {
             if !isFocusMode {
-                ToolBar(tools: tools, controller: controller, settings: settings,
-                        showPaletteRequest: paletteRequest,
-                        onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                        onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
-                        onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
-                        textFormatting: textDraft == nil ? nil : textFormatting,
-                        onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                        onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
+                FloatingToolBar(tools: tools, controller: controller, settings: settings,
+                                showPaletteRequest: paletteRequest,
+                                onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                                onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                                onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                                textFormatting: textDraft == nil ? nil : textFormatting,
+                                onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
+                                onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
             }
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto,

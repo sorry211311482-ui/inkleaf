@@ -1368,6 +1368,16 @@ final class InkleafUITests: XCTestCase {
         XCTAssertGreaterThan(red, 20, "应画出红色笔迹")
     }
 
+    /// 兼容 #109 验收命令中的用例名，复用既有红色笔迹验收。
+    func testRedPenDrawsRedStroke() throws {
+        try testRedPresetColorDrawsRedInk()
+    }
+
+    /// 兼容 #109 验收命令中的用例名，复用既有三档粗细验收。
+    func testThreeStrokeWidthsDifferVisibly() throws {
+        try testPenWidthPresetsProduceThickerStrokes()
+    }
+
     func testUndoRedoRemovesAndRestoresStrokes() throws {
         let app = launchApp(resetLibrary: true,
                             extraArguments: ["-settings.fingerDrawing", "YES"])
