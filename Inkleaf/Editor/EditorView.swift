@@ -16,8 +16,10 @@ import UniformTypeIdentifiers
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
     let notebook: Notebook
+    var onBackToLibrary: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(OpenNotebookTabs.self) private var openTabs
 
     @State private var model: EditorModel
     @State private var tools = DrawingToolState()
@@ -122,8 +124,10 @@ struct EditorView: View {
         let url: URL
     }
 
-    init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil) {
+    init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil,
+         onBackToLibrary: @escaping () -> Void = {}) {
         self.notebook = notebook
+        self.onBackToLibrary = onBackToLibrary
         let model = EditorModel(notebook: notebook, loadDrawings: false)
         _model = State(initialValue: model)
         _scrollPageID = State(initialValue: initialPageID ?? model.currentPageID)
@@ -132,65 +136,152 @@ struct EditorView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: 0) {
-                if showingSidebar && !isFocusMode {
-                    EditorSidebarView(
-                        model: model,
-                        tab: $sidebarTab,
-                        filter: $sidebarFilter,
-                        currentPageID: model.currentPageID ?? scrollPageID,
-                        onSelectPage: { pageID in
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                scrollPageID = pageID
-                            }
-                        },
-                        onClose: {
-                            withAnimation(.easeInOut(duration: 0.22)) {
+        VStack(spacing: 0) {
+            if !isFocusMode {
+                GoodNotesTopChrome(
+                    tabs: openTabs,
+                    pageNumber: currentPageNumber,
+                    pageCount: model.pages.count,
+                    zoom: zoom,
+                    isBookmarked: currentPageID.map(model.isBookmarked) ?? false,
+                    insertEnabled: selectedPhoto == nil && capturedPhoto == nil,
+                    pencilTestTriggerEnabled: pencilTestTriggerEnabled,
+                    showingSharePopover: $showingSharePopover,
+                    showingMoreMenu: $showingMoreMenu,
+                    onBackToLibrary: onBackToLibrary,
+                    onSelectTab: { openTabs.select($0) },
+                    onCloseTab: { id in
+                        openTabs.close(id)
+                        if openTabs.openNotebooks.isEmpty { onBackToLibrary() }
+                    },
+                    onPages: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            closeFind()
+                            if showingSidebar {
                                 showingSidebar = false
+                            } else {
+                                sidebarTab = .pages
+                                sidebarFilter = .all
+                                showingSidebar = true
                             }
-                        },
-                        onAddPage: {
-                            showingNewPage = true
-                        },
-                        onAddOutline: { pageID in
-                            outlineTitleDraft = model.pages.first { $0.id == pageID }?.title ?? ""
-                            showingOutlineTitle = true
                         }
-                    )
-                    .frame(width: min(290, geometry.size.width * 0.42))
-                    .transition(.move(edge: .leading))
-                }
-
-                if showingFind && !isFocusMode {
-                    EditorSearchSidebarView(
-                        model: model,
-                        query: $findQuery,
-                        matches: findMatches,
-                        matchIndex: findIndex,
-                        pdfURL: model.pdfURL(assetID:),
-                        onQueryChange: { updateFind() },
-                        onSelectMatch: { index in
-                            selectFindMatch(index)
-                        },
-                        onStep: { stepFind($0) },
-                        onSelectPage: { pageID in
-                            findHighlight = nil
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                scrollPageID = pageID
+                    },
+                    onFind: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            if showingFind {
+                                closeFind()
+                            } else {
+                                showingSidebar = false
+                                showingFind = true
                             }
-                        },
-                        onClose: { closeFind() }
-                    )
-                    .frame(width: min(290, geometry.size.width * 0.42))
-                    .transition(.move(edge: .leading))
-                }
-
-                pagesScrollView
+                        }
+                    },
+                    onBookmarks: { showingBookmarks = true },
+                    onOutlineAdd: {
+                        outlineTitleDraft = (scrollPageID ?? model.currentPageID)
+                            .flatMap { id in model.pages.first { $0.id == id }?.title } ?? ""
+                        showingOutlineTitle = true
+                    },
+                    onOutlineView: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            closeFind()
+                            sidebarTab = .outline
+                            showingSidebar = true
+                        }
+                    },
+                    onInsertPhoto: choosePhoto,
+                    onInsertCamera: chooseCamera,
+                    onToggleBookmark: {
+                        if let pageID = scrollPageID ?? model.currentPageID {
+                            model.toggleBookmark(pageID)
+                        }
+                    },
+                    onFocus: {
+                        closeFind()
+                        withAnimation { isFocusMode = true }
+                    },
+                    onSettings: { showingSettings = true },
+                    onAddPage: { showingNewPage = true },
+                    onPencilTestTrigger: { handlePencilSqueeze(at: nil) },
+                    sharePopoverContent: { sharePopoverContent },
+                    moreMenuContent: { moreMenuContent }
+                )
             }
-            .clipped()
-            .animation(.easeInOut(duration: 0.22), value: showingSidebar)
-            .animation(.easeInOut(duration: 0.22), value: showingFind)
+
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    if showingSidebar && !isFocusMode {
+                        EditorSidebarView(
+                            model: model,
+                            tab: $sidebarTab,
+                            filter: $sidebarFilter,
+                            currentPageID: model.currentPageID ?? scrollPageID,
+                            onSelectPage: { pageID in
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    scrollPageID = pageID
+                                }
+                            },
+                            onClose: {
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    showingSidebar = false
+                                }
+                            },
+                            onAddPage: {
+                                showingNewPage = true
+                            },
+                            onAddOutline: { pageID in
+                                outlineTitleDraft = model.pages.first { $0.id == pageID }?.title ?? ""
+                                showingOutlineTitle = true
+                            }
+                        )
+                        .frame(width: min(290, geometry.size.width * 0.42))
+                        .transition(.move(edge: .leading))
+                    }
+
+                    if showingFind && !isFocusMode {
+                        EditorSearchSidebarView(
+                            model: model,
+                            query: $findQuery,
+                            matches: findMatches,
+                            matchIndex: findIndex,
+                            pdfURL: model.pdfURL(assetID:),
+                            onQueryChange: { updateFind() },
+                            onSelectMatch: { index in
+                                selectFindMatch(index)
+                            },
+                            onStep: { stepFind($0) },
+                            onSelectPage: { pageID in
+                                findHighlight = nil
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    scrollPageID = pageID
+                                }
+                            },
+                            onClose: { closeFind() }
+                        )
+                        .frame(width: min(290, geometry.size.width * 0.42))
+                        .transition(.move(edge: .leading))
+                    }
+
+                    pagesScrollView
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            if !isFocusMode {
+                                FloatingToolBar(
+                                    tools: tools, controller: controller, settings: settings,
+                                    showPaletteRequest: paletteRequest,
+                                    onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                                    onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                                    onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                                    textFormatting: textDraft == nil ? nil : textFormatting,
+                                    onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
+                                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage
+                                )
+                            }
+                        }
+                }
+                .clipped()
+                .animation(.easeInOut(duration: 0.22), value: showingSidebar)
+                .animation(.easeInOut(duration: 0.22), value: showingFind)
+            }
         }
         .background(
             Color(uiColor: UIColor { traits in
@@ -199,172 +290,12 @@ struct EditorView: View {
                     : UIColor(red: 0.94, green: 0.935, blue: 0.91, alpha: 1)
             }).ignoresSafeArea()
         )
-        .navigationTitle(model.document.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if pencilTestTriggerEnabled {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        handlePencilSqueeze(at: nil)
-                    } label: {
-                        Label("测试 Pencil 捏压", systemImage: "hand.tap")
-                    }
-                    .accessibilityIdentifier("editor.test.pencilSqueeze")
-                }
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                if let pageID = scrollPageID ?? model.currentPageID, let index = model.index(of: pageID) {
-                    Text("\(index + 1) / \(model.pages.count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("第 \(index + 1) 页，共 \(model.pages.count) 页")
-                        .accessibilityIdentifier("editor.pageIndicator")
-                }
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    showingBookmarks = true
-                } label: {
-                    Label("书签列表", systemImage: "bookmark")
-                }
-                .accessibilityIdentifier("editor.bookmarks")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Button {
-                        outlineTitleDraft = (scrollPageID ?? model.currentPageID)
-                            .flatMap { id in model.pages.first { $0.id == id }?.title } ?? ""
-                        showingOutlineTitle = true
-                    } label: {
-                        Label("添加到大纲", systemImage: "text.badge.plus")
-                    }
-                    .accessibilityIdentifier("editor.outline.add")
-
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            closeFind()
-                            sidebarTab = .outline
-                            showingSidebar = true
-                        }
-                    } label: {
-                        Label("查看大纲", systemImage: "list.bullet.indent")
-                    }
-                    .accessibilityIdentifier("editor.outline.view")
-                } label: {
-                    Label("大纲", systemImage: "list.bullet.indent")
-                }
-                .accessibilityIdentifier("editor.outline")
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Text(zoom, format: .percent.precision(.fractionLength(0)))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("editor.zoom")
-
-                Menu {
-                    Button("照片", systemImage: "photo", action: choosePhoto)
-                        .accessibilityIdentifier("editor.insert.photo")
-                    Button("相机", systemImage: "camera", action: chooseCamera)
-                        .accessibilityIdentifier("editor.insert.camera")
-                } label: {
-                    Label("插入", systemImage: "plus.circle")
-                }
-                .disabled(selectedPhoto != nil || capturedPhoto != nil)
-                .accessibilityIdentifier("editor.insert")
-
-                Button {
-                    showingSharePopover = true
-                } label: {
-                    Label("分享", systemImage: "square.and.arrow.up")
-                }
-                .accessibilityIdentifier("editor.share")
-                .keyboardShortcut("e", modifiers: [.command, .shift])
-                .popover(isPresented: $showingSharePopover, arrowEdge: .top) {
-                    sharePopoverContent
-                }
-
-                Button {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        closeFind()
-                        if showingSidebar {
-                            showingSidebar = false
-                        } else {
-                            sidebarTab = .pages
-                            sidebarFilter = .all
-                            showingSidebar = true
-                        }
-                    }
-                } label: {
-                    Label("页面", systemImage: "square.grid.2x2")
-                }
-                .accessibilityIdentifier("editor.pages")
-
-                Button {
-                    showingNewPage = true
-                } label: {
-                    Label("添加页面", systemImage: "plus.rectangle.on.rectangle")
-                }
-                .accessibilityIdentifier("editor.addPage")
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-
-                Button {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        if showingFind {
-                            closeFind()
-                        } else {
-                            showingSidebar = false
-                            showingFind = true
-                        }
-                    }
-                } label: {
-                    Label("查找", systemImage: "magnifyingglass")
-                }
-                .accessibilityIdentifier("editor.find")
-                .keyboardShortcut("f", modifiers: .command)
-
-                if let pageID = scrollPageID ?? model.currentPageID {
-                    Button {
-                        model.toggleBookmark(pageID)
-                    } label: {
-                        Label(model.isBookmarked(pageID) ? "移除书签" : "添加书签",
-                              systemImage: model.isBookmarked(pageID) ? "bookmark.fill" : "bookmark")
-                    }
-                    .accessibilityIdentifier("editor.bookmark.toggle")
-                    .accessibilityValue(model.isBookmarked(pageID) ? "已加书签" : "未加书签")
-                }
-
-                Button {
-                    closeFind()
-                    withAnimation { isFocusMode = true }
-                } label: {
-                    Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityIdentifier("editor.focus")
-
-                Button {
-                    showingSettings = true
-                } label: {
-                    Label("设置", systemImage: "slider.horizontal.3")
-                }
-                .accessibilityIdentifier("editor.settings")
-
-                Button {
-                    showingMoreMenu = true
-                } label: {
-                    Label("更多", systemImage: "ellipsis.circle")
-                }
-                .accessibilityIdentifier("editor.more")
-                .popover(isPresented: $showingMoreMenu, arrowEdge: .top) {
-                    moreMenuContent
-                }
-            }
-        }
-        .toolbar(isFocusMode ? .hidden : .visible, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             if let pencilHUD {
                 PencilActionHUD(text: pencilHUD.text, systemImage: pencilHUD.icon)
                     .id(pencilHUD.id)
-                    .padding(.top, 10)
+                    .padding(.top, (isFocusMode ? 0 : GoodNotesChromeMetrics.totalHeight + 60) + 10)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .allowsHitTesting(false)
             }
@@ -406,18 +337,6 @@ struct EditorView: View {
                 .padding(16)
                 .accessibilityIdentifier("editor.focus.exit")
                 .accessibilityHint("也可以三指下滑退出全屏")
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if !isFocusMode {
-                FloatingToolBar(tools: tools, controller: controller, settings: settings,
-                                showPaletteRequest: paletteRequest,
-                                onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                                onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
-                                onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
-                                textFormatting: textDraft == nil ? nil : textFormatting,
-                                onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                                onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage)
             }
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhoto,
@@ -690,6 +609,15 @@ struct EditorView: View {
 
     private var currentMorePageID: UUID? {
         scrollPageID ?? model.currentPageID
+    }
+
+    private var currentPageID: UUID? {
+        scrollPageID ?? model.currentPageID
+    }
+
+    private var currentPageNumber: Int? {
+        guard let pageID = currentPageID, let index = model.index(of: pageID) else { return nil }
+        return index + 1
     }
 
     @ViewBuilder

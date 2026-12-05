@@ -205,7 +205,6 @@ final class EditorMoreMenuUITests: XCTestCase {
             object: go
         )
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 3), .completed)
-
         // iPad 的 numberPad 为浮动键盘，先收起键盘再点击行内“跳转”。
         let hideKeyboard = app.buttons["Hide keyboard"].firstMatch
         if hideKeyboard.waitForExistence(timeout: 2) {

@@ -429,12 +429,20 @@ struct GotoPageSheet: View {
         return number
     }
 
+    private func submit() {
+        guard let pageNumber else { return }
+        onConfirm(pageNumber)
+        dismiss()
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("页码", text: $pageText)
                         .keyboardType(.numberPad)
+                        .submitLabel(.go)
+                        .onSubmit(submit)
                         .accessibilityIdentifier("editor.gotoPage.field")
                 } header: {
                     Text("输入页码")
@@ -449,13 +457,9 @@ struct GotoPageSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("前往") {
-                        guard let pageNumber else { return }
-                        onConfirm(pageNumber)
-                        dismiss()
-                    }
-                    .disabled(pageNumber == nil)
-                    .accessibilityIdentifier("editor.gotoPage.confirm")
+                    Button("前往", action: submit)
+                        .disabled(pageNumber == nil)
+                        .accessibilityIdentifier("editor.gotoPage.confirm")
                 }
             }
         }

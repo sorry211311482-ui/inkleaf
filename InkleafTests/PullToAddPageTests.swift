@@ -151,7 +151,7 @@ final class PullToAddPageTests: XCTestCase {
     // MARK: - 阈值常量
 
     func testPullToAddPageMetricsAreStable() {
-        XCTAssertEqual(PullToAddPageMetrics.threshold, 84)
+        XCTAssertEqual(PullToAddPageMetrics.threshold, 56)
         XCTAssertEqual(PullToAddPageMetrics.revealOverscroll, 12)
         XCTAssertEqual(PullToAddPageMetrics.cooldown, 0.6)
     }

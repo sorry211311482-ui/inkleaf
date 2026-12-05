@@ -17,6 +17,9 @@ final class PullToAddPageUITests: XCTestCase {
         let settings = app.buttons["library.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), "书架应有设置按钮")
         settings.tap()
+        // “阅读与翻页”位于设置表单底部，先滚动露出选项。
+        let form = app.collectionViews.firstMatch
+        if form.waitForExistence(timeout: 5) { form.swipeUp() }
         let option = app.buttons[title].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 5), "设置中应有“\(title)”")
         if !option.isSelected { option.tap() }
