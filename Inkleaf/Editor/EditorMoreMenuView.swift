@@ -28,6 +28,7 @@ struct EditorMoreMenuView: View {
     @State private var showsTemplates = false
     @State private var showsScrollDirections = false
     @State private var goToPageDraft = ""
+    @Bindable private var layoutSettings = EditorLayoutSettings.shared
 
     private var page: Page {
         model.pages.first(where: { $0.id == pageID }) ?? Page(template: .blank)
@@ -48,7 +49,7 @@ struct EditorMoreMenuView: View {
             .padding(16)
         }
         .frame(width: 336)
-        .frame(maxHeight: 620)
+        .frame(maxHeight: 780)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
         .overlay {
             RoundedRectangle(cornerRadius: 24)
@@ -112,9 +113,62 @@ struct EditorMoreMenuView: View {
                 }
             }
             divider
+            pullToAddRow
+            divider
+            undoPositionRow
+            divider
             menuRow(title: "书写与翻页设置", icon: "slider.horizontal.3",
                     identifier: "editor.more.settings", action: onOpenSettings)
         }
+    }
+
+    private var pullToAddRow: some View {
+        Toggle(isOn: $layoutSettings.pullToAddPageEnabled) {
+            HStack(spacing: 12) {
+                Image(systemName: "hand.draw")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 22)
+                Text("拉动以添加页面")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+            }
+        }
+        .toggleStyle(.switch)
+        .padding(.horizontal, 14)
+        .frame(height: 46)
+        .accessibilityIdentifier("editor.more.pullToAddToggle")
+    }
+
+    private var undoPositionRow: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.16)) {
+                layoutSettings.undoRedoOnRight.toggle()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 22)
+                Text("撤销与重做位置")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(layoutSettings.undoRedoOnRight ? "居右" : "居左")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 46)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("撤销与重做位置")
+        .accessibilityIdentifier("editor.more.undoPosition")
+        .accessibilityValue(layoutSettings.undoRedoOnRight ? "居右" : "居左")
     }
 
     private var rotationRow: some View {
