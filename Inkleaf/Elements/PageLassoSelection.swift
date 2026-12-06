@@ -25,6 +25,8 @@ extension PageElement {
             return ImageCorner.allCases.allSatisfy { loop.contains($0.point(in: bounds)) }
         case .image(let image):
             return ImageCorner.allCases.allSatisfy { loop.contains($0.position(in: image)) }
+        case .tape(let tape):
+            return loop.contains(tape.start) && loop.contains(tape.end)
         }
     }
 
@@ -39,6 +41,8 @@ extension PageElement {
                                   width: image.frame.width, height: image.frame.height)
             return centered.applying(CGAffineTransform(rotationAngle: image.angle))
                 .offsetBy(dx: image.center.x, dy: image.center.y)
+        case .tape(let tape):
+            return tape.bounds
         }
     }
 
@@ -55,6 +59,10 @@ extension PageElement {
         case .image(var image):
             image.frame = image.frame.offsetBy(dx: distance.width, dy: distance.height)
             return .image(image)
+        case .tape(var tape):
+            tape.start = tape.start.applying(transform)
+            tape.end = tape.end.applying(transform)
+            return .tape(tape)
         }
     }
 }

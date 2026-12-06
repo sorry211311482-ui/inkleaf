@@ -99,12 +99,35 @@ enum PageExporter {
                 drawShape(shape, in: context)
             case .text(let text):
                 drawText(text, in: context)
+            case .tape:
+                break // Tape covers both the base elements and the ink below it.
             }
         }
 
         // 笔迹
         let ink = drawing.image(from: CGRect(origin: .zero, size: size), scale: scale)
         ink.draw(in: CGRect(origin: .zero, size: size))
+        for case .tape(let tape) in elements {
+            context.saveGState()
+            context.translateBy(x: tape.center.x, y: tape.center.y)
+            context.rotate(by: tape.angle.radians)
+            let rect = CGRect(x: -(tape.length + tape.thickness) / 2, y: -tape.thickness / 2,
+                              width: tape.length + tape.thickness, height: tape.thickness)
+            let path = CGPath(roundedRect: rect, cornerWidth: tape.thickness / 2,
+                              cornerHeight: tape.thickness / 2, transform: nil)
+            let color = UIColor(tape.color.color)
+            context.addPath(path)
+            context.setFillColor(color.withAlphaComponent(tape.isRevealed ? 0.18 : 0.96).cgColor)
+            context.fillPath()
+            if tape.isRevealed {
+                context.addPath(path)
+                context.setStrokeColor(color.withAlphaComponent(0.80).cgColor)
+                context.setLineWidth(1)
+                context.setLineDash(phase: 0, lengths: [4, 3])
+                context.strokePath()
+            }
+            context.restoreGState()
+        }
         context.restoreGState()
     }
 

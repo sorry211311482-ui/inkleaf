@@ -6,6 +6,7 @@ struct PageElementsView: View {
     var selectedIDs: Set<UUID> = []
     var hiddenTextID: UUID?
     var imagePreview: ImageElement?
+    var showsTape = true
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -30,11 +31,62 @@ struct PageElementsView: View {
                 case .image(let image):
                     let displayed = (imagePreview?.id == image.id ? imagePreview : nil) ?? image
                     PageImageView(image: displayed, assetURL: imageURL(image.assetID))
+                case .tape(let tape):
+                    if showsTape {
+                        TapeStripView(tape: tape)
+                            .rotationEffect(tape.angle)
+                            .position(tape.center)
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
+    }
+}
+
+/// Draw tapes above both PDF/typed text and PencilKit. Only each strip is hit-testable.
+struct TapeElementsView: View {
+    let elements: [PageElement]
+    let isInteractive: Bool
+    let onToggle: (TapeElement) -> Void
+    let onDelete: ((UUID) -> Void)?
+
+    var body: some View {
+        ForEach(elements) { element in
+            if case .tape(let tape) = element {
+                Group {
+                    if isInteractive {
+                        if let onDelete {
+                            tapeButton(tape)
+                                .contextMenu {
+                                    Button("删除遮挡胶带", systemImage: "trash", role: .destructive) {
+                                        onDelete(tape.id)
+                                    }
+                                    .accessibilityIdentifier("editor.tape.delete")
+                                }
+                        } else {
+                            tapeButton(tape)
+                        }
+                    } else {
+                        TapeStripView(tape: tape).allowsHitTesting(false)
+                    }
+                }
+                .rotationEffect(tape.angle)
+                .position(tape.center)
+            }
+        }
+    }
+
+    private func tapeButton(_ tape: TapeElement) -> some View {
+        Button { onToggle(tape) } label: {
+            TapeStripView(tape: tape).contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("遮挡胶带")
+        .accessibilityValue(tape.isRevealed ? "已揭开" : "已遮挡")
+        .accessibilityHint(tape.isRevealed ? "轻点恢复遮挡" : "轻点揭开")
+        .accessibilityIdentifier("editor.tape.strip.\(tape.id.uuidString)")
     }
 }
 

@@ -215,6 +215,9 @@ final class EditorModel {
                 case .text(var box):
                     box.id = UUID()
                     return .text(box)
+                case .tape(var tape):
+                    tape.id = UUID()
+                    return .tape(tape)
                 case .image(let image):
                     let assetID: UUID
                     if let existing = assetIDs[image.assetID] {

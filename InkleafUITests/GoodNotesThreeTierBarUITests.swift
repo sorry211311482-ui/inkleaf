@@ -1,7 +1,7 @@
 import XCTest
 
 /// #117 GoodNotes 截图级三层顶栏：
-/// Row 1 多笔记本标签、Row 2 蓝灰主工具栏、Row 3 画布上方悬浮二级属性胶囊。
+/// Row 1 多笔记本标签、Row 2 皇家蓝主工具栏、Row 3 画布上方悬浮二级属性胶囊。
 final class GoodNotesThreeTierBarUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -83,10 +83,11 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
         let threshold = app.frame.height * 0.35
         let identifiers = [
             "editor.backToLibrary",
+            "editor.tab.info", "editor.readOnlyToggle",
             "editor.pages", "editor.find", "editor.bookmarks", "editor.outline",
             "editor.pageIndicator",
-            "tool.lasso", "tool.inkPrimary", "tool.eraser", "tool.shape",
-            "tool.text", "tool.image", "tool.pdfText",
+            "tool.lasso", "tool.inkPrimary", "tool.eraser", "tool.highlighterPrimary",
+            "tool.text", "tool.shape", "tool.image", "tool.tape", "tool.laser", "tool.pdfText",
             "editor.insert", "editor.zoom", "editor.bookmark.toggle", "editor.addPage",
             "editor.share", "editor.focus", "editor.settings", "editor.more",
             "tool.undo", "tool.redo",
@@ -113,12 +114,22 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
         openEditor(named: "NoDuplicates", in: app)
 
         for identifier in ["tool.eraser", "tool.pen", "tool.lasso",
-                           "tool.pdfText", "tool.shape", "tool.text", "tool.image"] {
+                           "tool.pdfText", "tool.shape", "tool.text", "tool.image",
+                           "tool.highlighterPrimary", "tool.tape", "tool.laser"] {
             XCTAssertEqual(app.buttons.matching(identifier: identifier).count, 1,
                            "\(identifier) 应只出现一次（Row 2 主工具或 Row 3 画笔快捷）")
         }
         XCTAssertEqual(app.buttons.matching(identifier: "tool.inkPrimary").count, 1,
                        "画笔模式下 Row 2 主入口应使用 tool.inkPrimary")
+
+        let highlighter = app.buttons["tool.highlighterPrimary"]
+        highlighter.tap()
+        XCTAssertTrue(highlighter.isSelected, "一级入口应一键激活荧光笔")
+        let primaryPen = app.buttons["tool.inkPrimary"]
+        XCTAssertFalse(primaryPen.isSelected)
+        primaryPen.tap()
+        XCTAssertTrue(primaryPen.isSelected, "画笔入口应退出荧光笔并恢复钢笔")
+        XCTAssertFalse(highlighter.isSelected)
 
         app.buttons["tool.eraser"].tap()
         XCTAssertTrue(app.buttons["tool.eraserMode.whole"].waitForExistence(timeout: 5))
