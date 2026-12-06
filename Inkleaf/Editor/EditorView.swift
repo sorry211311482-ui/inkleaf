@@ -76,6 +76,7 @@ struct EditorView: View {
     @State private var textFormatting = TextFormattingController()
     @State private var imageSelection: (pageID: UUID, id: UUID)?
     @GestureState private var imageTransform: ImageTransformPreview?
+    @GestureState private var lassoTransform: LassoTransformPreview?
     @State private var croppingImage: SelectedImage?
     @State private var imageTarget: ImageInsertionTarget?
     @State private var showingPhotoPicker = false
@@ -1117,6 +1118,13 @@ struct EditorView: View {
         let isActive = abs(currentIndex - index) <= 1
         let pageSize = CGSize(width: width, height: page.height(forWidth: width))
         let transformedImage = imageTransform?.pageID == page.id ? imageTransform?.image : nil
+        let lassoSelectedIDs: Set<UUID> = activeMixedSelection?.pageID == page.id
+            ? Set(activeMixedSelection?.elements.map(\.id) ?? [])
+            : []
+        let activeLassoTransform = lassoTransform?.pageID == page.id ? lassoTransform?.transform : nil
+        let previewedElements: [PageElement] = activeLassoTransform == nil
+            ? page.elements
+            : page.elements.map { lassoSelectedIDs.contains($0.id) ? $0.transformed(by: activeLassoTransform!) : $0 }
         let editingID = textDraft?.pageID == page.id ? textDraft?.element.id : nil
         let hasText = page.elements.contains {
             if case .text = $0 { return true }
@@ -1162,7 +1170,7 @@ struct EditorView: View {
                     .clipped()
             }
 
-            PageElementsView(elements: page.elements, imageURL: model.imageURL(assetID:),
+            PageElementsView(elements: previewedElements, imageURL: model.imageURL(assetID:),
                              selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [],
                              hiddenTextID: editingID ?? selectedText(on: page)?.id,
                              imagePreview: transformedImage, showsTape: false)
@@ -1269,14 +1277,16 @@ struct EditorView: View {
             }
 
             if isEditingCanvas, mixedSelection?.pageID == page.id, let selection = activeMixedSelection {
-                PageLassoMoveSurface(selection: selection, onTransform: { editSelection(selection, .transform($0)) },
+                PageLassoMoveSurface(selection: selection, externalPreview: $lassoTransform,
+                                     onTransform: { editSelection(selection, .transform($0)) },
                                      onColor: { editSelection(selection, .recolor($0)) }, onConvert: convertSelectionToText,
                                      onCopy: copyMixedSelection, onDelete: { editSelection(selection, .delete) })
             }
-            pageOverlay(on: page, isActive: isActive)
+            pageOverlay(on: page, elements: previewedElements, isActive: isActive)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .frame(width: pageSize.width, height: pageSize.height)
+        .reportEditorPaperFrame(page.id)
         .overlay(alignment: .topTrailing) {
             if model.isBookmarked(page.id) {
                 Image(systemName: "bookmark.fill")
@@ -1296,7 +1306,7 @@ struct EditorView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func pageOverlay(on page: Page, isActive: Bool) -> some View {
+    private func pageOverlay(on page: Page, elements: [PageElement], isActive: Bool) -> some View {
         ZStack(alignment: .topLeading) {
             if !isReadOnlyMode, page.id == currentPageID, overlayTool == .tape {
                 TapeDrawingSurface(thickness: tapeThickness, hue: tapeHue) { tape in
@@ -1304,7 +1314,7 @@ struct EditorView: View {
                 }
             }
 
-            TapeElementsView(elements: page.elements,
+            TapeElementsView(elements: elements,
                              isInteractive: isActive && (isReadOnlyMode || overlayTool != .laser),
                              onToggle: { tape in toggleTape(tape, on: page.id) },
                              onDelete: isReadOnlyMode ? nil : { id in deleteTape(id, on: page.id) })

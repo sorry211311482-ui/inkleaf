@@ -97,25 +97,34 @@ struct ImageSelectionView: View {
                        y: min(max(marginY, point.y), pageSize.height - marginY))
     }
 
-    private func resized(_ drag: DragGesture.Value, corner: ImageCorner) -> ImageElement {
+    /// 对齐 GoodNotes：拖拽任意角点时严格围绕图片固定中心点等比缩放，不拉伸变形、不偏移中心，且不超出页面边界。
+    static func centerScaled(_ image: ImageElement, corner: ImageCorner,
+                             translation: CGSize, pageSize: CGSize) -> ImageElement {
         let moving = corner.position(in: image)
-        let diagonal = CGPoint(x: 2 * (moving.x - image.center.x), y: 2 * (moving.y - image.center.y))
-        let distanceSquared = diagonal.x * diagonal.x + diagonal.y * diagonal.y
-        guard distanceSquared > 0 else { return image }
+        let offset = CGPoint(x: moving.x - image.center.x, y: moving.y - image.center.y)
+        let initialRadius = hypot(offset.x, offset.y)
+        guard initialRadius > 0 else { return image }
 
-        let growth = (drag.translation.width * diagonal.x + drag.translation.height * diagonal.y) / distanceSquared
-        let longestSide = max(image.frame.width, image.frame.height)
-        let minimum = min(1, 44 / longestSide)
-        let maximum = max(1, max(pageSize.width, pageSize.height) / longestSide)
-        let scale = min(max(1 + growth, minimum), maximum)
-        let center = CGPoint(x: image.center.x + (scale - 1) * diagonal.x / 2,
-                             y: image.center.y + (scale - 1) * diagonal.y / 2)
+        let currentOffset = CGPoint(x: offset.x + translation.width, y: offset.y + translation.height)
+        let rawScale = hypot(currentOffset.x, currentOffset.y) / initialRadius
+        let shortestSide = max(1, min(image.frame.width, image.frame.height))
+        let minimum = min(1, 48 / shortestSide)
+        let maxWidthScale = pageSize.width / max(1, image.frame.width)
+        let maxHeightScale = pageSize.height / max(1, image.frame.height)
+        let maximum = max(1, min(maxWidthScale, maxHeightScale))
+        let scale = min(max(rawScale, minimum), maximum)
+
+        let center = image.center
         let width = image.frame.width * scale
         let height = image.frame.height * scale
 
         var updated = image
         updated.frame = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
         return updated
+    }
+
+    private func resized(_ drag: DragGesture.Value, corner: ImageCorner) -> ImageElement {
+        Self.centerScaled(image, corner: corner, translation: drag.translation, pageSize: pageSize)
     }
 
     private func rotated(_ drag: DragGesture.Value) -> ImageElement {

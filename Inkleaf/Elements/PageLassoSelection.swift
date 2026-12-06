@@ -130,15 +130,27 @@ private extension TextElement {
     }
 }
 
+struct LassoTransformPreview {
+    let pageID: UUID
+    let transform: CGAffineTransform
+}
+
 struct PageLassoMoveSurface: View {
     let selection: PageLassoSelection
+    let externalPreview: GestureState<LassoTransformPreview?>
     let onTransform: (CGAffineTransform) -> Void
     let onColor: (Color) -> Void
     let onConvert: () -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
-    @GestureState private var preview = CGAffineTransform.identity
     @State private var showsMenu = false
+
+    private var preview: CGAffineTransform {
+        guard let external = externalPreview.wrappedValue, external.pageID == selection.pageID else {
+            return .identity
+        }
+        return external.transform
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -164,8 +176,10 @@ struct PageLassoMoveSurface: View {
                     .accessibilityLabel("套索选区")
                     .accessibilityIdentifier("editor.lasso.selectionBox")
                     .position(center)
-                handle("scale", symbol: "arrow.up.left.and.arrow.down.right", at: scale, center: center)
-                handle("rotate", symbol: "arrow.clockwise", at: rotate, center: center)
+                handle("scale", symbol: "arrow.up.left.and.arrow.down.right",
+                       at: scale, center: center, boxSize: box.size, pageSize: geometry.size)
+                handle("rotate", symbol: "arrow.clockwise",
+                       at: rotate, center: center, boxSize: box.size, pageSize: geometry.size)
                 if showsMenu {
                     HStack(spacing: 12) {
                         Menu("改色") {
@@ -198,11 +212,14 @@ struct PageLassoMoveSurface: View {
 
     private func drag(_ adjustment: @escaping (DragGesture.Value) -> CGAffineTransform) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(selection.pageID))
-            .updating($preview) { value, state, _ in state = adjustment(value) }
+            .updating(externalPreview) { value, state, _ in
+                state = LassoTransformPreview(pageID: selection.pageID, transform: adjustment(value))
+            }
             .onEnded { showsMenu = false; onTransform(adjustment($0)) }
     }
 
-    private func handle(_ name: String, symbol: String, at point: CGPoint, center: CGPoint) -> some View {
+    private func handle(_ name: String, symbol: String, at point: CGPoint, center: CGPoint,
+                        boxSize: CGSize, pageSize: CGSize) -> some View {
         Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(.blue)
             .frame(width: 19, height: 19).background(.white, in: Circle())
             .overlay(Circle().stroke(.blue, lineWidth: 1.5))
@@ -212,7 +229,12 @@ struct PageLassoMoveSurface: View {
                 let x = dx + value.translation.width, y = dy + value.translation.height
                 var transform = CGAffineTransform(translationX: center.x, y: center.y)
                 if name == "scale" {
-                    let factor = min(10, max(0.1, (dx * x + dy * y) / max(1, dx * dx + dy * dy)))
+                    let initialRadius = max(1, hypot(dx, dy))
+                    let shortestSide = max(1, min(boxSize.width, boxSize.height))
+                    let minFactor = min(1, 32 / shortestSide)
+                    let maxFactor = max(1, min(pageSize.width / max(1, boxSize.width),
+                                               pageSize.height / max(1, boxSize.height)) * 1.15)
+                    let factor = min(maxFactor, max(minFactor, hypot(x, y) / initialRadius))
                     transform = transform.scaledBy(x: factor, y: factor)
                 } else {
                     transform = transform.rotated(by: atan2(y, x) - atan2(dy, dx))

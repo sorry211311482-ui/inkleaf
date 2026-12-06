@@ -194,4 +194,50 @@ final class GhostPullAndNewPageUITests: XCTestCase {
         XCTAssertEqual(inserted.value as? String, "方格")
         XCTAssertTrue(app.descendants(matching: .any)["editor.page.3"].waitForExistence(timeout: 5))
     }
+
+    // MARK: - GoodNotes 页面 100% 最小下限与固定中心缩放
+
+    func testHorizontalPinchNeverShrinksBelowHundredPercentAndKeepsPageCentered() throws {
+        let app = launchApp()
+        createNotebook(named: "CenterZoom", paper: "blank", in: app)
+        openNotebook(named: "CenterZoom", in: app)
+
+        app.buttons["editor.addPage"].tap()
+        XCTAssertTrue(app.buttons["newPage.add"].waitForExistence(timeout: 5))
+        app.buttons["newPage.add"].tap()
+        XCTAssertTrue(waitForPageCount("第 2 页，共 2 页", in: app))
+
+        let viewport = app.scrollViews["editor.viewport"]
+        let zoomText = app.staticTexts["editor.zoom"]
+        let page2 = app.descendants(matching: .any)["editor.page.2"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        XCTAssertTrue(page2.waitForExistence(timeout: 5))
+
+        // 1. 双指捏合尝试缩到 100% 以下：绝不可变成 50% 双页并排，且保持正中。
+        viewport.pinch(withScale: 0.45, velocity: -3)
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertEqual(zoomText.label, "100%", "最小缩放应锁定为适配屏幕 100%，不可缩到 50%")
+        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6, "100% 下当前页应水平居中")
+        XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6, "100% 下当前页应垂直居中")
+
+        // 2. 双指张开放大：围绕当前页中心放大，且捏合缩回后精确回到 100% 正中。
+        viewport.pinch(withScale: 4, velocity: 3)
+        let zoomedIn = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != '100%'"),
+            object: zoomText
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [zoomedIn], timeout: 5), .completed,
+                       "双指张开后比例应增大，实际 \(zoomText.label)")
+        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 12,
+                       "放大时当前页水平中心不应跑偏，page2=\(page2.frame), viewport=\(viewport.frame)")
+
+        for _ in 0..<4 {
+            viewport.pinch(withScale: 0.25, velocity: -4)
+            Thread.sleep(forTimeInterval: 0.35)
+            if zoomText.label == "100%" { break }
+        }
+        XCTAssertEqual(zoomText.label, "100%", "双指捏合缩回后应精确归位到 100%")
+        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6, "缩回 100% 后不应停在半页偏移处")
+        XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6, "缩回 100% 后应回到垂直正中")
+    }
 }

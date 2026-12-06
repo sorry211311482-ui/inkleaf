@@ -85,4 +85,45 @@ final class SmartShapeAndLassoTests: XCTestCase {
         settings.lassoFilterHandwriting = false
         XCTAssertNil(selection())
     }
+
+    func testImageCornerResizeKeepsFixedCenterAndAspectRatioAndPageBounds() throws {
+        let original = ImageElement(assetID: UUID(), frame: CGRect(x: 150, y: 200, width: 120, height: 80))
+        let pageSize = CGSize(width: 500, height: 707)
+
+        for corner in ImageCorner.allCases {
+            let enlarged = ImageSelectionView.centerScaled(
+                original,
+                corner: corner,
+                translation: CGSize(width: corner.isLeft ? -45 : 45, height: corner.isTop ? -30 : 30),
+                pageSize: pageSize
+            )
+            XCTAssertEqual(enlarged.center.x, original.center.x, accuracy: 0.001, "任意角点放大应保持中心 X 固定")
+            XCTAssertEqual(enlarged.center.y, original.center.y, accuracy: 0.001, "任意角点放大应保持中心 Y 固定")
+            XCTAssertEqual(enlarged.frame.width / enlarged.frame.height,
+                           original.frame.width / original.frame.height,
+                           accuracy: 0.001, "应严格保持原始宽高比")
+            XCTAssertGreaterThan(enlarged.frame.width, original.frame.width)
+        }
+
+        let clampedMax = ImageSelectionView.centerScaled(
+            original,
+            corner: .bottomRight,
+            translation: CGSize(width: 2000, height: 2000),
+            pageSize: pageSize
+        )
+        XCTAssertEqual(clampedMax.center.x, original.center.x, accuracy: 0.001)
+        XCTAssertEqual(clampedMax.center.y, original.center.y, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(clampedMax.frame.width, pageSize.width + 0.001, "最大放大不应超出页宽")
+        XCTAssertLessThanOrEqual(clampedMax.frame.height, pageSize.height + 0.001, "最大放大不应超出页高")
+
+        let clampedMin = ImageSelectionView.centerScaled(
+            original,
+            corner: .bottomRight,
+            translation: CGSize(width: -60, height: -40),
+            pageSize: pageSize
+        )
+        XCTAssertEqual(clampedMin.center.x, original.center.x, accuracy: 0.001)
+        XCTAssertEqual(clampedMin.center.y, original.center.y, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(min(clampedMin.frame.width, clampedMin.frame.height), 47.99, "最小缩小不应小于 48pt")
+    }
 }

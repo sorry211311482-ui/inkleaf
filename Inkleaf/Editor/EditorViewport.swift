@@ -23,11 +23,28 @@ private struct EditorPageFrames: PreferenceKey {
     }
 }
 
+private struct EditorPaperFrames: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 extension View {
     func reportEditorPageFrame(_ id: UUID) -> some View {
         background {
             GeometryReader { geometry in
                 Color.clear.preference(key: EditorPageFrames.self,
+                                       value: [id: geometry.frame(in: .named(pageCoordinateSpace))])
+            }
+        }
+    }
+
+    func reportEditorPaperFrame(_ id: UUID) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: EditorPaperFrames.self,
                                        value: [id: geometry.frame(in: .named(pageCoordinateSpace))])
             }
         }
@@ -73,11 +90,13 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     private struct DocumentContent: View {
         let content: Content
         let onPageFramesChanged: ([UUID: CGRect]) -> Void
+        let onPaperFramesChanged: ([UUID: CGRect]) -> Void
 
         var body: some View {
             content
                 .coordinateSpace(name: pageCoordinateSpace)
                 .onPreferenceChange(EditorPageFrames.self, perform: onPageFramesChanged)
+                .onPreferenceChange(EditorPaperFrames.self, perform: onPaperFramesChanged)
         }
     }
 
@@ -102,9 +121,13 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private var animateNextRequestedPage = false
         private var isAnimatingToPage = false
         private var pageFrames: [UUID: CGRect] = [:]
+        private var paperFrames: [UUID: CGRect] = [:]
         private var bindingPageID: UUID?
         private var visiblePageID: UUID?
         private var requestedPageID: UUID?
+        private var zoomingPageID: UUID?
+        private var zoomAnchorInHost: CGPoint?
+        private var isAdjustingZoomOffset = false
         private var scrollDirection: ScrollDirection = .vertical
         private var hideBadgeWorkItem: DispatchWorkItem?
         private var pullToAddEnabled = true
@@ -113,7 +136,11 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private var hostHeightConstraint: NSLayoutConstraint!
 
         init(content: Content) {
-            host = UIHostingController(rootView: DocumentContent(content: content, onPageFramesChanged: { _ in }))
+            host = UIHostingController(rootView: DocumentContent(
+                content: content,
+                onPageFramesChanged: { _ in },
+                onPaperFramesChanged: { _ in }
+            ))
             super.init(nibName: nil, bundle: nil)
         }
 
@@ -123,8 +150,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             view = scroll
             scroll.accessibilityIdentifier = "editor.viewport"
             scroll.delegate = self
-            scroll.minimumZoomScale = 0.5
-            scroll.maximumZoomScale = 4
+            scroll.minimumZoomScale = 1.0
+            scroll.maximumZoomScale = 4.0
             scroll.bouncesZoom = false
             scroll.contentInsetAdjustmentBehavior = .never
             scroll.backgroundColor = .clear
@@ -229,10 +256,17 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             if scrollDirection != self.scrollDirection {
                 loadViewIfNeeded()
                 self.scrollDirection = scrollDirection
+                if scroll.zoomScale > 1.001 {
+                    scroll.setZoomScale(1.0, animated: false)
+                    onZoomChanged?(1.0)
+                }
+                zoomingPageID = nil
+                zoomAnchorInHost = nil
                 hostWidthConstraint.isActive = scrollDirection == .vertical
                 hostHeightConstraint.isActive = scrollDirection == .horizontal
                 updatePagingEnabled()
                 pageFrames = [:]
+                paperFrames = [:]
                 requestedPageID = pageID ?? visiblePageID
                 isAnimatingToPage = false
                 isArmedToAddPage = false
@@ -246,12 +280,15 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.showsHorizontalScrollIndicator = scrollDirection != .horizontal
             if pageID != bindingPageID {
                 bindingPageID = pageID
-                if pageID != visiblePageID { requestedPageID = pageID }
+                if pageID != visiblePageID {
+                    requestedPageID = pageID
+                    if zoomingPageID != nil { zoomingPageID = pageID }
+                }
             }
             scroll.isScrollEnabled = scrollEnabled
             scroll.pinchGestureRecognizer?.isEnabled = scrollEnabled
             scroll.fingerDrawingEnabled = fingerDrawingEnabled
-            host.rootView = DocumentContent(content: content) { [weak self] frames in
+            host.rootView = DocumentContent(content: content, onPageFramesChanged: { [weak self] frames in
                 guard let self else { return }
                 let previousFrame = visiblePageID.flatMap { self.pageFrames[$0] }
                 pageFrames = frames
@@ -262,13 +299,18 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 }
                 applyRequestedPage()
                 if let visiblePageID, frames[visiblePageID] == nil { reportVisiblePage() }
-            }
+            }, onPaperFramesChanged: { [weak self] frames in
+                self?.paperFrames = frames
+            })
             applyRequestedPage()
         }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { host.view }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            if scrollDirection == .horizontal, scroll.zoomScale > 1.005, !(canvasViewport?.isPinching ?? false) {
+                applyZoomCenteringAndBounds(keepAnchorCentered: false)
+            }
             canvasViewport?.updateDrawingRegions()
             reportVisiblePage()
             updatePullPastEndState()
@@ -448,25 +490,129 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             centerDocument()
             updatePagingEnabled()
+            applyZoomCenteringAndBounds(keepAnchorCentered: true)
             canvasViewport?.updateDrawingRegions()
             reportVisiblePage()
         }
 
         func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
             canvasViewport?.isPinching = true
+            let activeID = zoomingPageID ?? visiblePageID ?? bindingPageID
+            zoomingPageID = activeID
+            let viewportCenter = CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY)
+            let hostCenter = scroll.convert(viewportCenter, to: host.view)
+            if scrollDirection == .horizontal, let activeID,
+               let paper = paperFrames[activeID] ?? pageFrames[activeID] {
+                zoomAnchorInHost = CGPoint(
+                    x: scroll.zoomScale <= 1.02 ? paper.midX : min(max(paper.minX, hostCenter.x), paper.maxX),
+                    y: scroll.zoomScale <= 1.02 ? paper.midY : min(max(paper.minY, hostCenter.y), paper.maxY)
+                )
+            } else {
+                zoomAnchorInHost = hostCenter
+            }
             canvasViewport?.updateDrawingRegions()
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
             canvasViewport?.isPinching = false
+            let clampedScale = max(1.0, scale)
+            if clampedScale <= 1.005 {
+                if abs(scroll.zoomScale - 1.0) > 0.0005 {
+                    scroll.setZoomScale(1.0, animated: false)
+                }
+                applyZoomCenteringAndBounds(keepAnchorCentered: true)
+                zoomingPageID = nil
+                zoomAnchorInHost = nil
+                updatePagingEnabled()
+                onZoomChanged?(1.0)
+            } else {
+                zoomAnchorInHost = nil
+                applyZoomCenteringAndBounds(keepAnchorCentered: false)
+                updatePagingEnabled()
+                onZoomChanged?(clampedScale)
+            }
             canvasViewport?.updateDrawingRegions()
-            onZoomChanged?(scale)
         }
 
         private func centerDocument() {
-            let inset = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
-            if scroll.contentInset.left != inset {
-                scroll.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+            let horizontalInset = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
+            let verticalInset = max(0, (scroll.bounds.height - scroll.contentSize.height) / 2)
+            let target = UIEdgeInsets(top: verticalInset, left: horizontalInset,
+                                      bottom: verticalInset, right: horizontalInset)
+            if scroll.contentInset != target {
+                scroll.contentInset = target
+            }
+        }
+
+        /// 对齐 GoodNotes：围绕当前视口/纸张固定中心对称缩放；横向模式下未超出屏幕宽度时始终锁死页面水平正中，
+        /// 超出后平移范围也严格限制在当前页纸面边界内，绝不滑入黑边深渊或邻页。
+        private func applyZoomCenteringAndBounds(keepAnchorCentered: Bool) {
+            guard !isAdjustingZoomOffset, scroll.bounds.width > 0, scroll.bounds.height > 0 else { return }
+            let scale = scroll.zoomScale
+            let viewportW = scroll.bounds.width
+            let viewportH = scroll.bounds.height
+
+            switch scrollDirection {
+            case .horizontal:
+                guard let id = zoomingPageID ?? visiblePageID ?? bindingPageID,
+                      let slot = pageFrames[id] else { return }
+                if scale <= 1.005 {
+                    let exactX = min(max(0, slot.midX * scale - viewportW / 2),
+                                     max(0, scroll.contentSize.width - viewportW))
+                    let exact = CGPoint(x: exactX, y: 0)
+                    if abs(scroll.contentOffset.x - exact.x) > 0.5 || abs(scroll.contentOffset.y - exact.y) > 0.5 {
+                        isAdjustingZoomOffset = true
+                        scroll.contentOffset = exact
+                        isAdjustingZoomOffset = false
+                    }
+                    return
+                }
+
+                let paper = paperFrames[id] ?? slot
+                let scaledPaper = CGRect(x: paper.minX * scale, y: paper.minY * scale,
+                                         width: paper.width * scale, height: paper.height * scale)
+                let anchor = zoomAnchorInHost ?? CGPoint(x: paper.midX, y: paper.midY)
+                let margin: CGFloat = 24
+
+                let targetX: CGFloat
+                if scaledPaper.width <= viewportW {
+                    targetX = scaledPaper.midX - viewportW / 2
+                } else {
+                    let minX = max(0, scaledPaper.minX - margin)
+                    let maxX = min(max(0, scroll.contentSize.width - viewportW), scaledPaper.maxX + margin - viewportW)
+                    let desiredX = keepAnchorCentered ? (anchor.x * scale - viewportW / 2) : scroll.contentOffset.x
+                    targetX = min(max(desiredX, minX), max(minX, maxX))
+                }
+
+                let targetY: CGFloat
+                if scaledPaper.height <= viewportH {
+                    targetY = max(0, scaledPaper.midY - viewportH / 2)
+                } else {
+                    let minY = max(0, scaledPaper.minY - margin)
+                    let maxY = min(max(0, scroll.contentSize.height - viewportH), scaledPaper.maxY + margin - viewportH)
+                    let desiredY = keepAnchorCentered ? (anchor.y * scale - viewportH / 2) : scroll.contentOffset.y
+                    targetY = min(max(desiredY, minY), max(minY, maxY))
+                }
+
+                let clampedX = min(max(0, targetX), max(0, scroll.contentSize.width - viewportW))
+                let clampedY = min(max(0, targetY), max(0, scroll.contentSize.height - viewportH))
+                if abs(scroll.contentOffset.x - clampedX) > 0.5 || abs(scroll.contentOffset.y - clampedY) > 0.5 {
+                    isAdjustingZoomOffset = true
+                    scroll.contentOffset = CGPoint(x: clampedX, y: clampedY)
+                    isAdjustingZoomOffset = false
+                }
+
+            case .vertical:
+                guard keepAnchorCentered, let anchor = zoomAnchorInHost else { return }
+                let maxX = max(0, scroll.contentSize.width - viewportW)
+                let maxY = max(0, scroll.contentSize.height - viewportH)
+                let targetX = scroll.contentSize.width <= viewportW ? 0 : min(max(0, anchor.x * scale - viewportW / 2), maxX)
+                let targetY = scroll.contentSize.height <= viewportH ? 0 : min(max(0, anchor.y * scale - viewportH / 2), maxY)
+                if abs(scroll.contentOffset.x - targetX) > 0.5 || abs(scroll.contentOffset.y - targetY) > 0.5 {
+                    isAdjustingZoomOffset = true
+                    scroll.contentOffset = CGPoint(x: targetX, y: targetY)
+                    isAdjustingZoomOffset = false
+                }
             }
         }
 
@@ -496,6 +642,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             isAnimatingToPage = animated
             scroll.setContentOffset(offset, animated: animated)
             visiblePageID = id
+            if zoomingPageID != nil { zoomingPageID = id }
             requestedPageID = nil
             if addingPage { hidePullIndicator(animated: true) }
         }
