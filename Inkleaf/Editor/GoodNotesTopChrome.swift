@@ -6,12 +6,17 @@ enum GoodNotesChromeMetrics {
     static var totalHeight: CGFloat { tabBarHeight + mainBarHeight }
 }
 
-/// GoodNotes 风格双层顶栏：多笔记本标签 + 主工具栏。
+/// GoodNotes 风格三层顶栏的前两层：多笔记本标签 + 蓝灰主工具栏。
 ///
-/// 原生导航栏由 EditorView 隐藏；返回书架、页面/查找/书签/大纲、插入、分享、
-/// 更多菜单与测试触发按钮都集中在这里，避免和后续 FloatingToolBar 的 tool.* ID 冲突。
+/// Row 1 保留多笔记本标签；Row 2 严格分为左 / 中 / 右三区，中间是 7 个一级主工具，
+/// 左侧是页面、搜索、书签与页码，右侧是插入、缩放、添加页面、分享与更多等操作。
+/// 画笔主入口在 `.ink` 模式下使用 `tool.inkPrimary`，其余模式才使用 `tool.pen`，
+/// 让 Row 2 与 Row 3 的二级属性胶囊始终没有重复 ID。
 struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     let tabs: OpenNotebookTabs
+    @Bindable var tools: DrawingToolState
+    let isSidebarOpen: Bool
+    let isFindOpen: Bool
     let pageNumber: Int?
     let pageCount: Int
     let zoom: CGFloat
@@ -58,6 +63,12 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     }
     private var dividerColor: Color {
         isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.08)
+    }
+    private var highlightFill: Color {
+        isDark ? Color.white.opacity(0.14) : Color(red: 0.165, green: 0.282, blue: 0.424).opacity(0.10)
+    }
+    private var selectedFill: Color {
+        Color.accentColor.opacity(isDark ? 0.30 : 0.16)
     }
 
     var body: some View {
@@ -144,14 +155,61 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     // MARK: 第二层：主工具栏
 
     private var mainBar: some View {
-        HStack(spacing: 7) {
-            chromeButton(icon: "square.grid.2x2", label: "页面",
-                         identifier: "editor.pages", action: onPages)
-            chromeButton(icon: "magnifyingglass", label: "查找",
-                         identifier: "editor.find", action: onFind)
+        ViewThatFits(in: .horizontal) {
+            centeredMainBar
+                .frame(minWidth: pencilTestTriggerEnabled ? 940 : 790)
+            compactMainBar
+        }
+        .padding(.horizontal, 8)
+        .frame(height: GoodNotesChromeMetrics.mainBarHeight)
+        .background(mainBarColor)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(dividerColor)
+                .frame(height: 0.5)
+        }
+    }
+
+    private var centeredMainBar: some View {
+        ZStack {
+            primaryToolGroup
+                .frame(maxWidth: .infinity)
+            HStack(spacing: 0) {
+                leadingGroup
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                trailingGroup
+            }
+        }
+        .frame(height: GoodNotesChromeMetrics.mainBarHeight)
+    }
+
+    private var compactMainBar: some View {
+        HStack(spacing: 4) {
+            leadingGroup
+            Spacer(minLength: 2)
+            primaryToolGroup
+            Spacer(minLength: 2)
+            trailingGroup
+        }
+        .frame(height: GoodNotesChromeMetrics.mainBarHeight)
+    }
+
+    // MARK: 左侧分区
+
+    private var leadingGroup: some View {
+        HStack(spacing: 3) {
+            barButton(icon: "sidebar.left", label: "页面", identifier: "editor.pages",
+                      isHighlighted: isSidebarOpen, action: onPages)
+
+            barButton(icon: "magnifyingglass", label: "查找", identifier: "editor.find",
+                      isHighlighted: isFindOpen, action: onFind)
                 .keyboardShortcut("f", modifiers: .command)
-            chromeButton(icon: "bookmark", label: "书签列表",
-                         identifier: "editor.bookmarks", action: onBookmarks)
+
+            barButton(icon: "bookmark", label: "书签列表", identifier: "editor.bookmarks",
+                      action: onBookmarks)
 
             Menu {
                 Button {
@@ -168,62 +226,131 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 }
                 .accessibilityIdentifier("editor.outline.view")
             } label: {
-                chromeIcon("list.bullet.indent")
+                barIcon("list.bullet.indent")
             }
             .accessibilityLabel("大纲")
             .accessibilityIdentifier("editor.outline")
 
             if let pageNumber {
-                Text("\(pageNumber) / \(pageCount)")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(mainBarText.opacity(0.78))
-                    .accessibilityLabel("第 \(pageNumber) 页，共 \(pageCount) 页")
-                    .accessibilityIdentifier("editor.pageIndicator")
-                    .padding(.horizontal, 2)
+                pageBadge(number: pageNumber)
+            }
+        }
+    }
+
+    private func pageBadge(number: Int) -> some View {
+        Text("\(number) / \(pageCount)")
+            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+            .foregroundStyle(mainBarText.opacity(0.86))
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+            .frame(height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(mainBarText.opacity(0.08))
+            )
+            .accessibilityLabel("第 \(number) 页，共 \(pageCount) 页")
+            .accessibilityIdentifier("editor.pageIndicator")
+    }
+
+    // MARK: 中间分区：7 个一级主工具
+
+    private var primaryToolGroup: some View {
+        HStack(spacing: 3) {
+            barButton(icon: "lasso", label: "套索", identifier: "tool.lasso",
+                      isSelected: tools.mode == .lasso || tools.mode == .transform) {
+                tools.select(.lasso)
             }
 
-            Spacer(minLength: 6)
+            primaryPenButton
 
+            barButton(icon: "eraser", label: "橡皮擦", identifier: "tool.eraser",
+                      isSelected: tools.mode == .eraser) {
+                tools.select(.eraser)
+            }
+
+            shapeMenu
+
+            barButton(icon: "character.textbox", label: "文本工具", identifier: "tool.text",
+                      isSelected: tools.mode == .text) {
+                tools.select(.text)
+            }
+
+            barButton(icon: "photo.on.rectangle", label: "选取图片", identifier: "tool.image",
+                      isSelected: tools.mode == .image) {
+                tools.select(.image)
+            }
+
+            barButton(icon: "character.cursor.ibeam", label: "PDF 文字选择",
+                      identifier: "tool.pdfText", isSelected: tools.mode == .pdfText) {
+                tools.select(tools.mode == .pdfText ? .ink : .pdfText)
+            }
+        }
+    }
+
+    private var primaryPenButton: some View {
+        let isSelected = tools.mode == .ink
+        return Button {
+            tools.select(tools.kind)
+        } label: {
+            barIcon(tools.kind.systemImage, isSelected: isSelected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("画笔，\(tools.kind.title)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(isSelected ? "tool.inkPrimary" : "tool.pen")
+    }
+
+    private var shapeMenu: some View {
+        let isSelected = tools.mode == .shape
+        return Menu {
+            ForEach(ShapeKind.allCases) { kind in
+                Button(kind.title, systemImage: kind.systemImage) { tools.selectShape(kind) }
+                    .accessibilityIdentifier("tool.shape.\(kind.rawValue)")
+            }
+        } label: {
+            barIcon(isSelected ? tools.shapeKind.systemImage : "square.on.circle",
+                    isSelected: isSelected)
+        }
+        .accessibilityLabel("形状工具")
+        .accessibilityValue(isSelected ? tools.shapeKind.title : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("tool.shape")
+    }
+
+    // MARK: 右侧分区
+
+    private var trailingGroup: some View {
+        HStack(spacing: 3) {
             Menu {
                 Button("照片", systemImage: "photo", action: onInsertPhoto)
                     .accessibilityIdentifier("editor.insert.photo")
                 Button("相机", systemImage: "camera", action: onInsertCamera)
                     .accessibilityIdentifier("editor.insert.camera")
             } label: {
-                chromeIcon("plus.circle")
+                barIcon("plus.circle")
             }
             .disabled(!insertEnabled)
             .accessibilityLabel("插入")
             .accessibilityIdentifier("editor.insert")
 
+            zoomBadge
+
             Button(action: onToggleBookmark) {
-                chromeIcon(isBookmarked ? "bookmark.fill" : "bookmark")
+                barIcon(isBookmarked ? "bookmark.fill" : "bookmark")
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isBookmarked ? "移除书签" : "添加书签")
             .accessibilityValue(isBookmarked ? "已加书签" : "未加书签")
             .accessibilityIdentifier("editor.bookmark.toggle")
 
-            Text(zoom, format: .percent.precision(.fractionLength(0)))
-                .font(.system(size: 12, weight: .medium).monospacedDigit())
-                .foregroundStyle(mainBarText.opacity(0.72))
-                .accessibilityIdentifier("editor.zoom")
-
-            chromeButton(icon: "arrow.up.left.and.arrow.down.right", label: "全屏",
-                         identifier: "editor.focus", action: onFocus)
-            chromeButton(icon: "slider.horizontal.3", label: "设置",
-                         identifier: "editor.settings", action: onSettings)
-
-            Spacer(minLength: 6)
-
-            chromeButton(icon: "plus.rectangle.on.rectangle", label: "添加页面",
-                         identifier: "editor.addPage", action: onAddPage)
+            barButton(icon: "plus.rectangle.on.rectangle", label: "添加页面",
+                      identifier: "editor.addPage", action: onAddPage)
                 .keyboardShortcut("n", modifiers: [.command, .shift])
 
             Button {
                 showingSharePopover = true
             } label: {
-                chromeIcon("square.and.arrow.up")
+                barIcon("square.and.arrow.up")
             }
             .buttonStyle(.plain)
             .accessibilityLabel("分享")
@@ -233,10 +360,16 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 sharePopoverContent()
             }
 
+            barButton(icon: "arrow.up.left.and.arrow.down.right", label: "全屏",
+                      identifier: "editor.focus", action: onFocus)
+
+            barButton(icon: "slider.horizontal.3", label: "设置",
+                      identifier: "editor.settings", action: onSettings)
+
             Button {
                 showingMoreMenu = true
             } label: {
-                chromeIcon("ellipsis.circle")
+                barIcon("ellipsis.circle")
             }
             .buttonStyle(.plain)
             .accessibilityLabel("更多")
@@ -246,39 +379,50 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             }
 
             if pencilTestTriggerEnabled {
-                Button(action: onPencilTestTrigger) {
-                    chromeIcon("hand.tap")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("测试 Pencil 捏压")
-                .accessibilityIdentifier("editor.test.pencilSqueeze")
+                barButton(icon: "hand.tap", label: "测试 Pencil 捏压",
+                          identifier: "editor.test.pencilSqueeze", action: onPencilTestTrigger)
             }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: GoodNotesChromeMetrics.mainBarHeight)
-        .background(mainBarColor)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(dividerColor)
-                .frame(height: 0.5)
         }
     }
 
-    private func chromeButton(icon: String, label: String, identifier: String,
-                              action: @escaping () -> Void) -> some View {
+    private var zoomBadge: some View {
+        Text(zoom, format: .percent.precision(.fractionLength(0)))
+            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+            .foregroundStyle(mainBarText.opacity(0.78))
+            .lineLimit(1)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 34, minHeight: 22)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(mainBarText.opacity(0.08))
+            )
+            .accessibilityIdentifier("editor.zoom")
+    }
+
+    // MARK: 通用按钮
+
+    private func barButton(icon: String, label: String, identifier: String,
+                           isSelected: Bool = false, isHighlighted: Bool = false,
+                           action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            chromeIcon(icon)
+            barIcon(icon, isSelected: isSelected, isHighlighted: isHighlighted)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
     }
 
-    private func chromeIcon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(mainBarText)
-            .frame(width: 30, height: 34)
-            .contentShape(Rectangle())
+    private func barIcon(_ name: String, isSelected: Bool = false,
+                         isHighlighted: Bool = false) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isSelected ? selectedFill : (isHighlighted ? highlightFill : Color.clear))
+            Image(systemName: name)
+                .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.accentColor : mainBarText)
+        }
+        .frame(width: 28, height: 32)
+        .contentShape(Rectangle())
     }
 }

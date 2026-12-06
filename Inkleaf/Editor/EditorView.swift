@@ -140,6 +140,9 @@ struct EditorView: View {
             if !isFocusMode {
                 GoodNotesTopChrome(
                     tabs: openTabs,
+                    tools: tools,
+                    isSidebarOpen: showingSidebar,
+                    isFindOpen: showingFind,
                     pageNumber: currentPageNumber,
                     pageCount: model.pages.count,
                     zoom: zoom,
@@ -273,7 +276,9 @@ struct EditorView: View {
                                     onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
                                     textFormatting: textDraft == nil ? nil : textFormatting,
                                     onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage
+                                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
+                                    onInsertPhoto: choosePhoto,
+                                    onInsertCamera: chooseCamera
                                 )
                             }
                         }
