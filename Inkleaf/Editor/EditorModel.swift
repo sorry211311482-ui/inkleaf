@@ -252,9 +252,10 @@ final class EditorModel {
         if previous != updated { replaceElements(updated, on: pageID, undoManager: undoManager) }
     }
 
-    private func replaceElements(_ elements: [PageElement], on pageID: UUID, undoManager: UndoManager?) {
+    func replaceElements(_ elements: [PageElement], on pageID: UUID, undoManager: UndoManager?) {
         guard let index = index(of: pageID) else { return }
         let previous = document.pages[index].elements
+        guard previous != elements else { return }
         undoManager?.registerUndo(withTarget: self) { [weak undoManager] editor in
             editor.replaceElements(previous, on: pageID, undoManager: undoManager)
         }

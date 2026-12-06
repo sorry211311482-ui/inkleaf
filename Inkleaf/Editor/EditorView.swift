@@ -468,6 +468,9 @@ struct EditorView: View {
                 model.saveNow()
             }
         }
+        .onChange(of: [settings.lassoFilterHandwriting, settings.lassoFilterText, settings.lassoFilterImages]) {
+            clearPageSelection()
+        }
         .onChange(of: tools.mode) { _, mode in
             if mode != .lasso { clearPageSelection() }
             if mode != .image { imageSelection = nil }
@@ -938,7 +941,8 @@ struct EditorView: View {
                     onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
                     onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
                     onInsertPhoto: choosePhoto,
-                    onInsertCamera: chooseCamera
+                    onInsertCamera: chooseCamera,
+                    onClearPage: clearCurrentPageInk
                 )
             }
         }
@@ -1168,7 +1172,7 @@ struct EditorView: View {
                     hoverPreviewWidth: tools.mode == .eraser
                         ? tools.eraserWidth
                         : tools.settings(for: tools.kind).width,
-                    onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
+                    onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
                     onEditText: { editText($0, on: page.id) },
@@ -1212,9 +1216,16 @@ struct EditorView: View {
 
             if isActive, isEditingCanvas, tools.mode == .shape {
                 let pen = tools.settings(for: tools.kind)
-                ShapeDrawingSurface(kind: tools.shapeKind,
-                                    pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width)) { shape in
-                    addElement(.shape(shape), to: page.id)
+                ShapeDrawingSurface(kind: tools.shapeKind, isAutoShape: tools.isAutoShape,
+                                    elements: page.elements,
+                                    pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width),
+                                    onUpdate: { shape in
+                    let canvas = canvasViewport.canvas(for: page.id)
+                    model.updateElement(.shape(shape), on: page.id, undoManager: canvas?.undoManager)
+                    controller.canvas = canvas
+                    controller.bump()
+                }) { shape in
+                    addShape(shape, to: page.id)
                 }
             }
 
@@ -1245,8 +1256,9 @@ struct EditorView: View {
             }
 
             if isEditingCanvas, mixedSelection?.pageID == page.id, let selection = activeMixedSelection {
-                PageLassoMoveSurface(selection: selection, onMove: { moveLassoSelection(selection, by: $0) },
-                                     onDeselect: clearPageSelection)
+                PageLassoMoveSurface(selection: selection, onTransform: { editSelection(selection, .transform($0)) },
+                                     onColor: { editSelection(selection, .recolor($0)) }, onConvert: convertSelectionToText,
+                                     onCopy: copyMixedSelection, onDelete: { editSelection(selection, .delete) })
             }
             pageOverlay(on: page, isActive: isActive)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -1561,6 +1573,12 @@ struct EditorView: View {
         }
     }
 
+    private func addShape(_ shape: ShapeElement, to pageID: UUID) {
+        var shape = shape
+        shape.applyAutoFill(settings.shapeAutoFill)
+        addElement(.shape(shape), to: pageID)
+    }
+
     private func addElement(_ element: PageElement, to pageID: UUID) {
         let canvas = canvasViewport.canvas(for: pageID)
         model.addElement(element, to: pageID, undoManager: canvas?.undoManager)
@@ -1596,6 +1614,8 @@ struct EditorView: View {
                 selectionError = "没有识别到文字"
                 return
             }
+            guard activeMixedSelection == selection, let page = canvasViewport.page(for: selection.pageID),
+                  page.canvas.drawing == selection.drawing else { return }
             let box = TextElement(
                 origin: CGPoint(x: bounds.minX, y: bounds.minY),
                 width: max(bounds.width, 200),
@@ -1607,7 +1627,10 @@ struct EditorView: View {
             drawing.strokes = drawing.strokes.enumerated()
                 .filter { !selection.strokes.contains($0.offset) }
                 .map(\.element)
-            model.updateDrawing(drawing, pageID: selection.pageID)
+            let undo = page.canvas.undoManager
+            undo?.beginUndoGrouping()
+            defer { undo?.endUndoGrouping() }
+            page.applyAdjustment(drawing, actionName: "转为文本")
             addElement(.text(box), to: selection.pageID)
             clearPageSelection()
         }
@@ -1634,46 +1657,53 @@ struct EditorView: View {
             clearPageSelection()
             return
         }
-        let elements = model.pages[index].elements.filter { $0.isEnclosed(in: loop) }
-        let ids = Set(elements.compactMap { element -> UUID? in
+        mixedSelection = PageLassoSelection.enclosed(on: pageID, by: loop, elements: model.pages[index].elements,
+                                                    drawing: model.drawing(for: pageID), settings: settings)
+        let ids = Set(mixedSelection?.elements.compactMap { element -> UUID? in
             guard case .shape(let shape) = element, shape.kind.isClosed else { return nil }
             return shape.id
-        })
+        } ?? [])
         shapeSelection = ids.isEmpty ? nil : (pageID, ids)
-
-        let includesTextOrImage = elements.contains { element in
-            if case .shape = element { return false }
-            return true
-        }
-        guard includesTextOrImage else {
-            mixedSelection = nil
-            return
-        }
-        let drawing = model.drawing(for: pageID)
-        mixedSelection = PageLassoSelection(pageID: pageID, elements: elements,
-                                           strokes: drawing.strokeIndices(inside: loop.cgPath), drawing: drawing)
-        // PencilKit may finish making its own ink selection after the passive touch observer returns.
-        DispatchQueue.main.async {
-            if mixedSelection?.pageID == pageID { canvasViewport.page(for: pageID)?.clearNativeLassoSelection() }
-        }
     }
 
-    private func moveLassoSelection(_ selection: PageLassoSelection, by distance: CGSize) {
+    private enum SelectionEdit {
+        case transform(CGAffineTransform), recolor(Color), delete
+    }
+
+    private func editSelection(_ selection: PageLassoSelection, _ edit: SelectionEdit) {
         guard let page = canvasViewport.page(for: selection.pageID), page.canvas.drawing == selection.drawing,
-              activeMixedSelection == selection else {
+              activeMixedSelection == selection, let index = model.index(of: selection.pageID) else {
             clearPageSelection()
             return
         }
         let undo = page.canvas.undoManager
         undo?.beginUndoGrouping()
         defer { undo?.endUndoGrouping() }
+        let updated: [PageElement]
+        switch edit {
+        case .transform(let transform):
+            updated = selection.elements.map { $0.transformed(by: transform) }
+            page.transformLassoStrokes(selection.strokes, by: transform)
+        case .recolor(let color):
+            let elementColor = ElementColor(color.resolve(in: EnvironmentValues()))
+            updated = selection.elements.map { $0.recolored(elementColor) }
+            page.recolorSelection(selection.strokes, with: UIColor(color))
+        case .delete:
+            updated = []
+            if !selection.strokes.isEmpty {
+                var drawing = page.canvas.drawing
+                drawing.strokes = drawing.strokes.enumerated().compactMap { selection.strokes.contains($0.offset) ? nil : $0.element }
+                page.applyAdjustment(drawing, actionName: "删除选区")
+            }
+        }
         let ids = Set(selection.elements.map(\.id))
-        model.moveElements(ids, on: selection.pageID, by: distance, undoManager: undo)
-        page.moveLassoStrokes(selection.strokes, by: distance)
-        undo?.setActionName("移动套索选区")
-        mixedSelection = PageLassoSelection(pageID: selection.pageID,
-                                           elements: selection.elements.map { $0.translated(by: distance) },
-                                           strokes: selection.strokes, drawing: page.canvas.drawing)
+        let replacements = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+        let elements = model.pages[index].elements.compactMap { ids.contains($0.id) ? replacements[$0.id] : $0 }
+        model.replaceElements(elements, on: selection.pageID, undoManager: undo)
+        if case .delete = edit { clearPageSelection() } else {
+            mixedSelection = PageLassoSelection(pageID: selection.pageID, elements: updated,
+                                                strokes: selection.strokes, drawing: page.canvas.drawing)
+        }
         controller.canvas = page.canvas
         controller.bump()
     }

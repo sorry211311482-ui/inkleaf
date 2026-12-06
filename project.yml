@@ -74,6 +74,7 @@ targets:
       base:
         TARGETED_DEVICE_FAMILY: "2"
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: InkleafUITests/TouchTrace.h
         TEST_TARGET_NAME: Inkleaf
 schemes:
   Inkleaf:

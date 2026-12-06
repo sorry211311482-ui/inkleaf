@@ -258,6 +258,18 @@ final class AppSettings {
     var markerColorSlots: [RecentInkColor] {
         didSet { saveSlots(markerColorSlots, key: "markerColorSlots") }
     }
+    var shapeAutoFill: Bool {
+        didSet { defaults.set(shapeAutoFill, forKey: "settings.shapeAutoFill") }
+    }
+    var lassoFilterHandwriting: Bool {
+        didSet { defaults.set(lassoFilterHandwriting, forKey: "settings.lassoFilterHandwriting") }
+    }
+    var lassoFilterText: Bool {
+        didSet { defaults.set(lassoFilterText, forKey: "settings.lassoFilterText") }
+    }
+    var lassoFilterImages: Bool {
+        didSet { defaults.set(lassoFilterImages, forKey: "settings.lassoFilterImages") }
+    }
     var highlighterStraightLine: Bool {
         didSet { defaults.set(highlighterStraightLine, forKey: "settings.highlighterStraightLine") }
     }
@@ -306,6 +318,10 @@ final class AppSettings {
         let penColors: [Color] = [.black, .blue, .red, .green, .orange]
         penColorSlots = slots("penColorSlots", fallback: penColors.compactMap { RecentInkColor(color: $0) })
         markerColorSlots = slots("markerColorSlots", fallback: Self.markerPalette.compactMap { RecentInkColor(color: $0.1) })
+        shapeAutoFill = defaults.object(forKey: "settings.shapeAutoFill") as? Bool ?? false
+        lassoFilterHandwriting = defaults.object(forKey: "settings.lassoFilterHandwriting") as? Bool ?? true
+        lassoFilterText = defaults.object(forKey: "settings.lassoFilterText") as? Bool ?? true
+        lassoFilterImages = defaults.object(forKey: "settings.lassoFilterImages") as? Bool ?? true
         highlighterStraightLine = defaults.object(forKey: "settings.highlighterStraightLine") as? Bool ?? true
         eraserAutoDeselect = defaults.bool(forKey: "settings.eraserAutoDeselect")
         favoritePens = defaults.data(forKey: Key.favoritePens)

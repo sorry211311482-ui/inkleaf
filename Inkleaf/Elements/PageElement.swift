@@ -20,8 +20,8 @@ struct TapeElement: Codable, Hashable, Identifiable {
     var id = UUID()
     var start: CGPoint
     var end: CGPoint
-    let thickness: CGFloat
-    let color: ElementColor
+    var thickness: CGFloat
+    var color: ElementColor
     var isRevealed = false
 
     var length: CGFloat { hypot(end.x - start.x, end.y - start.y) }
@@ -124,11 +124,23 @@ enum ShapeKind: String, Codable, CaseIterable, Identifiable {
 struct ShapeElement: Codable, Hashable, Identifiable {
     var id = UUID()
     let kind: ShapeKind
-    let start: CGPoint
-    let end: CGPoint
-    let stroke: ElementColor
-    let lineWidth: CGFloat
+    var start: CGPoint
+    var end: CGPoint
+    var stroke: ElementColor
+    var lineWidth: CGFloat
     var fill: ElementColor?
 
-    var path: Path { kind.path(from: start, to: end) }
+    mutating func applyAutoFill(_ enabled: Bool) {
+        if enabled && kind.isClosed {
+            fill = ElementColor(stroke.color.opacity(0.18).resolve(in: EnvironmentValues()))
+        }
+    }
+
+    var rotation: CGFloat?
+
+    var path: Path {
+        guard let rotation, rotation != 0 else { return kind.path(from: start, to: end) }
+        let axes = CGAffineTransform(translationX: start.x, y: start.y).rotated(by: rotation)
+        return kind.path(from: .zero, to: end.applying(axes.inverted())).applying(axes)
+    }
 }

@@ -27,7 +27,7 @@ struct FloatingToolBar: View {
     private var lassoHint: String {
         if tools.mode == .transform { return "圈住要调整的笔迹。拖动手柄缩放或旋转，轻点“颜色”改色。" }
         if onCopyMixedSelection != nil { return "拖动选区可一起移动笔迹和页面元素，也可以复制选区。" }
-        return "轻点选中的笔迹可剪切、复制或删除。轻点空白取消选区，再长按空白处粘贴。"
+        return "圈住内容后可移动、缩放或旋转，轻点选区查看更多操作。"
     }
 
     private enum SlotEditor: Equatable {
@@ -225,7 +225,10 @@ struct FloatingToolBar: View {
                     .accessibilityIdentifier("tool.eraserClearPage")
             }
         case .shape:
+            toolButton(title: "智能识形", systemImage: "wand.and.stars", isSelected: tools.isAutoShape,
+                       identifier: "tool.shapeKind.auto", action: tools.selectAutoShape)
             shapeKindButtons
+            toggleCapsule("自动填色", id: "tool.shape.autoFill", isOn: $settings.shapeAutoFill)
             smallDivider
             quickWidthButtons
             widthMenu
@@ -236,6 +239,11 @@ struct FloatingToolBar: View {
                 shapeFillMenu
             }
         case .lasso, .transform:
+            if tools.mode == .lasso {
+                toggleCapsule("手写", id: "tool.lassoFilter.handwriting", isOn: $settings.lassoFilterHandwriting)
+                toggleCapsule("文本", id: "tool.lassoFilter.text", isOn: $settings.lassoFilterText)
+                toggleCapsule("图片", id: "tool.lassoFilter.images", isOn: $settings.lassoFilterImages)
+            }
             contextControls
         case .text:
             if let textFormatting {
@@ -549,7 +557,7 @@ struct FloatingToolBar: View {
             toolButton(
                 title: kind.title,
                 systemImage: kind.systemImage,
-                isSelected: tools.mode == .shape && tools.shapeKind == kind,
+                isSelected: !tools.isAutoShape && tools.mode == .shape && tools.shapeKind == kind,
                 identifier: "tool.shapeKind.\(kind.rawValue)"
             ) {
                 tools.selectShape(kind)
