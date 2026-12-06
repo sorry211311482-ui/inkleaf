@@ -403,11 +403,13 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                     .accessibilityIdentifier("tool.shape.\(kind.rawValue)")
             }
         } label: {
-            barIcon(isSelected ? tools.shapeKind.systemImage : "square.on.circle",
+            barIcon(isSelected && !tools.isAutoShape ? tools.shapeKind.systemImage : "square.on.circle",
                     isSelected: isSelected)
+        } primaryAction: {
+            selectPrimary { tools.selectAutoShape() }
         }
         .accessibilityLabel("形状工具")
-        .accessibilityValue(isSelected ? tools.shapeKind.title : "")
+        .accessibilityValue(isSelected ? (tools.isAutoShape ? "智能识形" : tools.shapeKind.title) : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("tool.shape")
     }

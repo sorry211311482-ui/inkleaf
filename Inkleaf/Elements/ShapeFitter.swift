@@ -5,7 +5,12 @@ enum ShapeFitter {
     static func fit(_ stroke: PKStroke, lineWidth: CGFloat) -> ShapeElement? {
         guard stroke.path.count >= 3 else { return nil }
         let points = stroke.path.interpolatedPoints(by: .distance(2)).map { $0.location.applying(stroke.transform) }
-        guard let first = points.first, let last = points.last, points.count >= 8 else { return nil }
+        let color = Color(uiColor: stroke.ink.color).resolve(in: EnvironmentValues())
+        return fit(points, stroke: ElementColor(color), lineWidth: lineWidth)
+    }
+
+    static func fit(_ points: [CGPoint], stroke: ElementColor, lineWidth: CGFloat) -> ShapeElement? {
+        guard let first = points.first, let last = points.last, points.count >= 2 else { return nil }
         let bounds = points.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
         let diagonal = hypot(bounds.width, bounds.height)
         guard diagonal >= 22 else { return nil }
@@ -28,8 +33,7 @@ enum ShapeFitter {
             start = bounds.origin
             end = CGPoint(x: bounds.maxX, y: bounds.maxY)
         }
-        let color = Color(uiColor: stroke.ink.color).resolve(in: EnvironmentValues())
-        return ShapeElement(kind: kind, start: start, end: end, stroke: ElementColor(color), lineWidth: lineWidth)
+        return ShapeElement(kind: kind, start: start, end: end, stroke: stroke, lineWidth: lineWidth)
     }
 
     private static func closedKind(_ points: [CGPoint], bounds: CGRect) -> ShapeKind? {

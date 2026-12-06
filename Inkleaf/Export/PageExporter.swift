@@ -198,31 +198,7 @@ enum PageExporter {
     }
 
     private static func drawShape(_ shape: ShapeElement, in context: CGContext) {
-        let path = CGMutablePath()
-        let start = shape.start
-        let end = shape.end
-        switch shape.kind {
-        case .line:
-            path.move(to: start); path.addLine(to: end)
-        case .arrow:
-            path.move(to: start); path.addLine(to: end)
-            let angle = atan2(end.y - start.y, end.x - start.x)
-            let length = min(24, hypot(end.x - start.x, end.y - start.y) * 0.35)
-            for offset in [-CGFloat.pi / 6, CGFloat.pi / 6] {
-                path.move(to: end)
-                path.addLine(to: CGPoint(x: end.x - length * cos(angle + offset), y: end.y - length * sin(angle + offset)))
-            }
-        case .rectangle:
-            path.addRect(CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized)
-        case .ellipse:
-            path.addEllipse(in: CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized)
-        case .triangle:
-            let rect = CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-            path.closeSubpath()
-        }
+        let path = shape.path.cgPath
         if let fill = shape.fill {
             context.setFillColor(UIColor(fill.color).cgColor)
             context.addPath(path)
@@ -236,6 +212,12 @@ enum PageExporter {
 
     private static func drawText(_ text: TextElement, in context: CGContext) {
         guard !text.text.isEmpty else { return }
+        if text.richText != nil {
+            let rect = CGRect(x: text.origin.x + 5, y: text.origin.y + 8,
+                              width: max(1, text.width - 10), height: text.displayHeight)
+            text.attributedText.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            return
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         let attributes: [NSAttributedString.Key: Any] = [

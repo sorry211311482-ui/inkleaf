@@ -146,6 +146,7 @@ final class DrawingToolState {
 
     private(set) var kind: PenKind = .pen
     private(set) var mode: Mode = .ink
+    private(set) var isAutoShape = true
     private(set) var shapeKind: ShapeKind = .line
     var eraserWidth: CGFloat = 20
     var eraserMode: EraserMode = .partial
@@ -244,7 +245,13 @@ final class DrawingToolState {
         select(favorite.kind)
     }
 
+    func selectAutoShape() {
+        isAutoShape = true
+        mode = .shape
+    }
+
     func selectShape(_ kind: ShapeKind) {
+        isAutoShape = false
         shapeKind = kind
         mode = .shape
     }
@@ -421,6 +428,7 @@ struct DrawingCanvas: UIViewRepresentable {
         page.addGestureRecognizer(hover)
         context.coordinator.onPasteSelection = onPasteSelection
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
+        view.drawingGestureRecognizer.isEnabled = !highlightEraserActive && onLassoTrace == nil
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                                  fingerDrawingEnabled: fingerDrawingEnabled)
         page.viewport = viewport
@@ -457,12 +465,12 @@ struct DrawingCanvas: UIViewRepresentable {
         context.coordinator.hoverPreviewWidth = hoverPreviewWidth
         context.coordinator.eraserWidth = eraserWidth
         context.coordinator.highlightEraser?.isEnabled = highlightEraserActive
-        if context.coordinator.highlightActive != highlightEraserActive {
-            context.coordinator.highlightActive = highlightEraserActive
-            view.drawingGestureRecognizer.isEnabled = !highlightEraserActive
-        }
         context.coordinator.onPasteSelection = onPasteSelection
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
+        let usesNativeGesture = !highlightEraserActive && onLassoTrace == nil
+        if view.drawingGestureRecognizer.isEnabled != usesNativeGesture {
+            view.drawingGestureRecognizer.isEnabled = usesNativeGesture
+        }
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                                  fingerDrawingEnabled: fingerDrawingEnabled)
     }
@@ -582,20 +590,15 @@ struct DrawingCanvas: UIViewRepresentable {
                             mask: adjusted.mask, randomSeed: adjusted.randomSeed)
         }
 
-        func clearNativeLassoSelection() {
-            if #available(iOS 27.0, *) { canvas.selection = [] }
-        }
-
-        func moveLassoStrokes(_ indices: IndexSet, by distance: CGSize) {
+        func transformLassoStrokes(_ indices: IndexSet, by transform: CGAffineTransform) {
             guard !indices.isEmpty else { return }
-            let transform = CGAffineTransform(translationX: distance.width, y: distance.height)
             var updated = canvas.drawing
             var strokes = updated.strokes
             for index in indices where strokes.indices.contains(index) {
                 strokes[index] = transformedStroke(strokes[index], by: transform)
             }
             updated.strokes = strokes
-            applyAdjustment(updated, actionName: "移动套索选区")
+            applyAdjustment(updated, actionName: "调整套索选区")
         }
 
         func pasteLassoStrokes(_ ink: PKDrawing, by distance: CGSize) {
@@ -606,7 +609,8 @@ struct DrawingCanvas: UIViewRepresentable {
             applyAdjustment(updated, actionName: "粘贴套索选区")
         }
 
-        private func recolorSelection(_ indices: IndexSet, with color: UIColor) -> Bool {
+        @discardableResult
+        func recolorSelection(_ indices: IndexSet, with color: UIColor) -> Bool {
             let resolvedColor = color.resolvedColor(with: traitCollection)
             let colorSpace = CGColorSpace(name: CGColorSpace.extendedSRGB)
             func rgbComponents(of color: UIColor) -> ArraySlice<CGFloat>? {
@@ -675,7 +679,7 @@ struct DrawingCanvas: UIViewRepresentable {
             renderedPageSize = bounds.size
         }
 
-        fileprivate func applyAdjustment(_ updated: PKDrawing, actionName: String = "调整笔迹") {
+        func applyAdjustment(_ updated: PKDrawing, actionName: String = "调整笔迹") {
             let previous = canvas.drawing
             canvas.undoManager?.registerUndo(withTarget: self) { page in
                 page.applyAdjustment(previous, actionName: actionName)
@@ -698,7 +702,6 @@ struct DrawingCanvas: UIViewRepresentable {
         weak var page: PageDrawingView?
         var onPasteSelection: ((CGPoint) -> Void)?
         var highlightEraser: UILongPressGestureRecognizer?
-        var highlightActive = false
         var eraserWidth: CGFloat = 20
         var onPencilSqueeze: ((CGPoint?) -> Void)?
         var hoverPreviewWidth: CGFloat = 4
