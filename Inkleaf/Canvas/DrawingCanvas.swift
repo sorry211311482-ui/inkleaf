@@ -12,6 +12,9 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
     case pencil
     case marker
 
+    /// 工具栏与画笔弹窗展示的 4 种核心书写笔（按 GoodNotes 常用顺序排列）。
+    static let toolbarCases: [PenKind] = [.ballpoint, .pen, .pencil, .marker]
+
     var id: String { rawValue }
 
     var title: String {
@@ -26,11 +29,11 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
 
     var tip: String {
         switch self {
-        case .pen: return "按压力度改变笔锋粗细。"
-        case .ballpoint: return "线宽均匀，适合公式和小字。"
+        case .pen: return "压感笔锋，随力度自然表现粗细变化。"
+        case .ballpoint: return "线宽均匀顺滑，适合公式推导与小字。"
         case .brush: return "用压力控制水彩笔触。"
-        case .pencil: return "倾斜笔尖可以铺出铅笔纹理。"
-        case .marker: return "半透明颜色可叠加在文字上。"
+        case .pencil: return "倾斜与压感兼备，呈现真实铅笔颗粒质感。"
+        case .marker: return "半透明斜平头宽笔刷，默认自由涂画，可开启绘制直线。"
         }
     }
 
@@ -38,7 +41,7 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .brush: return "paintbrush.pointed"
         case .pen: return "pencil.tip"
-        case .ballpoint: return "pen.line.tool"
+        case .ballpoint: return "scribble.variable"
         case .pencil: return "pencil"
         case .marker: return "highlighter"
         }
@@ -347,6 +350,17 @@ enum HighlighterLine {
     }
 }
 
+extension PKDrawing {
+    /// 始终在浅色 TraitCollection 下渲染字面墨色，避免系统深色模式下黑色笔迹被反相为纯白。
+    func literalImage(from rect: CGRect, scale: CGFloat) -> UIImage {
+        var rendered = UIImage()
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            rendered = self.image(from: rect, scale: scale)
+        }
+        return rendered
+    }
+}
+
 /// PencilKit 画布的 SwiftUI 封装。
 /// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
 /// - 手指绘图可在设置中开启。
@@ -388,6 +402,8 @@ struct DrawingCanvas: UIViewRepresentable {
         page.pageID = pageID
         page.isRoll = isRoll
         let view = page.canvas
+        // 锁定浅色字面色彩空间，彻底防止系统深色模式下 PencilKit 把黑色墨水自动反相为白色导致在白纸上看不见。
+        view.overrideUserInterfaceStyle = .light
         view.drawingPolicy = fingerDrawingEnabled ? .anyInput : .pencilOnly
         view.backgroundColor = .clear
         view.isOpaque = false

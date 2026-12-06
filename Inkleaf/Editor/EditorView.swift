@@ -36,6 +36,7 @@ struct EditorView: View {
     @State private var findIndex = 0
     @State private var findHighlight: FindMatch?
     @State private var paletteRequest = 0
+    @State private var penPopoverRequest = 0
     @State private var showingSettings = false
     @State private var showingMoreMenu = false
     @State private var showingSharePopover = false
@@ -226,6 +227,7 @@ struct EditorView: View {
                     onSettings: { showingSettings = true },
                     onAddPage: { showingNewPage = true },
                     onPencilTestTrigger: { handlePencilSqueeze(at: nil) },
+                    onRepeatPenTap: { penPopoverRequest &+= 1 },
                     sharePopoverContent: { sharePopoverContent },
                     moreMenuContent: { moreMenuContent }
                 )
@@ -946,6 +948,7 @@ struct EditorView: View {
                 FloatingToolBar(
                     tools: tools, controller: controller, settings: settings,
                     showPaletteRequest: paletteRequest,
+                    showPenPopoverRequest: penPopoverRequest,
                     onShapeFill: canFillSelection ? fillSelectedShapes : nil,
                     onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
                     onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
@@ -1660,7 +1663,7 @@ struct EditorView: View {
         let ink = PKDrawing(strokes: strokes)
         let bounds = ink.bounds.insetBy(dx: -12, dy: -12)
         guard bounds.width >= 4, bounds.height >= 4 else { return }
-        let image = ink.image(from: bounds, scale: 2)
+        let image = ink.literalImage(from: bounds, scale: 2)
 
         HandwritingRecognizer.recognize(in: image) { text in
             guard let text else {

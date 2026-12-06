@@ -136,7 +136,7 @@ final class EditorModel {
             previewLRU.removeAll { $0 == pageID }
             return
         }
-        let image = drawing.image(from: CGRect(origin: .zero, size: pageSize), scale: scale)
+        let image = drawing.literalImage(from: CGRect(origin: .zero, size: pageSize), scale: scale)
         previews[pageID] = image
         previewLRU.removeAll { $0 == pageID }
         previewLRU.append(pageID)

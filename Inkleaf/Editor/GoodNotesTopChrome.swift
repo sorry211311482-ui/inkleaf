@@ -47,6 +47,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     var onSettings: () -> Void
     var onAddPage: () -> Void
     var onPencilTestTrigger: () -> Void
+    var onRepeatPenTap: (() -> Void)? = nil
     @ViewBuilder var sharePopoverContent: () -> ShareContent
     @ViewBuilder var moreMenuContent: () -> MoreContent
 
@@ -388,10 +389,14 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     private var primaryPenButton: some View {
         let kind = tools.kind == .marker ? PenKind.pen : tools.kind
         let isSelected = !isReadOnlyMode && overlayTool == nil && tools.mode == .ink && tools.kind != .marker
-        return barButton(icon: kind.systemImage, label: "画笔，\(kind.title)",
+        return barButton(icon: "pencil.and.scribble", label: "画笔，\(kind.title)",
                          identifier: tools.mode == .ink ? "tool.inkPrimary" : "tool.pen",
                          isSelected: isSelected) {
-            selectPrimary { tools.select(kind) }
+            if isSelected {
+                onRepeatPenTap?()
+            } else {
+                selectPrimary { tools.select(kind) }
+            }
         }
     }
 

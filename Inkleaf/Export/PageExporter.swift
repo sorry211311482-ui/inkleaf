@@ -105,7 +105,7 @@ enum PageExporter {
         }
 
         // 笔迹
-        let ink = drawing.image(from: CGRect(origin: .zero, size: size), scale: scale)
+        let ink = drawing.literalImage(from: CGRect(origin: .zero, size: size), scale: scale)
         ink.draw(in: CGRect(origin: .zero, size: size))
         for case .tape(let tape) in elements {
             context.saveGState()

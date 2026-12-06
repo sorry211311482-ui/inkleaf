@@ -271,7 +271,7 @@ final class AppSettings {
         didSet { defaults.set(lassoFilterImages, forKey: "settings.lassoFilterImages") }
     }
     var highlighterStraightLine: Bool {
-        didSet { defaults.set(highlighterStraightLine, forKey: "settings.highlighterStraightLine") }
+        didSet { defaults.set(highlighterStraightLine, forKey: "settings.highlighterStraightLineManual") }
     }
     var eraserAutoDeselect: Bool {
         didSet { defaults.set(eraserAutoDeselect, forKey: "settings.eraserAutoDeselect") }
@@ -322,7 +322,7 @@ final class AppSettings {
         lassoFilterHandwriting = defaults.object(forKey: "settings.lassoFilterHandwriting") as? Bool ?? true
         lassoFilterText = defaults.object(forKey: "settings.lassoFilterText") as? Bool ?? true
         lassoFilterImages = defaults.object(forKey: "settings.lassoFilterImages") as? Bool ?? true
-        highlighterStraightLine = defaults.object(forKey: "settings.highlighterStraightLine") as? Bool ?? true
+        highlighterStraightLine = defaults.object(forKey: "settings.highlighterStraightLineManual") as? Bool ?? false
         eraserAutoDeselect = defaults.bool(forKey: "settings.eraserAutoDeselect")
         favoritePens = defaults.data(forKey: Key.favoritePens)
             .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []

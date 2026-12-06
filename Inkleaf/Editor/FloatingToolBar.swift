@@ -10,6 +10,7 @@ struct FloatingToolBar: View {
     let controller: CanvasController
     @Bindable var settings: AppSettings
     var showPaletteRequest: Int = 0
+    var showPenPopoverRequest: Int = 0
     var onShapeFill: ((ElementColor?) -> Void)?
     var onCopyMixedSelection: (() -> Void)?
     var onConvertToText: (() -> Void)?
@@ -68,9 +69,16 @@ struct FloatingToolBar: View {
         if let editor {
             switch editor {
             case .pen:
-                ToolSlotPopoverView(title: tools.kind.title, detail: tools.kind.tip,
-                                    content: .width(widthBinding(slot: nil), widthRange, current.color),
-                                    choosePen: { tools.select($0) }, dismiss: { self.editor = nil })
+                ToolSlotPopoverView(
+                    title: tools.kind.title,
+                    detail: tools.kind.tip,
+                    content: .width(widthBinding(slot: nil), widthRange, current.color),
+                    selectedPen: tools.kind,
+                    penColorForKind: { tools.settings(for: $0).color },
+                    choosePen: { tools.select($0) },
+                    markerStraightLine: $settings.highlighterStraightLine,
+                    dismiss: { self.editor = nil }
+                )
             case .width(let index):
                 ToolSlotPopoverView(title: "快捷笔粗", detail: nil,
                                     content: .width(widthBinding(slot: index), widthRange, current.color), dismiss: { self.editor = nil })
@@ -97,9 +105,14 @@ struct FloatingToolBar: View {
         }
         .onAppear { controller.toolState = tools }
         .onChange(of: tools.mode) { editor = nil }
-        .onChange(of: tools.kind) { editor = nil }
+        .onChange(of: tools.kind) { if editor != .pen { editor = nil } }
         .onChange(of: controller.revision) { editor = nil }
         .onChange(of: showingColors) { editor = nil }
+        .onChange(of: showPenPopoverRequest) { _, _ in
+            if tools.mode == .ink {
+                editor = editor == .pen ? nil : .pen
+            }
+        }
         .onChange(of: showPaletteRequest) { _, _ in
             if tools.mode == .ink || tools.mode == .shape || tools.mode == .transform {
                 showingColors = true
@@ -285,15 +298,40 @@ struct FloatingToolBar: View {
     // MARK: 画笔
 
     private var penKindButtons: some View {
-        ForEach(PenKind.allCases) { kind in
-            toolButton(
-                title: kind.title,
-                systemImage: kind.systemImage,
-                isSelected: tools.kind == kind && tools.mode == .ink,
-                identifier: "tool.\(kind.rawValue)"
-            ) {
-                if tools.kind == kind { editor = editor == .pen ? nil : .pen }
-                else { tools.select(kind) }
+        HStack(spacing: 3) {
+            ForEach(PenKind.toolbarCases) { kind in
+                let isSelected = tools.kind == kind && tools.mode == .ink
+                let penColor = tools.settings(for: kind).color
+                Button {
+                    if tools.kind == kind && tools.mode == .ink {
+                        editor = editor == .pen ? nil : .pen
+                    } else {
+                        tools.select(kind)
+                    }
+                } label: {
+                    VStack(spacing: 1) {
+                        PenNibIllustration(kind: kind, inkColor: penColor, isSelected: isSelected)
+                            .frame(width: 21, height: 21)
+                        Text(kind.title)
+                            .font(.system(size: 9.5, weight: isSelected ? .semibold : .medium))
+                            .lineLimit(1)
+                            .foregroundStyle(isSelected ? Color.accentColor : Color.primary.opacity(0.82))
+                    }
+                    .frame(width: 44, height: 36)
+                    .background {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 1)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(kind.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("tool.\(kind.rawValue)")
             }
         }
     }
@@ -452,7 +490,8 @@ struct FloatingToolBar: View {
             Button {
                 tools.select(favorite)
             } label: {
-                Image(systemName: favorite.kind.systemImage)
+                PenNibIllustration(kind: favorite.kind, inkColor: favorite.color, isSelected: false)
+                    .frame(width: 22, height: 22)
                     .frame(width: 30, height: 30)
                     .overlay(alignment: .bottomTrailing) {
                         Circle().fill(favorite.color)

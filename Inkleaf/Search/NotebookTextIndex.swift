@@ -50,7 +50,7 @@ enum NotebookTextIndexStore {
             var parts = textParts(for: page, pdfURL: pdfURL).parts
             let drawing = drawings[page.id] ?? PKDrawing()
             if !drawing.bounds.isEmpty {
-                let ink = drawing.image(from: drawing.bounds.insetBy(dx: -8, dy: -8), scale: 2)
+                let ink = drawing.literalImage(from: drawing.bounds.insetBy(dx: -8, dy: -8), scale: 2)
                 if let text = await recognize(ink), !text.isEmpty {
                     parts.append(text)
                 }

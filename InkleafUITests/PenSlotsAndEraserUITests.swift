@@ -62,7 +62,9 @@ final class PenSlotsAndEraserUITests: XCTestCase {
             XCTAssertTrue(value?.hasSuffix(width) == true)
         }
         let straight = app.buttons["tool.highlighter.straightLine"]
-        XCTAssertTrue(straight.isSelected)
+        XCTAssertFalse(straight.isSelected, "荧光笔默认应关闭自动拉直，保持自由手绘")
+        straight.tap()
+        XCTAssertTrue(straight.isSelected, "点击开关后应开启绘制直线")
         straight.tap()
         XCTAssertFalse(straight.isSelected)
         app.buttons["tool.pen"].tap()
@@ -72,6 +74,9 @@ final class PenSlotsAndEraserUITests: XCTestCase {
     func testStraightenedMarkerCanUndoAndRedoInOneStep() throws {
         let app = openEditor()
         app.buttons["tool.marker"].tap()
+        let straight = app.buttons["tool.highlighter.straightLine"]
+        if !straight.isSelected { straight.tap() }
+        XCTAssertTrue(straight.isSelected)
         app.buttons["tool.quickWidth.thin"].tap()
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.43))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.47))
@@ -116,5 +121,74 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: to)
         XCTAssertTrue(app.buttons["tool.pen"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["tool.pen"].isSelected)
+    }
+
+    func testBlackInkIsVisibleInDarkModeAndAllFourPensAreClearlyShown() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-resetLibrary", "-resetSettings",
+            "-settings.fingerDrawing", "YES",
+            "-settings.appearance", "dark"
+        ]
+        app.launch()
+        let create = app.buttons["library.emptyState.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        create.tap()
+        app.buttons["newNotebook.create"].tap()
+        enterNotebook(app)
+
+        // 验证圆珠笔 / 钢笔 / 铅笔 / 荧光笔四款画笔顺序清晰且均无空白缺失。
+        let ordered = [
+            ("tool.ballpoint", "圆珠笔"),
+            ("tool.pen", "钢笔"),
+            ("tool.pencil", "铅笔"),
+            ("tool.marker", "荧光笔")
+        ]
+        var lastMaxX: CGFloat = 0
+        for (id, expectedLabel) in ordered {
+            let btn = app.buttons[id]
+            XCTAssertTrue(btn.exists && btn.isHittable, "\(id) 应可见且可点击")
+            XCTAssertEqual(btn.label, expectedLabel)
+            XCTAssertGreaterThan(btn.frame.minX, lastMaxX - 2, "画笔应按 圆珠笔→钢笔→铅笔→荧光笔 依次排列")
+            lastMaxX = btn.frame.maxX
+        }
+
+        // 深色模式下选择黑色圆珠笔粗笔在白纸中央画线，验证黑色笔迹清晰可见而非反相隐形。
+        app.buttons["tool.ballpoint"].tap()
+        app.buttons["tool.quickColor.black"].tap()
+        app.buttons["tool.quickWidth.thick"].tap()
+
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50))
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.50))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.50))
+
+        func minBrightnessInPatch() throws -> Double {
+            let shot = XCUIScreen.main.screenshot().image
+            let patch = CGRect(x: mid.screenPoint.x - 10, y: mid.screenPoint.y - 10, width: 20, height: 20)
+                .applying(CGAffineTransform(scaleX: shot.scale, y: shot.scale))
+            let crop = try XCTUnwrap(shot.cgImage?.cropping(to: patch))
+            let w = crop.width, h = crop.height
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            let ctx = try XCTUnwrap(CGContext(
+                data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+            var darkest = 255.0
+            for idx in stride(from: 0, to: bytes.count, by: 4) {
+                let lum = (Double(bytes[idx]) + Double(bytes[idx + 1]) + Double(bytes[idx + 2])) / 3.0
+                if lum < darkest { darkest = lum }
+            }
+            return darkest
+        }
+
+        let before = try minBrightnessInPatch()
+        XCTAssertGreaterThan(before, 220, "书写前白纸应明亮（实际 \(before)）")
+        from.press(forDuration: 0.05, thenDragTo: to)
+        Thread.sleep(forTimeInterval: 0.25)
+        let after = try minBrightnessInPatch()
+        XCTAssertLessThan(after, 80, "深色模式下黑色笔迹在白纸上必须清晰呈深黑色（实际最暗像素 \(after)）")
     }
 }
