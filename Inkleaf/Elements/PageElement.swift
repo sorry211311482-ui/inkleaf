@@ -4,13 +4,33 @@ enum PageElement: Codable, Hashable, Identifiable {
     case shape(ShapeElement)
     case text(TextElement)
     case image(ImageElement)
+    case tape(TapeElement)
 
     var id: UUID {
         switch self {
         case .shape(let shape): return shape.id
         case .text(let text): return text.id
         case .image(let image): return image.id
+        case .tape(let tape): return tape.id
         }
+    }
+}
+
+struct TapeElement: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var start: CGPoint
+    var end: CGPoint
+    let thickness: CGFloat
+    let color: ElementColor
+    var isRevealed = false
+
+    var length: CGFloat { hypot(end.x - start.x, end.y - start.y) }
+    var center: CGPoint { CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2) }
+    var angle: Angle { .radians(atan2(end.y - start.y, end.x - start.x)) }
+    var bounds: CGRect {
+        CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+               width: abs(end.x - start.x), height: abs(end.y - start.y))
+            .insetBy(dx: -thickness / 2, dy: -thickness / 2)
     }
 }
 
