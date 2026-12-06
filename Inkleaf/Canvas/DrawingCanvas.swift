@@ -8,6 +8,7 @@ import PencilKit
 enum PenKind: String, CaseIterable, Codable, Identifiable {
     case pen
     case ballpoint
+    case brush
     case pencil
     case marker
 
@@ -15,6 +16,7 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
+        case .brush: return "画笔"
         case .pen: return "钢笔"
         case .ballpoint: return "圆珠笔"
         case .pencil: return "铅笔"
@@ -22,8 +24,19 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    var tip: String {
+        switch self {
+        case .pen: return "按压力度改变笔锋粗细。"
+        case .ballpoint: return "线宽均匀，适合公式和小字。"
+        case .brush: return "用压力控制水彩笔触。"
+        case .pencil: return "倾斜笔尖可以铺出铅笔纹理。"
+        case .marker: return "半透明颜色可叠加在文字上。"
+        }
+    }
+
     var systemImage: String {
         switch self {
+        case .brush: return "paintbrush.pointed"
         case .pen: return "pencil.tip"
         case .ballpoint: return "pen.line.tool"
         case .pencil: return "pencil"
@@ -33,8 +46,9 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
 
     var inkType: PKInkingTool.InkType {
         switch self {
-        case .pen: return .pen
-        case .ballpoint: return .pen   // PencilKit 没有独立圆珠笔；见 PenKind.monolineNote
+        case .pen: return .fountainPen
+        case .ballpoint: return .monoline
+        case .brush: return .watercolor
         case .pencil: return .pencil
         case .marker: return .marker
         }
@@ -48,18 +62,22 @@ struct PenSettings: Equatable {
     var width: CGFloat
 
     func inkColor(on paperColor: PaperColor) -> Color {
-        paperColor == .dark && color == .black ? .white : color
+        guard paperColor == .dark, let rgb = RecentInkColor(color: color),
+              rgb.red == 0, rgb.green == 0, rgb.blue == 0 else { return color }
+        return .white
     }
 
     static let defaults: [PenKind: PenSettings] = [
         .pen: PenSettings(color: .black, width: 3),
         .ballpoint: PenSettings(color: .black, width: 2),
         .pencil: PenSettings(color: .init(white: 0.25), width: 4),
-        .marker: PenSettings(color: .yellow, width: 18)
+        .brush: PenSettings(color: .black, width: 6),
+        .marker: PenSettings(color: AppSettings.markerPalette[0].1, width: 18)
     ]
 
     static func presetWidths(for kind: PenKind) -> [CGFloat] {
         switch kind {
+        case .brush: return [3, 6, 12]
         case .pen: return [1.5, 3, 6]
         case .ballpoint: return [1, 2, 4]
         case .pencil: return [2, 4, 8]
@@ -168,7 +186,8 @@ final class DrawingToolState {
         switch mode {
         case .ink:
             let pen = settings(for: kind)
-            return PKInkingTool(kind.inkType, color: UIColor(pen.inkColor(on: paperColor)), width: pen.width)
+            let color = UIColor(pen.inkColor(on: paperColor))
+            return PKInkingTool(kind.inkType, color: kind == .marker ? color.withAlphaComponent(0.38) : color, width: pen.width)
         case .eraser:
             if eraseHighlighterOnly {
                 // 原生橡皮擦无法按笔种过滤，改用自绘手势只擦荧光笔。
@@ -237,6 +256,10 @@ final class DrawingToolState {
         mode = nextMode
     }
 
+    func restoreAfterAutoErase() {
+        if mode == .eraser { select(modeBeforeEraser) }
+    }
+
     func toggleEraser() {
         select(mode == .eraser ? modeBeforeEraser : .eraser)
     }
@@ -297,6 +320,26 @@ enum HighlighterEraser {
     }
 }
 
+enum HighlighterLine {
+    static func fitted(_ stroke: PKStroke) -> PKStroke? {
+        let path = stroke.path
+        guard stroke.ink.inkType == .marker, let start = path.first?.location,
+              let end = path.last?.location, start != end else { return nil }
+        let dx = end.x - start.x, dy = end.y - start.y
+        let horizontal = atan2(abs(dy), abs(dx)) < 12 * .pi / 180
+        let points = path.enumerated().map { index, point in
+            let t = CGFloat(index) / CGFloat(path.count - 1)
+            let location = CGPoint(x: start.x + dx * t,
+                                   y: horizontal ? (start.y + end.y) / 2 : start.y + dy * t)
+            return PKStrokePoint(location: location, timeOffset: point.timeOffset, size: point.size,
+                                 opacity: point.opacity, force: point.force, azimuth: point.azimuth,
+                                 altitude: point.altitude, secondaryScale: point.secondaryScale)
+        }
+        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: path.creationDate),
+                        transform: stroke.transform, mask: stroke.mask, randomSeed: stroke.randomSeed)
+    }
+}
+
 /// PencilKit 画布的 SwiftUI 封装。
 /// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
 /// - 手指绘图可在设置中开启。
@@ -352,6 +395,7 @@ struct DrawingCanvas: UIViewRepresentable {
         page.appliedInitialDrawing = drawingLoaded
         view.delegate = context.coordinator
         context.coordinator.page = page
+        view.drawingGestureRecognizer.addTarget(context.coordinator, action: #selector(Coordinator.trackNativeErase(_:)))
         view.addGestureRecognizer(context.coordinator.touchObserver)
         view.addGestureRecognizer(context.coordinator.textDoubleTap)
         view.drawingGestureRecognizer.require(toFail: context.coordinator.textDoubleTap)
@@ -400,6 +444,7 @@ struct DrawingCanvas: UIViewRepresentable {
             view.drawing = initialDrawing
             page.appliedInitialDrawing = true
         }
+        if !(tool is PKEraserTool), !highlightEraserActive { page.hideCursor() }
         applyToolIfChanged(tool, to: view)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
         page.setViewportZoom(viewportZoom)
@@ -436,6 +481,7 @@ struct DrawingCanvas: UIViewRepresentable {
 
     final class PageDrawingView: UIView {
         let canvas = PageCanvasView()
+        private let eraserCursor = UIView()
         var pageID: UUID?
         var appliedInitialDrawing = false
         private var transformOverlay: LassoTransformOverlay?
@@ -450,9 +496,29 @@ struct DrawingCanvas: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             addSubview(canvas)
+            eraserCursor.isUserInteractionEnabled = false
+            eraserCursor.backgroundColor = UIColor.white.withAlphaComponent(0.36)
+            eraserCursor.layer.borderColor = UIColor.systemBlue.withAlphaComponent(0.75).cgColor
+            eraserCursor.layer.borderWidth = 1
+            eraserCursor.alpha = 0
+            eraserCursor.accessibilityIdentifier = "canvas.eraserCursor"
+            addSubview(eraserCursor)
         }
 
         required init?(coder: NSCoder) { nil }
+
+        func showCursor(at point: CGPoint, width: CGFloat) {
+            eraserCursor.layer.removeAllAnimations()
+            eraserCursor.bounds.size = CGSize(width: width, height: width)
+            eraserCursor.center = point
+            eraserCursor.layer.cornerRadius = width / 2
+            eraserCursor.alpha = 1
+        }
+
+        func hideCursor() {
+            guard eraserCursor.alpha > 0 else { return }
+            UIView.animate(withDuration: 0.14, animations: { self.eraserCursor.alpha = 0 })
+        }
 
         func setViewportZoom(_ zoom: CGFloat) {
             let scale = max(1, zoom)
@@ -609,7 +675,7 @@ struct DrawingCanvas: UIViewRepresentable {
             renderedPageSize = bounds.size
         }
 
-        private func applyAdjustment(_ updated: PKDrawing, actionName: String = "调整笔迹") {
+        fileprivate func applyAdjustment(_ updated: PKDrawing, actionName: String = "调整笔迹") {
             let previous = canvas.drawing
             canvas.undoManager?.registerUndo(withTarget: self) { page in
                 page.applyAdjustment(previous, actionName: actionName)
@@ -637,6 +703,8 @@ struct DrawingCanvas: UIViewRepresentable {
         var onPencilSqueeze: ((CGPoint?) -> Void)?
         var hoverPreviewWidth: CGFloat = 4
         private var hoverPreview: UIView?
+        private var markerBaseline: PKDrawing?
+        private var markerLifted = false
         private var eraseStartDrawing: PKDrawing?
         private let controller: CanvasController
         private var onRecognizedShape: ((ShapeElement) -> Void)?
@@ -744,22 +812,68 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            markerBaseline = (canvasView.tool as? PKInkingTool)?.inkType == .marker && AppSettings.shared.highlighterStraightLine
+                ? canvasView.drawing : nil
+            markerLifted = false
             controller.canvas = canvasView
             controller.bump()
+        }
+
+        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+            markerLifted = markerBaseline != nil
+            fitFinishedMarker(in: canvasView)
+        }
+
+        private func fitFinishedMarker(in canvas: PKCanvasView) {
+            guard markerLifted, let before = markerBaseline else { return }
+            let strokes = canvas.drawing.strokes
+            guard strokes.count == before.strokes.count + 1, let last = strokes.last else { return }
+            markerBaseline = nil
+            guard let line = HighlighterLine.fitted(last) else { return }
+            // Defer until PencilKit commits its own undo operation.
+            DispatchQueue.main.async { [weak self, weak canvas] in
+                guard let self, let canvas, sameStrokes(canvas.drawing.strokes, strokes) else { return }
+                var updated = canvas.drawing
+                updated.strokes[strokes.count - 1] = line
+                guard let undo = canvas.undoManager, undo.canUndo,
+                      !undo.isUndoing, !undo.isRedoing else { return }
+                undo.undo()
+                guard sameStrokes(canvas.drawing.strokes, before.strokes) else {
+                    if undo.canRedo { undo.redo() }
+                    return
+                }
+                page?.applyAdjustment(updated, actionName: "绘制荧光直线")
+            }
+        }
+
+        @objc func trackNativeErase(_ gesture: UIGestureRecognizer) {
+            guard page?.canvas.tool is PKEraserTool else { return }
+            trackErase(gesture)
+        }
+
+        private func trackErase(_ gesture: UIGestureRecognizer) {
+            guard let page else { return }
+            switch gesture.state {
+            case .began, .changed:
+                page.showCursor(at: gesture.location(in: page), width: eraserWidth)
+            case .ended, .cancelled, .failed:
+                page.hideCursor()
+                if gesture.state == .ended && AppSettings.shared.eraserAutoDeselect {
+                    controller.toolState?.restoreAfterAutoErase()
+                }
+            default: break
+            }
         }
 
         @objc func eraseHighlighterStroke(_ gesture: UILongPressGestureRecognizer) {
             guard let canvas = page?.canvas else { return }
             if gesture.state == .began {
+                controller.canvas = canvas
                 eraseStartDrawing = canvas.drawing
             }
-            let location = gesture.location(in: canvas)
-            let scale = max(canvas.zoomScale, 0.0001)
-            let point = CGPoint(
-                x: (location.x + canvas.contentOffset.x) / scale,
-                y: (location.y + canvas.contentOffset.y) / scale
-            )
-            let radius = eraserWidth / 2 + 8
+            defer { trackErase(gesture) }
+            let point = gesture.location(in: page)
+            let radius = eraserWidth / 2
             var drawing = canvas.drawing
             let kept = HighlighterEraser.remainingStrokes(in: drawing, at: point, radius: radius)
             if kept.count != drawing.strokes.count {
@@ -778,6 +892,7 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+            fitFinishedMarker(in: canvasView)
             page?.drawingDidChange()
             onDrawingChanged(canvasView.drawing)
             controller.bump()
@@ -833,6 +948,7 @@ struct DrawingCanvas: UIViewRepresentable {
             touchObserver.onLassoTrace = onLassoTrace
             let types = (fingerDrawingEnabled ? [UITouch.TouchType.pencil, .direct] : [.pencil])
                 .map { NSNumber(value: $0.rawValue) }
+            if highlightEraser?.allowedTouchTypes != types { highlightEraser?.allowedTouchTypes = types }
             if touchObserver.allowedTouchTypes != types { touchObserver.allowedTouchTypes = types }
             let observesTouches = onShape != nil || onLassoTrace != nil
             if touchObserver.isEnabled != observesTouches { touchObserver.isEnabled = observesTouches }
