@@ -7,6 +7,7 @@ import Observation
 /// 画布与工具栏都持有同一个实例。
 @Observable
 final class CanvasController {
+    @ObservationIgnored weak var toolState: DrawingToolState?
     @ObservationIgnored weak var canvas: PKCanvasView?
 
     var canUndo: Bool { canvas?.undoManager?.canUndo ?? false }
@@ -128,6 +129,13 @@ struct RecentInkColor: Codable, Identifiable, Equatable {
         self.opacity = Double(a)
     }
 
+    /// UIKit and SwiftUI round-trip the same sRGB swatch at different precisions.
+    func matches(_ other: RecentInkColor) -> Bool {
+        let tolerance = 0.5 / 255
+        return abs(red - other.red) <= tolerance && abs(green - other.green) <= tolerance
+            && abs(blue - other.blue) <= tolerance && abs(opacity - other.opacity) <= tolerance
+    }
+
     var color: Color {
         Color(.sRGB, red: red, green: green, blue: blue, opacity: opacity)
     }
@@ -231,6 +239,36 @@ final class AppSettings {
         didSet { defaults.set(eraseHighlighterOnly, forKey: Key.eraseHighlighterOnly) }
     }
 
+    static let markerPalette: [(String, Color)] = [
+        ("荧光黄", Color(red: 1, green: 230/255, blue: 66/255)),
+        ("荧光绿", Color(red: 110/255, green: 231/255, blue: 135/255)),
+        ("荧光粉", Color(red: 1, green: 133/255, blue: 192/255)),
+        ("荧光蓝", Color(red: 110/255, green: 200/255, blue: 1)),
+        ("荧光橙", Color(red: 1, green: 180/255, blue: 84/255))
+    ]
+    var penWidthSlots: [CGFloat] {
+        didSet { saveSlots(penWidthSlots, key: "penWidthSlots") }
+    }
+    var markerWidthSlots: [CGFloat] {
+        didSet { saveSlots(markerWidthSlots, key: "markerWidthSlots") }
+    }
+    var penColorSlots: [RecentInkColor] {
+        didSet { saveSlots(penColorSlots, key: "penColorSlots") }
+    }
+    var markerColorSlots: [RecentInkColor] {
+        didSet { saveSlots(markerColorSlots, key: "markerColorSlots") }
+    }
+    var highlighterStraightLine: Bool {
+        didSet { defaults.set(highlighterStraightLine, forKey: "settings.highlighterStraightLine") }
+    }
+    var eraserAutoDeselect: Bool {
+        didSet { defaults.set(eraserAutoDeselect, forKey: "settings.eraserAutoDeselect") }
+    }
+
+    private func saveSlots<T: Encodable>(_ slots: [T], key: String) {
+        defaults.set(try? JSONEncoder().encode(slots), forKey: "settings." + key)
+    }
+
     /// 最近使用的颜色（最多 8 个，最近在前）。
     private(set) var recentColors: [RecentInkColor] {
         didSet {
@@ -257,6 +295,19 @@ final class AppSettings {
                 defaults.removeObject(forKey: key)
             }
         }
+        func slots<T: Decodable>(_ key: String, fallback: [T]) -> [T] {
+            guard let data = defaults.data(forKey: "settings." + key),
+                  let saved = try? JSONDecoder().decode([T].self, from: data),
+                  saved.count == fallback.count else { return fallback }
+            return saved
+        }
+        penWidthSlots = slots("penWidthSlots", fallback: [2, 5, 9])
+        markerWidthSlots = slots("markerWidthSlots", fallback: [12, 20, 32])
+        let penColors: [Color] = [.black, .blue, .red, .green, .orange]
+        penColorSlots = slots("penColorSlots", fallback: penColors.compactMap { RecentInkColor(color: $0) })
+        markerColorSlots = slots("markerColorSlots", fallback: Self.markerPalette.compactMap { RecentInkColor(color: $0.1) })
+        highlighterStraightLine = defaults.object(forKey: "settings.highlighterStraightLine") as? Bool ?? true
+        eraserAutoDeselect = defaults.bool(forKey: "settings.eraserAutoDeselect")
         favoritePens = defaults.data(forKey: Key.favoritePens)
             .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []
         if defaults.object(forKey: Key.fingerDrawing) == nil {
