@@ -461,3 +461,17 @@ Inkleaf 进度日志
   - 修复基线两个不稳定 UI 测试（`testCreateNotebookFromEmptyState`、`testSettingsSheetShowsFingerDrawingAndDoubleTap`）；补齐 `HardwareAndIntegrationTests` 与横向翻页 × PDF 集成测试。
   - 验证：合并分支全量单元测试 `InkleafTests` 112/112 通过；`ScrollDirectionUITests`、`PDFCoreUITests`、`PDFInsertAndLinksUITests`、`PDFTextSearchPerfUITests` 共 10/10 通过；`generic/platform=iOS` 真机 arm64 编译 0 错误。
 - **标注通过**：#76 #77 #78 #79 #80 #81 #82 #84 #99 #105 #106（累计 96/106；剩余 10 项 #2 #35 #37 #39 #47 #48 #49 #71 #94 #104 均需真实 iPad / Pencil / 相机 / Apple ID / 240fps 硬件验收）。
+
+## 2026-12-06 · GoodNotes 风格体验全面升级（#107–#120）
+
+- **默认横向整页翻页与 56pt 平滑末页加页（#107 #114）**：`AppSettings` 默认滚动方向切为 `.horizontal`，隐藏横向滚动条；`PullToAddPageMetrics.threshold` 调轻为 `56 pt` 并支持松手平滑动画翻至自动新增默认纸张页。
+- **顶部三层 GoodNotes 架构与多笔记本标签栏（#108 #109 #114 #117）**：
+  - Row 1：深海军蓝多笔记本标签栏（`OpenNotebookTabs`、`EditorHostView`、`GoodNotesTopChrome`），支持左上角返回书架、多本切换保留页码与关闭标签。
+  - Row 2：蓝灰主工具栏左/中/右三区精准分流，居中 7 个一级主工具（套索/画笔/橡皮擦/形状/文本/图片/PDF 选字），与 Row 3 零重复图标。
+  - Row 3：画布上方独立左悬浮「撤销/重做」胶囊 + 中间按当前模式动态切换的二级属性胶囊（画笔 4 笔种/3 档横线粗细/5 快捷色点/调色盘/收藏笔；橡皮擦整笔局部/3 档尺寸/只擦荧光笔等），底部 100% 清空留给纸张与防误触。
+- **左侧停靠并排边栏与搜索边栏（#116 #118）**：新增 `EditorSidebarView`（290pt 左侧并排停靠，2 列真实纸张/PDF 缩略图、书签角标与筛选、大纲同栏切换）与 `EditorSearchSidebarView`（笔记/大纲分段、实时摘要列表、点击跳页高亮且列表保留）。
+- **「更多」气泡、分享气泡与页面旋转（#110–#113 #120）**：新增 `EditorMoreMenuView`（页眉缩略图、书签/拷贝/顺逆时针 90° 旋转持久化、模板切换、行内页码直跳、清除笔迹与删页）与 `EditorSharePopoverView`（310pt 分组导出/打印气泡）。
+- **Apple Pencil Pro 捏压联动（#115）**：新增 `PencilSqueezePalette` 与 `PencilActionHUD`，`AppSettings.pencilSqueeze` 持久化 6 种动作（默认笔 ↔ 橡皮擦一键切换，可切换为笔尖快捷工具盘等）。
+- **GoodNotes 风格书架改造（#119）**：新增 `LibrarySidebarView`（宽屏 210pt 左侧文稿/收藏夹/最近删除分类栏）与 `LibraryNewMenuPopover`（蓝色「+ 新建」分组气泡菜单），网格卡片新增右上角一键收藏星标，所有打开路径统一接入 `EditorRoute` 多标签。
+- **终验结果**：`generic/platform=iOS` 真机架构编译 `BUILD SUCCEEDED`（0 错误）；全量 `InkleafTests` 149/149 通过；`GoodNotesLibraryUITests`（4/4）、`GoodNotesThreeTierBarUITests`（5/5）、`NotebookTabsUITests`（2/2）及早前集成的 `EditorSidebarUITests`（2/2）、`SearchSidebarUITests`（1/1）、`FloatingToolBarUITests`（3/3）、`MoreAndSharePopoverUITests`（2/2）均全部通过。
+- **累计进度**：`111 / 120` 已通过（全部 111 项可编码功能 100% 完成；剩余 9 项 #35 #37 #39 #47 #48 #49 #71 #94 #104 均为真实 iPad / Apple Pencil / 相机 / iCloud / 240fps 硬件验收项）。
