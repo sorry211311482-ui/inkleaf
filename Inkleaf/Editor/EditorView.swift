@@ -401,17 +401,28 @@ struct EditorView: View {
             Text(message)
         }
 
-        .sheet(isPresented: $showingNewPage, onDismiss: beginPendingPDFImport) {
+        .popover(isPresented: $showingNewPage,
+                 attachmentAnchor: .point(UnitPoint(x: 0.86, y: 0.07)),
+                 arrowEdge: .top) {
             NewPageSheet(
                 onConfirm: { template, position in
-                    let page = model.addPage(after: model.currentPageID, template: template,
-                                             atEnd: position == .end)
+                    let page: Page
+                    switch position {
+                    case .before:
+                        page = model.addPage(before: model.currentPageID, template: template)
+                    case .afterCurrent:
+                        page = model.addPage(after: model.currentPageID, template: template)
+                    case .end:
+                        page = model.addPage(after: nil, template: template, atEnd: true)
+                    }
                     scrollPageID = page.id
                 },
                 onImportPDF: { position in
                     pendingPDFImportPosition = position
+                    showingNewPage = false
                 }
             )
+            .onDisappear(perform: beginPendingPDFImport)
         }
         .fileImporter(isPresented: $showingPDFImporter, allowedContentTypes: [.pdf]) { result in
             switch result {
@@ -957,6 +968,8 @@ struct EditorView: View {
                                && tools.mode != .shape && tools.mode != .pdfText && textSelection == nil
                                && selectedImage == nil && activeMixedSelection == nil),
                            fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
+                           pageCount: model.pages.count,
+                           currentPageNumber: currentPageIndex + 1,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
                            },
@@ -2162,78 +2175,19 @@ struct ColorPalette: View {
     }
 }
 
-/// 添加页面：选择纸张与插入位置。
+/// 添加页面：GoodNotes 式气泡卡片，选择纸张与插入位置。
 struct NewPageSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var template: PaperTemplate = .lined
-    @State private var position: NewPagePosition = .afterCurrent
     let onConfirm: (PaperTemplate, NewPagePosition) -> Void
     let onImportPDF: (NewPagePosition) -> Void
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("纸张") {
-                    ForEach(PaperTemplate.allCases) { option in
-                        Button {
-                            template = option
-                        } label: {
-                            HStack {
-                                Label(option.title, systemImage: option.systemImage)
-                                Spacer()
-                                if template == option { Image(systemName: "checkmark") }
-                            }
-                        }
-                        .accessibilityIdentifier("newPage.template.\(option.rawValue)")
-                    }
-                }
-
-                Section("位置") {
-                    ForEach(NewPagePosition.allCases) { option in
-                        Button {
-                            position = option
-                        } label: {
-                            HStack {
-                                Label(option.title, systemImage: option.systemImage)
-                                Spacer()
-                                if position == option { Image(systemName: "checkmark") }
-                            }
-                        }
-                        .accessibilityIdentifier("newPage.position.\(option.rawValue)")
-                    }
-                }
-
-                Section("PDF") {
-                    Button {
-                        onImportPDF(position)
-                        dismiss()
-                    } label: {
-                        Label("从 PDF 导入…", systemImage: "doc.badge.plus")
-                    }
-                    .accessibilityIdentifier("newPage.importPDF")
-                }
-            }
-            .navigationTitle("添加页面")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("添加") {
-                        onConfirm(template, position)
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("newPage.add")
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
+        NewPagePopoverView(onConfirm: onConfirm, onImportPDF: onImportPDF)
     }
 }
 
 /// 新页面的插入位置。
 enum NewPagePosition: String, CaseIterable, Identifiable {
+    case before
     case afterCurrent
     case end
 
@@ -2241,15 +2195,9 @@ enum NewPagePosition: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .afterCurrent: return "在此之后"
-        case .end: return "添加到末尾"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .afterCurrent: return "text.insert"
-        case .end: return "text.append"
+        case .before: return "在之前"
+        case .afterCurrent: return "在之后"
+        case .end: return "最后一页"
         }
     }
 }

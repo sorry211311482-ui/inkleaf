@@ -16,6 +16,8 @@ struct Page: Codable, Identifiable, Hashable {
     var pdfSource: PDFPageSource?
     /// 页面旋转角度，规范化为 0 / 90 / 180 / 270。
     var rotationDegrees: Int = 0
+    /// 非 PDF 页面的自定义宽高比（宽 / 高）；用于让演算纸继承教材 PDF 页尺寸。
+    var customAspectRatio: CGFloat? = nil
     var createdAt: Date
     var modifiedAt: Date
 
@@ -29,7 +31,7 @@ struct Page: Codable, Identifiable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, template, paperFormat, rollHeight, elements, title, pdfSource,
-             rotationDegrees, createdAt, modifiedAt
+             rotationDegrees, customAspectRatio, createdAt, modifiedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -45,6 +47,8 @@ struct Page: Codable, Identifiable, Hashable {
         rotationDegrees = Self.normalizedRotation(
             try container.decodeIfPresent(Int.self, forKey: .rotationDegrees) ?? 0
         )
+        // 旧数据没有 customAspectRatio，缺失时继续按纸张格式比例显示。
+        customAspectRatio = try container.decodeIfPresent(CGFloat.self, forKey: .customAspectRatio)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
     }
@@ -52,26 +56,26 @@ struct Page: Codable, Identifiable, Hashable {
     /// 旋转后的页面宽高比（宽 / 高）；90° / 270° 时交换宽高。
     var effectiveAspectRatio: CGFloat {
         let base: CGFloat
-        if let pdfSource, pdfSource.pageWidth > 0, pdfSource.pageHeight > 0 {
+        if let pdfSource, pdfSource.pageWidth > 0, pdfSource.pageHeight > 0,
+           pdfSource.aspectRatio.isFinite, pdfSource.aspectRatio > 0 {
             base = pdfSource.aspectRatio
+        } else if let customAspectRatio, customAspectRatio.isFinite, customAspectRatio > 0 {
+            base = customAspectRatio
         } else {
             base = paperFormat.size.aspectRatio
         }
-        guard base > 0 else { return 1 }
-        // 无限长卷按基础比例处理，不做宽高互换。
-        if paperFormat.size == .roll, pdfSource == nil {
-            return base
-        }
-        return rotationDegrees % 180 == 0 ? base : 1 / base
+        return usesRollHeight || rotationDegrees % 180 == 0 ? base : 1 / base
+    }
+
+    var usesRollHeight: Bool {
+        guard paperFormat.size == .roll, pdfSource == nil else { return false }
+        guard let customAspectRatio else { return true }
+        return !customAspectRatio.isFinite || customAspectRatio <= 0
     }
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        // 无限长卷保留原有可增长高度；普通页与 PDF 页按旋转后的比例计算。
-        if paperFormat.size == .roll, pdfSource == nil {
-            let baseHeight = width / paperFormat.size.aspectRatio
-            return max(baseHeight, rollHeight ?? 0)
-        }
-        return width / max(0.0001, effectiveAspectRatio)
+        let baseHeight = width / max(0.0001, effectiveAspectRatio)
+        return usesRollHeight ? max(baseHeight, rollHeight ?? 0) : baseHeight
     }
 
     /// 把任意角度规范到 0 / 90 / 180 / 270。

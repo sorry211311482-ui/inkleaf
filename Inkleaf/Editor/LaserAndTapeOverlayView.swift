@@ -54,21 +54,36 @@ enum TapeHue: String, CaseIterable {
 struct PageToolCapsules<Options: View>: View {
     let controller: CanvasController
     @ViewBuilder var options: () -> Options
+    private var layoutSettings = EditorLayoutSettings.shared
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack {
-                history
-                Spacer(minLength: 6)
-                optionsCapsule
-                Spacer(minLength: 6)
-                Color.clear.frame(width: 92, height: 1)
+                if layoutSettings.undoRedoOnRight {
+                    Color.clear.frame(width: 92, height: 1)
+                    Spacer(minLength: 6)
+                    optionsCapsule
+                    Spacer(minLength: 6)
+                    history
+                } else {
+                    history
+                    Spacer(minLength: 6)
+                    optionsCapsule
+                    Spacer(minLength: 6)
+                    Color.clear.frame(width: 92, height: 1)
+                }
             }
 
             HStack(spacing: 8) {
-                history
-                ScrollView(.horizontal, showsIndicators: false) { optionsCapsule }
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                if layoutSettings.undoRedoOnRight {
+                    ScrollView(.horizontal, showsIndicators: false) { optionsCapsule }
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    history
+                } else {
+                    history
+                    ScrollView(.horizontal, showsIndicators: false) { optionsCapsule }
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                }
             }
         }
         .padding(.horizontal, 12)

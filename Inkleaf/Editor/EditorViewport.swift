@@ -8,8 +8,9 @@ private let pageCoordinateSpace = "editorViewportContent"
 enum PullToAddPageMetrics {
     /// 超过该超滚距离才触发加页。
     static let threshold: CGFloat = 56
-    /// 超滚超过该距离才显示胶囊提示。
+    /// 纵向长卷保留原有胶囊提示的触发距离。
     static let revealOverscroll: CGFloat = 12
+    static let horizontalRevealOverscroll: CGFloat = 10
     /// 防止连续拖动重复加页的冷却时间。
     static let cooldown: TimeInterval = 0.6
 }
@@ -42,6 +43,9 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     let scrollDirection: ScrollDirection
     let scrollEnabled: Bool
     let fingerDrawingEnabled: Bool
+    /// 页面总数与当前页码，用于滚动时浮现的页码胶囊。
+    var pageCount: Int = 1
+    var currentPageNumber: Int = 1
     var onThreeFingerSwipeDown: (() -> Void)?
     /// 在末页继续拖动超过阈值并松手时调用；nil 时保持原有行为。
     var onPullPastEndAddPage: (() -> Void)? = nil
@@ -60,6 +64,9 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         controller.update(content: content(), pageID: pageID, scrollDirection: scrollDirection,
                           scrollEnabled: scrollEnabled,
                           fingerDrawingEnabled: fingerDrawingEnabled,
+                          pageCount: pageCount, currentPageNumber: currentPageNumber,
+                          pullToAddEnabled: EditorLayoutSettings.shared.pullToAddPageEnabled,
+                          floatingPageNumberEnabled: EditorLayoutSettings.shared.showFloatingPageNumber,
                           onThreeFingerSwipeDown: onThreeFingerSwipeDown)
     }
 
@@ -87,16 +94,21 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private let scroll = InkScrollView()
         private let host: UIHostingController<DocumentContent>
         private let pullIndicator = PullToAddIndicatorView()
-        private let haptic = UIImpactFeedbackGenerator(style: .medium)
+        private let pageBadge = FloatingPageBadgeView()
+        private let haptic = UIImpactFeedbackGenerator(style: .light)
         private var isArmedToAddPage = false
         private var hapticFiredThisDrag = false
         private var pullAddCooldownUntil: CFAbsoluteTime = 0
         private var animateNextRequestedPage = false
+        private var isAnimatingToPage = false
         private var pageFrames: [UUID: CGRect] = [:]
         private var bindingPageID: UUID?
         private var visiblePageID: UUID?
         private var requestedPageID: UUID?
         private var scrollDirection: ScrollDirection = .vertical
+        private var hideBadgeWorkItem: DispatchWorkItem?
+        private var pullToAddEnabled = true
+        private var floatingPageNumberEnabled = true
         private var hostWidthConstraint: NSLayoutConstraint!
         private var hostHeightConstraint: NSLayoutConstraint!
 
@@ -149,7 +161,13 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.alwaysBounceHorizontal = true
             scroll.alwaysBounceVertical = true
             pullIndicator.isHidden = true
+            pullIndicator.layer.zPosition = 2
             scroll.addSubview(pullIndicator)
+
+            pageBadge.isHidden = true
+            pageBadge.alpha = 0
+            pageBadge.layer.zPosition = 1
+            scroll.addSubview(pageBadge)
         }
 
         private func historyTap(touches: Int, action: Selector) -> UITapGestureRecognizer {
@@ -190,12 +208,24 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             updatePagingEnabled()
             applyRequestedPage()
             canvasViewport?.updateDrawingRegions()
+            positionFloatingPageBadge()
         }
 
         func update(content: Content, pageID: UUID?, scrollDirection: ScrollDirection,
                     scrollEnabled: Bool, fingerDrawingEnabled: Bool,
+                    pageCount: Int, currentPageNumber: Int,
+                    pullToAddEnabled: Bool, floatingPageNumberEnabled: Bool,
                     onThreeFingerSwipeDown: (() -> Void)?) {
             self.onThreeFingerSwipeDown = onThreeFingerSwipeDown
+            self.pullToAddEnabled = pullToAddEnabled
+            self.floatingPageNumberEnabled = floatingPageNumberEnabled
+            if !pullToAddEnabled || !scrollEnabled {
+                isArmedToAddPage = false
+                hidePullIndicator()
+            }
+            if !floatingPageNumberEnabled { hideFloatingPageBadge() }
+            pageBadge.update(page: currentPageNumber, count: pageCount)
+            positionFloatingPageBadge()
             if scrollDirection != self.scrollDirection {
                 loadViewIfNeeded()
                 self.scrollDirection = scrollDirection
@@ -204,8 +234,10 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 updatePagingEnabled()
                 pageFrames = [:]
                 requestedPageID = pageID ?? visiblePageID
+                isAnimatingToPage = false
                 isArmedToAddPage = false
                 hidePullIndicator()
+                hideFloatingPageBadge()
             }
             // 即使只有一页（contentSize == bounds），也要保留弹性超滚，GoodNotes 式
             // “滑过末页加页”依赖这段可拖出的距离。
@@ -240,48 +272,73 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             canvasViewport?.updateDrawingRegions()
             reportVisiblePage()
             updatePullPastEndState()
+            if scroll.isDragging || scroll.isDecelerating || isAnimatingToPage {
+                showFloatingPageBadge()
+            }
+            positionFloatingPageBadge()
         }
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            isAnimatingToPage = false
             hapticFiredThisDrag = false
             isArmedToAddPage = false
             haptic.prepare()
+            hidePullIndicator()
         }
 
         func scrollViewWillEndDragging(_ scrollView: UIScrollView,
                                        withVelocity velocity: CGPoint,
                                        targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-            let shouldAddPage = isArmedToAddPage
+            let shouldAddPage = isArmedToAddPage && pullToAddEnabled
                 && CFAbsoluteTimeGetCurrent() >= pullAddCooldownUntil
             isArmedToAddPage = false
-            hidePullIndicator()
-            guard shouldAddPage else { return }
+            guard shouldAddPage else {
+                hidePullIndicator(animated: true)
+                return
+            }
 
             pullAddCooldownUntil = CFAbsoluteTimeGetCurrent() + PullToAddPageMetrics.cooldown
-            hapticFiredThisDrag = false
             animateNextRequestedPage = true
             // 让 UIScrollView 先完成本次松手，再插入页面并请求跳转。
             DispatchQueue.main.async { [weak self] in
-                self?.onPullPastEndAddPage?()
+                guard let self else { return }
+                guard pullToAddEnabled, let onPullPastEndAddPage else {
+                    animateNextRequestedPage = false
+                    hidePullIndicator(animated: true)
+                    return
+                }
+                onPullPastEndAddPage()
             }
         }
 
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-            hapticFiredThisDrag = false
-            isArmedToAddPage = false
-            hidePullIndicator()
+            if !decelerate { scheduleHideFloatingPageBadge() }
+        }
+
+        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+            scheduleHideFloatingPageBadge()
+        }
+
+        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+            isAnimatingToPage = false
+            reportVisiblePage()
+            scheduleHideFloatingPageBadge()
         }
 
         /// 仅在直接拖动、未缩放时计算末页超滚距离并更新提示。
         private func updatePullPastEndState() {
-            guard onPullPastEndAddPage != nil,
+            guard pullToAddEnabled,
+                  onPullPastEndAddPage != nil,
                   scroll.isDragging,
                   scroll.zoomScale <= 1.05,
                   CFAbsoluteTimeGetCurrent() >= pullAddCooldownUntil
             else { return }
 
             let overscroll = currentOverscroll()
-            guard overscroll > PullToAddPageMetrics.revealOverscroll else {
+            let reveal = scrollDirection == .horizontal
+                ? PullToAddPageMetrics.horizontalRevealOverscroll
+                : PullToAddPageMetrics.revealOverscroll
+            guard overscroll > reveal else {
                 isArmedToAddPage = false
                 hidePullIndicator()
                 return
@@ -293,7 +350,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 hapticFiredThisDrag = true
                 haptic.impactOccurred()
             }
-            showPullIndicator(armed: armed)
+            showPullIndicator(armed: armed, overscroll: overscroll, reveal: reveal)
         }
 
         private func currentOverscroll() -> CGFloat {
@@ -309,29 +366,83 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             }
         }
 
-        private func showPullIndicator(armed: Bool) {
-            pullIndicator.update(armed: armed)
+        private func showPullIndicator(armed: Bool, overscroll: CGFloat, reveal: CGFloat) {
+            let viewport = scroll.bounds
+            let horizontal = scrollDirection == .horizontal
+            if horizontal {
+                guard let lastPage = pageFrames.values.max(by: { $0.maxX < $1.maxX }) else { return }
+                let page = host.view.convert(lastPage, to: scroll)
+                let progress = min(1, (overscroll - reveal) / (PullToAddPageMetrics.threshold - reveal))
+                // 从屏幕右边缘跟手展开，虚影左边缘最多滑到上一页之外。
+                let adjacentX = min(viewport.maxX, page.maxX + 18)
+                let x = viewport.maxX - (viewport.maxX - adjacentX) * progress
+                pullIndicator.frame = CGRect(x: x, y: page.minY,
+                                             width: page.width, height: page.height)
+                pullIndicator.update(armed: armed, visibleWidth: min(page.width, viewport.maxX - x))
+            } else {
+                pullIndicator.frame = CGRect(x: viewport.midX - 110, y: viewport.maxY - 64,
+                                             width: 220, height: 40)
+                pullIndicator.update(armed: armed, visibleWidth: nil)
+            }
+            pullIndicator.alpha = 1
             pullIndicator.isHidden = false
-            pullIndicator.layer.zPosition = 10_000
-            let size = pullIndicator.bounds.size
-            let originX = scroll.contentOffset.x
-            let originY = scroll.contentOffset.y
-            switch scrollDirection {
-            case .horizontal:
-                pullIndicator.center = CGPoint(
-                    x: originX + scroll.bounds.width - size.width / 2 - 20,
-                    y: originY + scroll.bounds.midY
-                )
-            case .vertical:
-                pullIndicator.center = CGPoint(
-                    x: originX + scroll.bounds.midX,
-                    y: originY + scroll.bounds.height - size.height / 2 - 24
-                )
+        }
+
+        private func hidePullIndicator(animated: Bool = false) {
+            guard animated, !pullIndicator.isHidden else {
+                pullIndicator.layer.removeAllAnimations()
+                pullIndicator.alpha = 0
+                pullIndicator.isHidden = true
+                return
+            }
+            UIView.animate(withDuration: 0.22, delay: 0, options: .beginFromCurrentState) {
+                self.pullIndicator.alpha = 0
+            } completion: { [weak self] _ in
+                guard let self, pullIndicator.alpha == 0 else { return }
+                pullIndicator.isHidden = true
             }
         }
 
-        private func hidePullIndicator() {
-            pullIndicator.isHidden = true
+        private func showFloatingPageBadge() {
+            guard floatingPageNumberEnabled else { return }
+            hideBadgeWorkItem?.cancel()
+            guard pageBadge.isHidden || pageBadge.alpha < 1 else { return }
+            pageBadge.isHidden = false
+            UIView.animate(withDuration: 0.16, delay: 0, options: .beginFromCurrentState) {
+                self.pageBadge.alpha = 1
+            }
+        }
+
+        private func positionFloatingPageBadge() {
+            pageBadge.center = CGPoint(x: scroll.bounds.minX + pageBadge.bounds.width / 2 + 22,
+                                       y: scroll.bounds.maxY - pageBadge.bounds.height / 2 - 22)
+        }
+
+        private func scheduleHideFloatingPageBadge() {
+            hideBadgeWorkItem?.cancel()
+            guard !pageBadge.isHidden else { return }
+            let item = DispatchWorkItem { [weak self] in
+                self?.hideFloatingPageBadge(animated: true)
+            }
+            hideBadgeWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: item)
+        }
+
+        private func hideFloatingPageBadge(animated: Bool = false) {
+            hideBadgeWorkItem?.cancel()
+            hideBadgeWorkItem = nil
+            guard animated, !pageBadge.isHidden else {
+                pageBadge.layer.removeAllAnimations()
+                pageBadge.isHidden = true
+                pageBadge.alpha = 0
+                return
+            }
+            UIView.animate(withDuration: 0.25, delay: 0, options: .beginFromCurrentState) {
+                self.pageBadge.alpha = 0
+            } completion: { [weak self] _ in
+                guard let self, pageBadge.alpha == 0 else { return }
+                pageBadge.isHidden = true
+            }
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
@@ -379,15 +490,18 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 let centeredX = frame.midX * scroll.zoomScale - scroll.bounds.width / 2
                 offset = CGPoint(x: min(max(0, centeredX), maximumX), y: scroll.contentOffset.y)
             }
-            let animated = animateNextRequestedPage
+            let addingPage = animateNextRequestedPage
+            let animated = addingPage && offset != scroll.contentOffset
             animateNextRequestedPage = false
+            isAnimatingToPage = animated
             scroll.setContentOffset(offset, animated: animated)
             visiblePageID = id
             requestedPageID = nil
+            if addingPage { hidePullIndicator(animated: true) }
         }
 
         private func reportVisiblePage() {
-            guard requestedPageID == nil else { return }
+            guard requestedPageID == nil, !isAnimatingToPage else { return }
             let center = CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY)
             let reading = scroll.convert(center, to: host.view)
             let id = pageFrames.min(by: {
@@ -425,63 +539,139 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     }
 }
 
-/// 末页超滚时显示的胶囊提示：未达阈值提示继续滑动，达到阈值高亮提示松手。
+/// 末页超滚时滑入的「新纸张虚影页」：半透明纸面、虚线/实线描边、圆形 + 徽标与提示文字。
 private final class PullToAddIndicatorView: UIView {
-    private static let height: CGFloat = 40
+    private let card = UIView()
     private let iconView = UIImageView()
     private let label = UILabel()
+    private let border = CAShapeLayer()
+    private var visibleWidth: CGFloat?
+    private var armed = false
 
     init() {
-        super.init(frame: CGRect(x: 0, y: 0, width: 220, height: Self.height))
+        super.init(frame: CGRect(x: 0, y: 0, width: 240, height: 320))
         isUserInteractionEnabled = false
         isAccessibilityElement = true
         accessibilityIdentifier = "editor.pullToAddPage"
-        layer.cornerRadius = Self.height / 2
-        layer.borderWidth = 1
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.16
-        layer.shadowRadius = 8
-        layer.shadowOffset = CGSize(width: 0, height: 3)
+
+        card.layer.cornerCurve = .continuous
+        card.layer.shadowColor = UIColor.black.cgColor
+        card.layer.shadowOpacity = 0.12
+        card.layer.shadowRadius = 10
+        card.layer.shadowOffset = CGSize(width: 0, height: 4)
+        card.layer.addSublayer(border)
+        addSubview(card)
 
         iconView.contentMode = .scaleAspectFit
-        label.font = .systemFont(ofSize: 14, weight: .medium)
-        label.lineBreakMode = .byClipping
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.textAlignment = .center
+        label.numberOfLines = 3
         addSubview(iconView)
         addSubview(label)
-        update(armed: false)
+        update(armed: false, visibleWidth: nil)
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let iconSize: CGFloat = 18
-        iconView.frame = CGRect(x: 14, y: (bounds.height - iconSize) / 2,
-                                width: iconSize, height: iconSize)
-        label.frame = CGRect(x: iconView.frame.maxX + 8, y: 0,
-                             width: max(0, bounds.width - iconView.frame.maxX - 8 - 14),
-                             height: bounds.height)
+        card.frame = bounds
+        border.frame = card.bounds
+        border.path = UIBezierPath(roundedRect: card.bounds.insetBy(dx: 0.75, dy: 0.75),
+                                   cornerRadius: card.layer.cornerRadius - 0.75).cgPath
+
+        if let visibleWidth {
+            // 图标与提示在已经露出的纸面上居中，避免被视口边缘截断。
+            let iconSize = min(44, max(0, visibleWidth - 16), bounds.height / 3)
+            let labelWidth = min(160, max(0, visibleWidth - 12))
+            let labelHeight = min(54, label.sizeThatFits(CGSize(width: labelWidth, height: 54)).height)
+            let centerX = visibleWidth / 2
+            let top = (bounds.height - iconSize - 8 - labelHeight) / 2
+            iconView.frame = CGRect(x: centerX - iconSize / 2, y: top,
+                                    width: iconSize, height: iconSize)
+            label.frame = CGRect(x: centerX - labelWidth / 2, y: iconView.frame.maxY + 8,
+                                 width: labelWidth, height: labelHeight)
+            iconView.alpha = min(1, max(0, (visibleWidth - 18) / 28))
+            label.alpha = min(1, max(0, (visibleWidth - 32) / 34))
+        } else {
+            let labelWidth = ceil(label.intrinsicContentSize.width)
+            let start = (bounds.width - 18 - 8 - labelWidth) / 2
+            iconView.frame = CGRect(x: start, y: 11, width: 18, height: 18)
+            label.frame = CGRect(x: iconView.frame.maxX + 8, y: 0,
+                                 width: labelWidth, height: bounds.height)
+            iconView.alpha = 1
+            label.alpha = 1
+        }
     }
 
-    func update(armed: Bool) {
-        let text = armed ? "松开添加新页" : "继续滑动添加新页"
+    func update(armed: Bool, visibleWidth: CGFloat?) {
+        defer {
+            self.visibleWidth = visibleWidth
+            setNeedsLayout()
+        }
+        let isGhost = visibleWidth != nil
+        guard self.armed != armed || (self.visibleWidth != nil) != isGhost
+                || label.text == nil else { return }
+        self.armed = armed
+        let text = armed ? "松开添加新页" : "继续拉动添加新页"
         label.text = text
         label.textColor = armed ? .label : .secondaryLabel
         iconView.image = UIImage(systemName: armed ? "plus.circle.fill" : "plus.circle")
         iconView.tintColor = armed ? .systemBlue : .secondaryLabel
-        backgroundColor = armed
-            ? UIColor.systemBlue.withAlphaComponent(0.18)
-            : UIColor.secondarySystemBackground.withAlphaComponent(0.94)
-        layer.borderColor = (armed
-            ? UIColor.systemBlue.withAlphaComponent(0.55)
-            : UIColor.separator).cgColor
+        card.layer.cornerRadius = isGhost ? 6 : 20
+        card.backgroundColor = UIColor.secondarySystemBackground.withAlphaComponent(0.88)
+        border.strokeColor = (armed ? UIColor.systemBlue.withAlphaComponent(0.8) : .separator).cgColor
+        border.fillColor = UIColor.clear.cgColor
+        border.lineWidth = armed ? 1.5 : 1
+        border.lineDashPattern = isGhost && !armed ? [5, 4] : nil
         accessibilityLabel = text
         accessibilityValue = armed ? "已就绪" : "提示"
+    }
+}
 
-        let textWidth = ceil(label.intrinsicContentSize.width)
-        bounds = CGRect(x: 0, y: 0,
-                        width: 14 + 18 + 8 + textWidth + 14,
-                        height: Self.height)
+/// 翻页滚动时浮现在左下角的毛玻璃页码胶囊。
+private final class FloatingPageBadgeView: UIView {
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    private let label = UILabel()
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        accessibilityIdentifier = "editor.floatingPageBadge"
+        layer.cornerRadius = 15
+        layer.cornerCurve = .continuous
+        layer.masksToBounds = true
+        layer.borderWidth = 1
+        layer.borderColor = UIColor.separator.withAlphaComponent(0.5).cgColor
+
+        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        label.textColor = .label
+        label.textAlignment = .center
+        label.isUserInteractionEnabled = false
+        addSubview(blur)
+        blur.contentView.addSubview(label)
+        bounds = CGRect(x: 0, y: 0, width: 74, height: 30)
+        update(page: 1, count: 1)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        blur.frame = bounds
+        label.frame = blur.contentView.bounds
+    }
+
+    func update(page: Int, count: Int) {
+        let total = max(1, count)
+        let text = "\(min(max(1, page), total)) / \(total)"
+        accessibilityLabel = "页码"
+        accessibilityValue = text
+        guard label.text != text else { return }
+        label.text = text
+        let width = max(64, ceil(label.intrinsicContentSize.width) + 26)
+        bounds = CGRect(origin: .zero, size: CGSize(width: width, height: 30))
         setNeedsLayout()
     }
 }

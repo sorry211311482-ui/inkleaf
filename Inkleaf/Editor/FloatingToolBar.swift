@@ -21,6 +21,7 @@ struct FloatingToolBar: View {
     var onClearPage: (() -> Void)? = nil
     @Environment(\.self) private var environment
     @State private var showingColors = false
+    private var layoutSettings = EditorLayoutSettings.shared
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
     private var showsLassoControls: Bool { tools.mode == .lasso || tools.mode == .transform }
@@ -111,19 +112,37 @@ struct FloatingToolBar: View {
     private var toolbarRow: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
-                historyCapsule
-                Spacer(minLength: 6)
-                attributeCapsule
-                    .fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 6)
+                if layoutSettings.undoRedoOnRight {
+                    Color.clear.frame(width: 88, height: 1)
+                    Spacer(minLength: 6)
+                    attributeCapsule
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 6)
+                    historyCapsule
+                } else {
+                    historyCapsule
+                    Spacer(minLength: 6)
+                    attributeCapsule
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 6)
+                    Color.clear.frame(width: 88, height: 1)
+                }
             }
 
             HStack(spacing: 10) {
-                historyCapsule
-                ScrollView(.horizontal, showsIndicators: false) {
-                    attributeCapsule
+                if layoutSettings.undoRedoOnRight {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        attributeCapsule
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    historyCapsule
+                } else {
+                    historyCapsule
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        attributeCapsule
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
         }
     }
