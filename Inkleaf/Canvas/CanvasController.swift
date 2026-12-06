@@ -252,6 +252,11 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        if CommandLine.arguments.contains("-resetSettings") {
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("settings.") {
+                defaults.removeObject(forKey: key)
+            }
+        }
         favoritePens = defaults.data(forKey: Key.favoritePens)
             .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []
         if defaults.object(forKey: Key.fingerDrawing) == nil {
@@ -266,7 +271,7 @@ final class AppSettings {
         let appearanceRaw = defaults.string(forKey: Key.appearance) ?? ""
         appearance = AppAppearance(rawValue: appearanceRaw) ?? .system
         let scrollDirectionRaw = defaults.string(forKey: Key.scrollDirection) ?? ""
-        scrollDirection = ScrollDirection(rawValue: scrollDirectionRaw) ?? .vertical
+        scrollDirection = ScrollDirection(rawValue: scrollDirectionRaw) ?? .horizontal
         let eraserRaw = defaults.string(forKey: Key.eraserSize) ?? ""
         eraserSize = EraserSize(rawValue: eraserRaw) ?? .medium
         let modeRaw = defaults.string(forKey: Key.eraserMode) ?? ""

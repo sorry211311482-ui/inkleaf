@@ -7,7 +7,7 @@ private let pageCoordinateSpace = "editorViewportContent"
 /// 滑过末页自动加页的阈值与时间参数（测试可直接核对）。
 enum PullToAddPageMetrics {
     /// 超过该超滚距离才触发加页。
-    static let threshold: CGFloat = 84
+    static let threshold: CGFloat = 56
     /// 超滚超过该距离才显示胶囊提示。
     static let revealOverscroll: CGFloat = 12
     /// 防止连续拖动重复加页的冷却时间。
@@ -91,6 +91,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private var isArmedToAddPage = false
         private var hapticFiredThisDrag = false
         private var pullAddCooldownUntil: CFAbsoluteTime = 0
+        private var animateNextRequestedPage = false
         private var pageFrames: [UUID: CGRect] = [:]
         private var bindingPageID: UUID?
         private var visiblePageID: UUID?
@@ -210,6 +211,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             // “滑过末页加页”依赖这段可拖出的距离。
             scroll.alwaysBounceHorizontal = scrollDirection == .horizontal
             scroll.alwaysBounceVertical = scrollDirection == .vertical
+            scroll.showsHorizontalScrollIndicator = scrollDirection != .horizontal
             if pageID != bindingPageID {
                 bindingPageID = pageID
                 if pageID != visiblePageID { requestedPageID = pageID }
@@ -257,6 +259,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
 
             pullAddCooldownUntil = CFAbsoluteTimeGetCurrent() + PullToAddPageMetrics.cooldown
             hapticFiredThisDrag = false
+            animateNextRequestedPage = true
             // 让 UIScrollView 先完成本次松手，再插入页面并请求跳转。
             DispatchQueue.main.async { [weak self] in
                 self?.onPullPastEndAddPage?()
@@ -363,19 +366,22 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private func applyRequestedPage() {
             guard let id = requestedPageID, let frame = pageFrames[id], scroll.bounds.height > 0,
                   scroll.bounds.width > 0 else { return }
+            let offset: CGPoint
             switch scrollDirection {
             case .vertical:
                 guard frame.maxY * scroll.zoomScale <= scroll.contentSize.height + 1 else { return }
                 let maximumY = max(0, scroll.contentSize.height - scroll.bounds.height)
-                let offset = CGPoint(x: scroll.contentOffset.x, y: min(frame.minY * scroll.zoomScale, maximumY))
-                scroll.setContentOffset(offset, animated: false)
+                offset = CGPoint(x: scroll.contentOffset.x,
+                                 y: min(frame.minY * scroll.zoomScale, maximumY))
             case .horizontal:
                 guard frame.maxX * scroll.zoomScale <= scroll.contentSize.width + 1 else { return }
                 let maximumX = max(0, scroll.contentSize.width - scroll.bounds.width)
                 let centeredX = frame.midX * scroll.zoomScale - scroll.bounds.width / 2
-                let offset = CGPoint(x: min(max(0, centeredX), maximumX), y: scroll.contentOffset.y)
-                scroll.setContentOffset(offset, animated: false)
+                offset = CGPoint(x: min(max(0, centeredX), maximumX), y: scroll.contentOffset.y)
             }
+            let animated = animateNextRequestedPage
+            animateNextRequestedPage = false
+            scroll.setContentOffset(offset, animated: animated)
             visiblePageID = id
             requestedPageID = nil
         }

@@ -20,28 +20,28 @@ final class ScrollDirectionTests: XCTestCase {
         super.tearDown()
     }
 
-    func testScrollDirectionDefaultsToVertical() {
+    func testScrollDirectionDefaultsToHorizontal() {
         let settings = AppSettings(defaults: defaults)
 
-        XCTAssertEqual(settings.scrollDirection, .vertical, "默认应为纵向连续滚动")
-        XCTAssertEqual(settings.scrollDirection.title, "纵向连续滚动")
-        XCTAssertEqual(ScrollDirection.horizontal.title, "横向翻页")
+        XCTAssertEqual(settings.scrollDirection, .horizontal, "默认应为横向整页翻页")
+        XCTAssertEqual(settings.scrollDirection.title, "横向翻页")
+        XCTAssertEqual(ScrollDirection.vertical.title, "纵向连续滚动")
     }
 
     func testScrollDirectionPersistsBetweenInstances() {
         let settings = AppSettings(defaults: defaults)
-        settings.scrollDirection = .horizontal
+        settings.scrollDirection = .vertical
 
-        XCTAssertEqual(defaults.string(forKey: "settings.scrollDirection"), "horizontal",
+        XCTAssertEqual(defaults.string(forKey: "settings.scrollDirection"), "vertical",
                        "切换后应写入 UserDefaults")
-        XCTAssertEqual(AppSettings(defaults: defaults).scrollDirection, .horizontal,
-                       "重建实例仍应保留横向翻页")
+        XCTAssertEqual(AppSettings(defaults: defaults).scrollDirection, .vertical,
+                       "重建实例仍应保留纵向连续滚动")
 
         let reloaded = AppSettings(defaults: defaults)
-        reloaded.scrollDirection = .vertical
+        reloaded.scrollDirection = .horizontal
 
-        XCTAssertEqual(defaults.string(forKey: "settings.scrollDirection"), "vertical")
-        XCTAssertEqual(AppSettings(defaults: defaults).scrollDirection, .vertical,
-                       "改回纵向后应正常持久化")
+        XCTAssertEqual(defaults.string(forKey: "settings.scrollDirection"), "horizontal")
+        XCTAssertEqual(AppSettings(defaults: defaults).scrollDirection, .horizontal,
+                       "切回横向后应正常持久化")
     }
 }

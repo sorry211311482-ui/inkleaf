@@ -4,6 +4,8 @@ import SwiftUI
 ///
 /// 整个视图独立于 `EditorView`，方便 #108/#109 的悬浮工具栏改造并行开发。
 struct EditorMoreMenuView: View {
+    @Environment(\.dismiss) private var dismiss
+
     let model: EditorModel
     let pageID: UUID
     let pageNumber: Int
@@ -17,12 +19,15 @@ struct EditorMoreMenuView: View {
     var onScrollDirectionChange: (ScrollDirection) -> Void
     var onOpenSettings: () -> Void
     var onChangeTemplate: (PaperTemplate) -> Void
-    var onGotoPage: () -> Void
+    var onJumpToPageNumber: (Int) -> Void
+    /// 旧版“弹出第二层前往页 sheet”入口，保留以兼容既有调用方。
+    var onGotoPage: (() -> Void)? = nil
     var onClearPage: () -> Void
     var onDeletePage: () -> Void
 
     @State private var showsTemplates = false
     @State private var showsScrollDirections = false
+    @State private var goToPageDraft = ""
 
     private var page: Page {
         model.pages.first(where: { $0.id == pageID }) ?? Page(template: .blank)
@@ -183,11 +188,71 @@ struct EditorMoreMenuView: View {
                 }
             }
             divider
-            menuRow(title: "前往页面", icon: "number.circle",
-                    identifier: "editor.more.gotoPage",
-                    trailing: "(1 - \(pageCount))",
-                    action: onGotoPage)
+            gotoPageRow
         }
+    }
+
+    /// GoodNotes 式「前往页面」行：页码输入框与跳转按钮直接内联在气泡中。
+    private var gotoPageRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.right.square")
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 22)
+            Text("前往页面")
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 6)
+
+            TextField("1 - \(pageCount)", text: $goToPageDraft)
+                .font(.subheadline.monospacedDigit())
+                .multilineTextAlignment(.center)
+                .keyboardType(.numberPad)
+                .submitLabel(.go)
+                .onSubmit { jumpToTypedPage() }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 6)
+                .frame(width: 66)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.primary.opacity(0.08))
+                }
+                .accessibilityLabel("页码")
+                .accessibilityIdentifier("editor.more.gotoPage.field")
+
+            Button {
+                jumpToTypedPage()
+            } label: {
+                Text("跳转")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(typedPageNumber == nil ? Color.secondary : Color.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(typedPageNumber == nil ? Color.primary.opacity(0.06) : Color.accentColor,
+                                in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(typedPageNumber == nil)
+            .accessibilityIdentifier("editor.more.gotoPage.go")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 46)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor.more.gotoPage")
+    }
+
+    private var typedPageNumber: Int? {
+        let trimmed = goToPageDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = Int(trimmed), (1...max(1, pageCount)).contains(number) else { return nil }
+        return number
+    }
+
+    private func jumpToTypedPage() {
+        guard let number = typedPageNumber else { return }
+        goToPageDraft = ""
+        dismiss()
+        DispatchQueue.main.async { onJumpToPageNumber(number) }
     }
 
     // MARK: 危险操作
@@ -364,12 +429,20 @@ struct GotoPageSheet: View {
         return number
     }
 
+    private func submit() {
+        guard let pageNumber else { return }
+        onConfirm(pageNumber)
+        dismiss()
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("页码", text: $pageText)
                         .keyboardType(.numberPad)
+                        .submitLabel(.go)
+                        .onSubmit(submit)
                         .accessibilityIdentifier("editor.gotoPage.field")
                 } header: {
                     Text("输入页码")
@@ -384,13 +457,9 @@ struct GotoPageSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("前往") {
-                        guard let pageNumber else { return }
-                        onConfirm(pageNumber)
-                        dismiss()
-                    }
-                    .disabled(pageNumber == nil)
-                    .accessibilityIdentifier("editor.gotoPage.confirm")
+                    Button("前往", action: submit)
+                        .disabled(pageNumber == nil)
+                        .accessibilityIdentifier("editor.gotoPage.confirm")
                 }
             }
         }
