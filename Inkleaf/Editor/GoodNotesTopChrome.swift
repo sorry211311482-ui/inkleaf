@@ -349,11 +349,6 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 selectPrimary { tools.select(.eraser) }
             }
 
-            barButton(icon: "highlighter", label: "荧光笔", identifier: "tool.highlighterPrimary",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .ink && tools.kind == .marker) {
-                selectPrimary { tools.select(.marker) }
-            }
-
             barButton(icon: "character.textbox", label: "文本工具", identifier: "tool.text",
                       isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .text) {
                 selectPrimary { tools.select(.text) }
@@ -387,15 +382,14 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     }
 
     private var primaryPenButton: some View {
-        let kind = tools.kind == .marker ? PenKind.pen : tools.kind
-        let isSelected = !isReadOnlyMode && overlayTool == nil && tools.mode == .ink && tools.kind != .marker
-        return barButton(icon: "pencil.and.scribble", label: "画笔，\(kind.title)",
+        let isSelected = !isReadOnlyMode && overlayTool == nil && tools.mode == .ink
+        return barButton(icon: "pencil.and.scribble", label: "画笔，\(tools.kind.title)",
                          identifier: tools.mode == .ink ? "tool.inkPrimary" : "tool.pen",
                          isSelected: isSelected) {
             if isSelected {
                 onRepeatPenTap?()
             } else {
-                selectPrimary { tools.select(kind) }
+                selectPrimary { tools.select(tools.kind) }
             }
         }
     }

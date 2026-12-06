@@ -1227,7 +1227,7 @@ struct EditorView: View {
                     hoverPreviewWidth: tools.mode == .eraser
                         ? tools.eraserWidth
                         : tools.settings(for: tools.kind).width,
-                    onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil,
+                    onRecognizedShape: tools.mode == .ink ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
                     onEditText: { editText($0, on: page.id) },
@@ -1235,7 +1235,10 @@ struct EditorView: View {
                         pastePageSelection(on: page.id, at: $0, pageSize: pageSize)
                     } : nil,
                     highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
-                    eraserWidth: tools.eraserWidth
+                    eraserWidth: tools.eraserWidth,
+                    activeStrokeStyle: (tools.mode == .ink && (tools.kind == .ballpoint || tools.kind == .pen))
+                        ? settings.penStyleSlots[min(max(0, settings.activePenWidthSlot), settings.penStyleSlots.count - 1)]
+                        : .solid
                 ) { drawing in
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
                 }
