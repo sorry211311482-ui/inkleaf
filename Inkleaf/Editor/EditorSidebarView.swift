@@ -37,6 +37,28 @@ enum SidebarPageFilter: String, CaseIterable, Identifiable {
     }
 }
 
+/// 页面边栏的多选批量操作。
+///
+enum SidebarBatchActions {
+    /// 只旋转所选页面；未勾选的页面保持不变。
+    static func rotate(_ pageIDs: Set<UUID>, in model: EditorModel, clockwise: Bool) {
+        for pageID in model.pages.map(\.id) where pageIDs.contains(pageID) {
+            model.rotatePage(pageID, clockwise: clockwise)
+        }
+    }
+
+    /// 删除所选页面；全选整本笔记时拒绝删除，确保文档始终至少有 1 页。
+    @discardableResult
+    static func delete(_ pageIDs: Set<UUID>, in model: EditorModel) -> Int {
+        let targets = model.pages.map(\.id).filter { pageIDs.contains($0) }
+        guard !targets.isEmpty, targets.count < model.pages.count else { return 0 }
+        for pageID in targets {
+            model.deletePage(pageID)
+        }
+        return targets.count
+    }
+}
+
 /// GoodNotes 风格左侧停靠边栏：页面缩略图、书签筛选与大纲同栏切换。
 ///
 /// 边栏与右侧画布并排存在，不使用 modal sheet；点缩略图只负责跳页，边栏保持展开。
@@ -51,6 +73,8 @@ struct EditorSidebarView: View {
     let onAddOutline: (UUID) -> Void
 
     @State private var pendingDelete: Page?
+    @State private var isSelecting = false
+    @State private var selectedPageIDs: Set<UUID> = []
 
     private struct PageEntry: Identifiable {
         let index: Int
@@ -102,6 +126,7 @@ struct EditorSidebarView: View {
             Rectangle()
                 .fill(Color.primary.opacity(0.14))
                 .frame(width: 0.5)
+                .allowsHitTesting(false)
         }
         .overlay(alignment: .trailing) {
             LinearGradient(
@@ -111,6 +136,10 @@ struct EditorSidebarView: View {
             )
             .frame(width: 5)
             .allowsHitTesting(false)
+        }
+        .onChange(of: filter) { selectedPageIDs.removeAll() }
+        .onChange(of: model.pages.map(\.id)) { _, pageIDs in
+            selectedPageIDs.formIntersection(pageIDs)
         }
         .alert(
             "删除第 \(pendingDelete.flatMap { model.index(of: $0.id).map { $0 + 1 } } ?? 1) 页？",
@@ -143,6 +172,36 @@ struct EditorSidebarView: View {
 
             Spacer(minLength: 0)
 
+            if tab == .pages {
+                if isSelecting {
+                    Button(action: toggleSelectAll) {
+                        Text(isAllFilteredSelected ? "取消全选" : "全选")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 9)
+                            .frame(height: 28)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("sidebar.selectAll")
+                }
+
+                Button(action: toggleSelectionMode) {
+                    Text(isSelecting ? "完成" : "选择")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isSelecting ? Color.white : Color.primary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(
+                            isSelecting ? Color.accentColor : Color.primary.opacity(0.06),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isSelecting ? "完成选择" : "选择页面")
+                .accessibilityIdentifier("sidebar.selectMode")
+            }
+
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .bold))
@@ -159,10 +218,65 @@ struct EditorSidebarView: View {
         .padding(.bottom, 8)
     }
 
+    private var isAllFilteredSelected: Bool {
+        !filteredPages.isEmpty && filteredPages.allSatisfy { selectedPageIDs.contains($0.page.id) }
+    }
+
+    private var canDeleteSelection: Bool {
+        !selectedPageIDs.isEmpty && selectedPageIDs.count < model.pages.count
+    }
+
+    private var hasSelectedWholeNotebook: Bool {
+        !selectedPageIDs.isEmpty && selectedPageIDs.count == model.pages.count
+    }
+
+    private func toggleSelectionMode() {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if isSelecting {
+                exitSelectionMode()
+            } else {
+                isSelecting = true
+            }
+        }
+    }
+
+    private func exitSelectionMode() {
+        isSelecting = false
+        selectedPageIDs.removeAll()
+    }
+
+    private func toggleSelectAll() {
+        let visiblePageIDs = filteredPages.map(\.page.id)
+        if isAllFilteredSelected {
+            selectedPageIDs.subtract(visiblePageIDs)
+        } else {
+            selectedPageIDs.formUnion(visiblePageIDs)
+        }
+    }
+
+    private func toggleSelection(_ pageID: UUID) {
+        if selectedPageIDs.contains(pageID) {
+            selectedPageIDs.remove(pageID)
+        } else {
+            selectedPageIDs.insert(pageID)
+        }
+    }
+
+    private func performBatchDelete() {
+        guard canDeleteSelection else { return }
+        let deleted = SidebarBatchActions.delete(selectedPageIDs, in: model)
+        guard deleted > 0 else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            exitSelectionMode()
+        }
+        if let current = model.currentPageID { onSelectPage(current) }
+    }
+
     private var tabSwitcher: some View {
         HStack(spacing: 2) {
             ForEach(EditorSidebarTab.allCases) { option in
                 Button {
+                    if option != .pages { exitSelectionMode() }
                     withAnimation(.easeInOut(duration: 0.18)) {
                         tab = option
                     }
@@ -222,8 +336,59 @@ struct EditorSidebarView: View {
 
             Spacer(minLength: 0)
 
-            addPageButton
+            if isSelecting {
+                VStack(spacing: 6) {
+                    if hasSelectedWholeNotebook {
+                        Text("必须保留至少 1 页")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    batchBar
+                }
                 .padding(12)
+            } else {
+                addPageButton
+                    .padding(12)
+            }
+        }
+    }
+
+    /// 多选时替换“添加新页”的紧凑批量操作栏。
+    private var batchBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                SidebarBatchActions.rotate(selectedPageIDs, in: model, clockwise: true)
+            } label: {
+                Label("旋转", systemImage: "rotate.right")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(
+                        Color.accentColor.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(selectedPageIDs.isEmpty)
+            .accessibilityIdentifier("sidebar.batch.rotateCW")
+
+            Button(role: .destructive) {
+                performBatchDelete()
+            } label: {
+                Label("删除 (\(selectedPageIDs.count))", systemImage: "trash")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(canDeleteSelection ? Color.red : Color.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(
+                        Color.red.opacity(canDeleteSelection ? 0.12 : 0.05),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(!canDeleteSelection)
+            .accessibilityHint("至少保留 1 页，不能删空整本笔记")
+            .accessibilityIdentifier("sidebar.batch.delete")
         }
     }
 
@@ -267,10 +432,16 @@ struct EditorSidebarView: View {
     private func pageCard(_ page: Page, index: Int) -> some View {
         let pageNumber = index + 1
         let isCurrent = page.id == currentPageID
+        let isSelected = selectedPageIDs.contains(page.id)
+        let isHighlighted = isSelecting ? isSelected : isCurrent
         return VStack(spacing: 5) {
             ZStack(alignment: .topTrailing) {
                 Button {
-                    onSelectPage(page.id)
+                    if isSelecting {
+                        toggleSelection(page.id)
+                    } else {
+                        onSelectPage(page.id)
+                    }
                 } label: {
                     thumbnail(page)
                         .background(Color.white)
@@ -278,8 +449,8 @@ struct EditorSidebarView: View {
                         .overlay {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(
-                                    isCurrent ? Color.accentColor : Color.secondary.opacity(0.28),
-                                    lineWidth: isCurrent ? 2.5 : 0.8
+                                    isHighlighted ? Color.accentColor : Color.secondary.opacity(0.28),
+                                    lineWidth: isHighlighted ? 2.5 : 0.8
                                 )
                         }
                         .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
@@ -287,8 +458,13 @@ struct EditorSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("第 \(pageNumber) 页")
-                .accessibilityValue(isCurrent ? "当前页，\(page.template.title)" : page.template.title)
-                .accessibilityHint("点击跳到这一页；长按可复制、旋转、添加到大纲或删除")
+                .accessibilityValue(isSelecting
+                    ? (isSelected ? "已选中" : "未选中")
+                    : (isCurrent ? "当前页，\(page.template.title)" : page.template.title))
+                .accessibilityHint(isSelecting
+                    ? "点击勾选或取消勾选这一页"
+                    : "点击跳到这一页；长按可复制、旋转、添加到大纲或删除")
+                .accessibilityAddTraits(isSelecting && isSelected ? .isSelected : [])
                 .accessibilityIdentifier("pages.page.\(pageNumber)")
                 .contextMenu {
                     pageContextMenu(page, index: index)
@@ -305,12 +481,25 @@ struct EditorSidebarView: View {
                         .overlay {
                             Circle().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
                         }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(4)
                 .accessibilityLabel(model.isBookmarked(page.id) ? "移除第 \(pageNumber) 页书签" : "添加第 \(pageNumber) 页书签")
                 .accessibilityValue(model.isBookmarked(page.id) ? "已加书签" : "未加书签")
                 .accessibilityIdentifier("sidebar.bookmark.\(pageNumber)")
+            }
+            .overlay(alignment: .topLeading) {
+                if isSelecting {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(isSelected ? Color.accentColor : .secondary, .white)
+                        .frame(width: 20, height: 20)
+                        .background(.white, in: Circle())
+                        .padding(5)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
 
             HStack(spacing: 4) {
@@ -375,19 +564,93 @@ struct EditorSidebarView: View {
                 }
                 .accessibilityLabel("第 \(pageNumber) 页快捷菜单")
                 .accessibilityIdentifier("sidebar.menu.\(pageNumber)")
+
+                // GoodNotes 风格右下角 ⌄：无需长按，一键展开页面快捷菜单。
+                Menu {
+                    pageQuickMenu(page, index: index)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 20)
+                        .background(
+                            Color.primary.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .accessibilityLabel("第 \(pageNumber) 页更多操作")
+                .accessibilityHint("插入新页、旋转、复制、书签或删除")
+                .accessibilityIdentifier("sidebar.pageMenu.\(pageNumber)")
             }
             .padding(.horizontal, 2)
         }
         .padding(6)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isCurrent ? Color.accentColor.opacity(0.10) : Color.clear)
+                .fill(isHighlighted ? Color.accentColor.opacity(0.10) : Color.clear)
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
-        .contextMenu {
-            pageContextMenu(page, index: index)
+    }
+
+    /// 缩略图右下角 ⌄ 菜单：插入、旋转、复制、书签与删除。
+    @ViewBuilder
+    private func pageQuickMenu(_ page: Page, index: Int) -> some View {
+        let pageNumber = index + 1
+
+        Button {
+            let inserted = model.addPage(after: page.id, template: page.template)
+            onSelectPage(inserted.id)
+        } label: {
+            Label("在此后插入新页", systemImage: "plus.rectangle.on.rectangle")
         }
+        .accessibilityIdentifier("sidebar.pageAction.addAfter.\(pageNumber)")
+
+        Divider()
+
+        Button {
+            withAnimation { model.rotatePage(page.id, clockwise: true) }
+        } label: {
+            Label("顺时针旋转 90°", systemImage: "rotate.right")
+        }
+        .accessibilityIdentifier("sidebar.pageAction.rotateCW.\(pageNumber)")
+
+        Button {
+            withAnimation { model.rotatePage(page.id, clockwise: false) }
+        } label: {
+            Label("逆时针旋转 90°", systemImage: "rotate.left")
+        }
+        .accessibilityIdentifier("sidebar.pageAction.rotateCCW.\(pageNumber)")
+
+        Button {
+            if let copy = model.duplicatePage(page.id) {
+                onSelectPage(copy.id)
+            }
+        } label: {
+            Label("复制页面", systemImage: "doc.on.doc")
+        }
+        .accessibilityIdentifier("sidebar.pageAction.duplicate.\(pageNumber)")
+
+        Button {
+            model.toggleBookmark(page.id)
+        } label: {
+            Label(
+                model.isBookmarked(page.id) ? "移除书签" : "添加书签",
+                systemImage: model.isBookmarked(page.id) ? "bookmark.slash" : "bookmark"
+            )
+        }
+        .accessibilityIdentifier("sidebar.pageAction.bookmark.\(pageNumber)")
+
+        Divider()
+
+        Button(role: .destructive) {
+            pendingDelete = page
+        } label: {
+            Label("删除此页", systemImage: "trash")
+        }
+        .disabled(model.pages.count <= 1)
+        .accessibilityIdentifier("sidebar.pageAction.delete.\(pageNumber)")
     }
 
     @ViewBuilder
