@@ -99,12 +99,35 @@ enum PageExporter {
                 drawShape(shape, in: context)
             case .text(let text):
                 drawText(text, in: context)
+            case .tape:
+                break // Tape covers both the base elements and the ink below it.
             }
         }
 
         // 笔迹
-        let ink = drawing.image(from: CGRect(origin: .zero, size: size), scale: scale)
+        let ink = drawing.literalImage(from: CGRect(origin: .zero, size: size), scale: scale)
         ink.draw(in: CGRect(origin: .zero, size: size))
+        for case .tape(let tape) in elements {
+            context.saveGState()
+            context.translateBy(x: tape.center.x, y: tape.center.y)
+            context.rotate(by: tape.angle.radians)
+            let rect = CGRect(x: -(tape.length + tape.thickness) / 2, y: -tape.thickness / 2,
+                              width: tape.length + tape.thickness, height: tape.thickness)
+            let path = CGPath(roundedRect: rect, cornerWidth: tape.thickness / 2,
+                              cornerHeight: tape.thickness / 2, transform: nil)
+            let color = UIColor(tape.color.color)
+            context.addPath(path)
+            context.setFillColor(color.withAlphaComponent(tape.isRevealed ? 0.18 : 0.96).cgColor)
+            context.fillPath()
+            if tape.isRevealed {
+                context.addPath(path)
+                context.setStrokeColor(color.withAlphaComponent(0.80).cgColor)
+                context.setLineWidth(1)
+                context.setLineDash(phase: 0, lengths: [4, 3])
+                context.strokePath()
+            }
+            context.restoreGState()
+        }
         context.restoreGState()
     }
 
@@ -175,31 +198,7 @@ enum PageExporter {
     }
 
     private static func drawShape(_ shape: ShapeElement, in context: CGContext) {
-        let path = CGMutablePath()
-        let start = shape.start
-        let end = shape.end
-        switch shape.kind {
-        case .line:
-            path.move(to: start); path.addLine(to: end)
-        case .arrow:
-            path.move(to: start); path.addLine(to: end)
-            let angle = atan2(end.y - start.y, end.x - start.x)
-            let length = min(24, hypot(end.x - start.x, end.y - start.y) * 0.35)
-            for offset in [-CGFloat.pi / 6, CGFloat.pi / 6] {
-                path.move(to: end)
-                path.addLine(to: CGPoint(x: end.x - length * cos(angle + offset), y: end.y - length * sin(angle + offset)))
-            }
-        case .rectangle:
-            path.addRect(CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized)
-        case .ellipse:
-            path.addEllipse(in: CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized)
-        case .triangle:
-            let rect = CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-            path.closeSubpath()
-        }
+        let path = shape.path.cgPath
         if let fill = shape.fill {
             context.setFillColor(UIColor(fill.color).cgColor)
             context.addPath(path)
@@ -213,6 +212,12 @@ enum PageExporter {
 
     private static func drawText(_ text: TextElement, in context: CGContext) {
         guard !text.text.isEmpty else { return }
+        if text.richText != nil {
+            let rect = CGRect(x: text.origin.x + 5, y: text.origin.y + 8,
+                              width: max(1, text.width - 10), height: text.displayHeight)
+            text.attributedText.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            return
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         let attributes: [NSAttributedString.Key: Any] = [

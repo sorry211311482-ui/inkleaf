@@ -136,7 +136,7 @@ final class EditorModel {
             previewLRU.removeAll { $0 == pageID }
             return
         }
-        let image = drawing.image(from: CGRect(origin: .zero, size: pageSize), scale: scale)
+        let image = drawing.literalImage(from: CGRect(origin: .zero, size: pageSize), scale: scale)
         previews[pageID] = image
         previewLRU.removeAll { $0 == pageID }
         previewLRU.append(pageID)
@@ -215,6 +215,9 @@ final class EditorModel {
                 case .text(var box):
                     box.id = UUID()
                     return .text(box)
+                case .tape(var tape):
+                    tape.id = UUID()
+                    return .tape(tape)
                 case .image(let image):
                     let assetID: UUID
                     if let existing = assetIDs[image.assetID] {
@@ -249,9 +252,10 @@ final class EditorModel {
         if previous != updated { replaceElements(updated, on: pageID, undoManager: undoManager) }
     }
 
-    private func replaceElements(_ elements: [PageElement], on pageID: UUID, undoManager: UndoManager?) {
+    func replaceElements(_ elements: [PageElement], on pageID: UUID, undoManager: UndoManager?) {
         guard let index = index(of: pageID) else { return }
         let previous = document.pages[index].elements
+        guard previous != elements else { return }
         undoManager?.registerUndo(withTarget: self) { [weak undoManager] editor in
             editor.replaceElements(previous, on: pageID, undoManager: undoManager)
         }
@@ -268,7 +272,7 @@ final class EditorModel {
         touchDrawing(pageID)
         if let index = index(of: pageID) {
             document.pages[index].modifiedAt = Date()
-            if let pageWidth, document.pages[index].paperFormat.size == .roll, !drawing.bounds.isEmpty {
+            if let pageWidth, document.pages[index].usesRollHeight, !drawing.bounds.isEmpty {
                 let height = document.pages[index].height(forWidth: pageWidth)
                 if drawing.bounds.maxY >= height - min(160, pageWidth / 6) {
                     let extensionHeight = pageWidth / PaperSize.roll.aspectRatio
@@ -414,34 +418,36 @@ final class EditorModel {
     /// 在当前页之后插入新页；`atEnd` 为真时追加到末尾。
     @discardableResult
     func addPage(after pageID: UUID?, template: PaperTemplate, atEnd: Bool = false) -> Page {
-        let page = Page(template: template, paperFormat: paperFormat)
-        if !atEnd, let pageID, let index = index(of: pageID) {
-            document.pages.insert(page, at: index + 1)
-        } else {
-            document.pages.append(page)
-        }
-        drawings[page.id] = PKDrawing()
-        currentPageID = page.id
-        document.lastOpenedPageID = page.id
-        markStructureChanged()
-        return page
+        let referenceIndex = atEnd ? nil : pageID.flatMap(index(of:))
+        return insertPaperPage(template: template, referenceIndex: referenceIndex,
+                               at: referenceIndex.map { $0 + 1 } ?? document.pages.count)
     }
 
-    /// 按笔记本创建时的默认设置新增页面。
-    ///
-    /// 与 `addPage(after:template:atEnd:)` 不同，这里忽略当前页被临时改过的模板或
-    /// PDF 来源，始终使用 `defaultTemplate` 与 `paperFormat`，满足“滑过末页自动加页”
-    /// 与 GoodNotes 一致的默认纸张行为。
+    /// 在指定页之前插入新页；找不到参考页时追加到末尾。
+    @discardableResult
+    func addPage(before pageID: UUID?, template: PaperTemplate) -> Page {
+        let referenceIndex = pageID.flatMap(index(of:))
+        return insertPaperPage(template: template, referenceIndex: referenceIndex,
+                               at: referenceIndex ?? document.pages.count)
+    }
+
+    /// 使用笔记本默认模板新增页面。PDF 教材后的演算页沿用参考页的显示比例。
     @discardableResult
     func addDefaultPage(atEnd: Bool = true) -> Page {
-        let page = Page(template: defaultTemplate, paperFormat: paperFormat)
-        if !atEnd, let current = currentPageID, let index = index(of: current) {
-            document.pages.insert(page, at: index + 1)
-        } else {
-            document.pages.append(page)
+        addPage(after: currentPageID, template: defaultTemplate, atEnd: atEnd)
+    }
+
+    private func insertPaperPage(template: PaperTemplate, referenceIndex: Int?, at index: Int) -> Page {
+        var page = Page(template: template, paperFormat: paperFormat)
+        let reference = referenceIndex.map { document.pages[$0] } ?? document.pages.last
+        if let reference, reference.pdfSource != nil || reference.customAspectRatio != nil {
+            // 新纸张从 0° 开始，以参考页旋转后的显示比例作为新纸张的基准。
+            page.customAspectRatio = reference.effectiveAspectRatio
         }
-        drawings[page.id] = PKDrawing()
-        drawingBytes[page.id] = max(1, PKDrawing().dataRepresentation().count * 4)
+        document.pages.insert(page, at: index)
+        let drawing = PKDrawing()
+        drawings[page.id] = drawing
+        drawingBytes[page.id] = max(1, drawing.dataRepresentation().count * 4)
         touchDrawing(page.id)
         currentPageID = page.id
         document.lastOpenedPageID = page.id

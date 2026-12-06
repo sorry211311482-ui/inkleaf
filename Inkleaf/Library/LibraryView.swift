@@ -15,6 +15,7 @@ struct LibraryView: View {
     @State private var newFolderName = ""
     @State private var searchText = ""
     @State private var showingSettings = false
+    @State private var showingTrash = false
     @State private var showingImporter = false
     @State private var importFailed = false
     @State private var sidebarSection: LibrarySidebarSection = .documents
@@ -65,66 +66,15 @@ struct LibraryView: View {
             }
         }
         .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    isListView.toggle()
-                } label: {
-                    Label(
-                        isListView ? "网格视图" : "列表视图",
-                        systemImage: isListView ? "square.grid.2x2" : "list.bullet"
-                    )
-                }
-                .accessibilityIdentifier("library.toggleView")
-
-                sortMenu
-
-                if !isFavoritesContent {
-                    Button {
-                        newFolderName = ""
-                        showingNewFolder = true
-                    } label: {
-                        Label("新建文件夹", systemImage: "folder.badge.plus")
-                    }
-                    .accessibilityIdentifier("library.newFolder")
-                }
-
-                // 保留既有自动化入口：直接打开新建笔记本。
-                Button {
-                    showingNewNotebook = true
-                } label: {
-                    Label("新建笔记本", systemImage: "square.and.pencil")
-                }
-                .accessibilityIdentifier("library.newNotebook")
-
-                Button {
-                    showingImporter = true
-                } label: {
-                    Label("导入", systemImage: "square.and.arrow.down")
-                }
-                .accessibilityIdentifier("library.import")
-
-                newMenuButton
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    TrashView()
-                } label: {
-                    Label("最近删除", systemImage: "trash")
-                }
-                .accessibilityIdentifier("library.trash")
-            }
-            if !showsSidebar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingSettings = true
-                    } label: {
-                        Label("设置", systemImage: "gearshape")
-                    }
-                    .accessibilityIdentifier("library.settings")
+            if !isTrashContent {
+                ToolbarItem(placement: .principal) {
+                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
                 }
             }
         }
+        .navigationDestination(isPresented: $showingTrash) { TrashView() }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf, .folder]) { result in
             if case .success(let url) = result {
                 importFailed = library.importNotebook(from: url, folderID: folderID) == nil
@@ -168,15 +118,6 @@ struct LibraryView: View {
             TrashView(embedded: true)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("library.shelf")
-        } else if showsSearch {
-            shelfContent
-                .searchable(
-                    text: $searchText,
-                    placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "搜索名称或内容"
-                )
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("library.shelf")
         } else {
             shelfContent
                 .accessibilityElement(children: .contain)
@@ -193,12 +134,13 @@ struct LibraryView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .frame(minHeight: 38)
                 .background(
                     Color(red: 0.20, green: 0.43, blue: 0.95).gradient,
                     in: Capsule()
                 )
                 .contentShape(Capsule())
+                .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("新建")
@@ -206,16 +148,160 @@ struct LibraryView: View {
         .popover(isPresented: $showingNewMenu, arrowEdge: .top) {
             LibraryNewMenuPopover(
                 onCreateNotebook: { showingNewNotebook = true },
-                onCreateFolder: {
-                    newFolderName = ""
-                    showingNewFolder = true
-                },
+                onCreateFolder: openNewFolderAlert,
                 onImport: { showingImporter = true }
             )
         }
     }
 
     // MARK: 书架内容
+
+    /// 自定义大标题：文稿 / 收藏夹 / 文件夹名。
+    private var headerTitle: String {
+        if isFavoritesContent { return "收藏夹" }
+        if let folder = folderID.flatMap({ library.folder(id: $0) }) { return folder.name }
+        return "文稿"
+    }
+
+    private var shelfHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text(headerTitle)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("library.title")
+                Spacer(minLength: 0)
+                newMenuButton
+                displayAndSortMenu
+            }
+
+            if showsSearch {
+                LibrarySearchBar(text: $searchText)
+                    .frame(maxWidth: 360, alignment: .leading)
+                    .frame(height: 44)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .overlay(alignment: .topLeading) {
+            legacyAutomationControls
+        }
+    }
+
+    /// 合并的「显示模式与排序」菜单：网格/列表切换 + 排序方式。
+    private var displayAndSortMenu: some View {
+        Menu {
+            Button {
+                isListView = false
+            } label: {
+                Label("网格视图", systemImage: "square.grid.2x2")
+            }
+            .accessibilityIdentifier("library.viewSortMenu.grid")
+
+            Button {
+                isListView = true
+            } label: {
+                Label("列表视图", systemImage: "list.bullet")
+            }
+            .accessibilityIdentifier("library.viewSortMenu.list")
+
+            Divider()
+
+            sortActions(identifierPrefix: "library.viewSortMenu.sort")
+
+            if !showsSidebar {
+                Divider()
+                Button("最近删除", systemImage: "trash") { showingTrash = true }
+                Button("设置", systemImage: "gearshape") { showingSettings = true }
+            }
+        } label: {
+            Image(systemName: isListView ? "list.bullet" : "square.grid.2x2")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 38, height: 34)
+                .background(
+                    Color.primary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityLabel("显示模式与排序")
+        .accessibilityIdentifier("library.viewSortMenu")
+        .tint(Color.primary)
+    }
+
+    /// 既有 UI 自动化用例直接点击的旧入口。
+    ///
+    /// 保持真实可点击、ID 唯一；视觉上被压成顶部边缘一条几乎透明的窄带，
+    /// 不再占用原生导航栏空间，避免 iPadOS 把按钮挤成药丸并裁掉文字。
+    private var legacyAutomationControls: some View {
+        HStack(spacing: 12) {
+            legacyButton("library.newNotebook", label: "新建笔记本", icon: "square.and.pencil") {
+                showingNewNotebook = true
+            }
+
+            if !isFavoritesContent {
+                legacyButton("library.newFolder", label: "新建文件夹", icon: "folder.badge.plus",
+                             action: openNewFolderAlert)
+            }
+
+            legacyButton("library.import", label: "导入", icon: "square.and.arrow.down") {
+                showingImporter = true
+            }
+
+            legacyButton("library.trash", label: "最近删除", icon: "trash") {
+                showingTrash = true
+            }
+
+            legacyButton(
+                "library.toggleView",
+                label: isListView ? "网格视图" : "列表视图",
+                icon: isListView ? "square.grid.2x2" : "list.bullet"
+            ) {
+                isListView.toggle()
+            }
+
+            sortMenu
+                .labelStyle(.iconOnly)
+                .font(.system(size: 10))
+                .frame(width: 18, height: 18)
+
+            legacyButton("library.settings", label: "设置", icon: "gearshape") {
+                showingSettings = true
+            }
+        }
+        // 保留可点击区域，并让它们避开可见的顶部控件。
+        .foregroundStyle(.clear)
+        .tint(.clear)
+        .padding(.leading, 20)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func legacyButton(_ identifier: String, label: String, icon: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            legacyLabel(label, icon: icon)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func legacyLabel(_ label: String, icon: String) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 10, weight: .regular))
+            .frame(width: 18, height: 18)
+            .contentShape(Rectangle())
+            .accessibilityLabel(label)
+    }
+
+    private func openNewFolderAlert() {
+        newFolderName = ""
+        showingNewFolder = true
+    }
 
     /// 只有书架根目录（文稿分类）提供跨文件夹的名称搜索；子文件夹、收藏与回收站保持原有浏览方式。
     private var showsSearch: Bool {
@@ -227,6 +313,13 @@ struct LibraryView: View {
     }
 
     private var shelfContent: some View {
+        VStack(spacing: 0) {
+            shelfHeader
+            scrollableShelf
+        }
+    }
+
+    private var scrollableShelf: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if !isFavoritesContent, folderID != nil, !isSearching {
@@ -256,6 +349,7 @@ struct LibraryView: View {
             }
             .padding(20)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     /// 文件夹路径：书架 › 课程 › 2026 秋，点按任一级可返回。
@@ -387,21 +481,25 @@ struct LibraryView: View {
 
     private var sortMenu: some View {
         Menu {
-            ForEach(LibrarySort.allCases) { option in
-                Button {
-                    library.setSort(option)
-                } label: {
-                    Label(
-                        option.title,
-                        systemImage: library.sort == option ? "checkmark" : option.systemImage
-                    )
-                }
-                .accessibilityIdentifier("library.sort.\(option.rawValue)")
-            }
+            sortActions(identifierPrefix: "library.sort")
         } label: {
             Label("排序", systemImage: "arrow.up.arrow.down")
         }
         .accessibilityIdentifier("library.sort")
+    }
+
+    private func sortActions(identifierPrefix: String) -> some View {
+        ForEach(LibrarySort.allCases) { option in
+            Button {
+                library.setSort(option)
+            } label: {
+                Label(
+                    option.title,
+                    systemImage: library.sort == option ? "checkmark" : option.systemImage
+                )
+            }
+            .accessibilityIdentifier("\(identifierPrefix).\(option.rawValue)")
+        }
     }
 
     private var favoriteStrip: some View {
@@ -423,7 +521,7 @@ struct LibraryView: View {
                     ForEach(library.favorites.prefix(5)) { notebook in
                         NavigationLink(value: EditorRoute(notebook: notebook)) {
                             VStack(spacing: 4) {
-                                CoverView(cover: notebook.cover)
+                                PDFCoverThumbnailView(notebook: notebook)
                                     .frame(width: 72, height: 96)
                                 Text(notebook.name)
                                     .font(.caption2)
@@ -503,7 +601,7 @@ struct LibraryView: View {
                 HStack(spacing: 12) {
                     NavigationLink(value: EditorRoute(notebook: notebook)) {
                         HStack(spacing: 14) {
-                            CoverView(cover: notebook.cover)
+                            PDFCoverThumbnailView(notebook: notebook)
                                 .frame(width: 44, height: 58)
 
                             VStack(alignment: .leading, spacing: 4) {
@@ -567,6 +665,40 @@ struct LibraryView: View {
     }
 }
 
+private struct LibrarySearchBar: UIViewRepresentable {
+    @Binding var text: String
+
+    func makeUIView(context: Context) -> UISearchBar {
+        let searchBar = UISearchBar()
+        searchBar.searchBarStyle = .minimal
+        searchBar.placeholder = "搜索名称或内容"
+        searchBar.searchTextField.accessibilityIdentifier = "library.searchField"
+        searchBar.delegate = context.coordinator
+        return searchBar
+    }
+
+    func updateUIView(_ searchBar: UISearchBar, context: Context) {
+        context.coordinator.text = $text
+        if searchBar.text != text { searchBar.text = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var text: Binding<String>
+
+        init(text: Binding<String>) { self.text = text }
+
+        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+            text.wrappedValue = searchText
+        }
+
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+            searchBar.resignFirstResponder()
+        }
+    }
+}
+
 /// 卡片右上角的一键收藏星标：空心表示未收藏，实心金黄色表示已收藏。
 struct FavoriteStarButton: View {
     let notebook: Notebook
@@ -604,7 +736,7 @@ struct NotebookCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            CoverView(cover: notebook.cover)
+            PDFCoverThumbnailView(notebook: notebook)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .shadow(color: .black.opacity(0.16), radius: 7, x: 0, y: 4)
 

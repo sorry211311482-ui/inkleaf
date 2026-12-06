@@ -4,13 +4,33 @@ enum PageElement: Codable, Hashable, Identifiable {
     case shape(ShapeElement)
     case text(TextElement)
     case image(ImageElement)
+    case tape(TapeElement)
 
     var id: UUID {
         switch self {
         case .shape(let shape): return shape.id
         case .text(let text): return text.id
         case .image(let image): return image.id
+        case .tape(let tape): return tape.id
         }
+    }
+}
+
+struct TapeElement: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var start: CGPoint
+    var end: CGPoint
+    var thickness: CGFloat
+    var color: ElementColor
+    var isRevealed = false
+
+    var length: CGFloat { hypot(end.x - start.x, end.y - start.y) }
+    var center: CGPoint { CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2) }
+    var angle: Angle { .radians(atan2(end.y - start.y, end.x - start.x)) }
+    var bounds: CGRect {
+        CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+               width: abs(end.x - start.x), height: abs(end.y - start.y))
+            .insetBy(dx: -thickness / 2, dy: -thickness / 2)
     }
 }
 
@@ -104,11 +124,23 @@ enum ShapeKind: String, Codable, CaseIterable, Identifiable {
 struct ShapeElement: Codable, Hashable, Identifiable {
     var id = UUID()
     let kind: ShapeKind
-    let start: CGPoint
-    let end: CGPoint
-    let stroke: ElementColor
-    let lineWidth: CGFloat
+    var start: CGPoint
+    var end: CGPoint
+    var stroke: ElementColor
+    var lineWidth: CGFloat
     var fill: ElementColor?
 
-    var path: Path { kind.path(from: start, to: end) }
+    mutating func applyAutoFill(_ enabled: Bool) {
+        if enabled && kind.isClosed {
+            fill = ElementColor(stroke.color.opacity(0.18).resolve(in: EnvironmentValues()))
+        }
+    }
+
+    var rotation: CGFloat?
+
+    var path: Path {
+        guard let rotation, rotation != 0 else { return kind.path(from: start, to: end) }
+        let axes = CGAffineTransform(translationX: start.x, y: start.y).rotated(by: rotation)
+        return kind.path(from: .zero, to: end.applying(axes.inverted())).applying(axes)
+    }
 }

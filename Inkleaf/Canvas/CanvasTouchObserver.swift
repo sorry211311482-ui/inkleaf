@@ -9,6 +9,8 @@ final class CanvasTouchObserver: UIGestureRecognizer {
     private var activeTouch: UITouch?
     private var lastPoint: CGPoint = .zero
     private var lastMotion: TimeInterval = 0
+    private let outline = CAShapeLayer()
+    private let outlinePath = UIBezierPath()
     private var trace: [CGPoint] = []
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -17,6 +19,8 @@ final class CanvasTouchObserver: UIGestureRecognizer {
     override func reset() {
         super.reset()
         activeTouch = nil
+        outline.removeFromSuperlayer()
+        outlinePath.removeAllPoints()
         trace.removeAll(keepingCapacity: true)
     }
 
@@ -29,7 +33,17 @@ final class CanvasTouchObserver: UIGestureRecognizer {
         activeTouch = touch
         lastPoint = touch.location(in: view?.window)
         lastMotion = touch.timestamp
-        if onLassoTrace != nil { trace = [touch.location(in: view?.superview)] }
+        if onLassoTrace != nil, let page = view?.superview {
+            let start = touch.location(in: page)
+            trace = [start]
+            outlinePath.move(to: start)
+            outline.fillColor = nil
+            outline.strokeColor = UIColor.systemBlue.cgColor
+            outline.lineDashPattern = [5, 4]
+            outline.lineWidth = 1.5
+            outline.path = outlinePath.cgPath
+            page.layer.addSublayer(outline)
+        }
         else { onContact?() }
     }
 
@@ -56,7 +70,12 @@ final class CanvasTouchObserver: UIGestureRecognizer {
         if hypot(point.x - lastPoint.x, point.y - lastPoint.y) >= 3 {
             lastMotion = touch.timestamp
             lastPoint = point
-            if onLassoTrace != nil { trace.append(touch.location(in: view?.superview)) }
+            if onLassoTrace != nil {
+                let point = touch.location(in: view?.superview)
+                trace.append(point)
+                outlinePath.addLine(to: point)
+                outline.path = outlinePath.cgPath
+            }
         }
     }
 

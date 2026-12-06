@@ -20,6 +20,8 @@ struct EditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(OpenNotebookTabs.self) private var openTabs
+    @Environment(LibraryModel.self) private var library
+    @AppStorage("editor.textStylePreset") private var storedTextPreset = Data()
 
     @State private var model: EditorModel
     @State private var tools = DrawingToolState()
@@ -34,6 +36,7 @@ struct EditorView: View {
     @State private var findIndex = 0
     @State private var findHighlight: FindMatch?
     @State private var paletteRequest = 0
+    @State private var penPopoverRequest = 0
     @State private var showingSettings = false
     @State private var showingMoreMenu = false
     @State private var showingSharePopover = false
@@ -57,6 +60,13 @@ struct EditorView: View {
     @State private var zoom: CGFloat = 1
     @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
+    @State private var isReadOnlyMode = false
+    @State private var overlayTool: PageOverlayTool?
+    @State private var laserStyle: LaserStyle = .trail
+    @State private var laserHue: LaserHue = .red
+    @State private var tapeThickness: CGFloat = 26
+    @State private var tapeHue: TapeHue = .charcoal
+    @State private var textGuideDismissed = false
     @State private var perfPeakMB: Double = 0
     @State private var perfFootprintMB: Double = 0
     @State private var shapeSelection: (pageID: UUID, ids: Set<UUID>)?
@@ -67,6 +77,7 @@ struct EditorView: View {
     @State private var textFormatting = TextFormattingController()
     @State private var imageSelection: (pageID: UUID, id: UUID)?
     @GestureState private var imageTransform: ImageTransformPreview?
+    @GestureState private var lassoTransform: LassoTransformPreview?
     @State private var croppingImage: SelectedImage?
     @State private var imageTarget: ImageInsertionTarget?
     @State private var showingPhotoPicker = false
@@ -110,6 +121,7 @@ struct EditorView: View {
         let pageID: UUID
         var element: TextElement
         var replacesExisting = false
+        var preset: TextStylePreset?
     }
 
     private struct PencilHUDMessage: Identifiable, Equatable {
@@ -143,6 +155,9 @@ struct EditorView: View {
                     tools: tools,
                     isSidebarOpen: showingSidebar,
                     isFindOpen: showingFind,
+                    isReadOnlyMode: isReadOnlyMode,
+                    overlayTool: overlayTool,
+                    paperDescription: currentPaperDescription,
                     pageNumber: currentPageNumber,
                     pageCount: model.pages.count,
                     zoom: zoom,
@@ -151,6 +166,12 @@ struct EditorView: View {
                     pencilTestTriggerEnabled: pencilTestTriggerEnabled,
                     showingSharePopover: $showingSharePopover,
                     showingMoreMenu: $showingMoreMenu,
+                    onRenameTab: { id, name in
+                        library.rename(id: id, to: name)
+                        openTabs.sync(with: library.notebooks)
+                    },
+                    onReadOnlyToggle: toggleReadOnlyMode,
+                    onSelectOverlayTool: selectOverlayTool,
                     onBackToLibrary: onBackToLibrary,
                     onSelectTab: { openTabs.select($0) },
                     onCloseTab: { id in
@@ -206,6 +227,7 @@ struct EditorView: View {
                     onSettings: { showingSettings = true },
                     onAddPage: { showingNewPage = true },
                     onPencilTestTrigger: { handlePencilSqueeze(at: nil) },
+                    onRepeatPenTap: { penPopoverRequest &+= 1 },
                     sharePopoverContent: { sharePopoverContent },
                     moreMenuContent: { moreMenuContent }
                 )
@@ -230,9 +252,11 @@ struct EditorView: View {
                                 }
                             },
                             onAddPage: {
+                                guard !isReadOnlyMode else { return }
                                 showingNewPage = true
                             },
                             onAddOutline: { pageID in
+                                guard !isReadOnlyMode else { return }
                                 outlineTitleDraft = model.pages.first { $0.id == pageID }?.title ?? ""
                                 showingOutlineTitle = true
                             }
@@ -267,19 +291,12 @@ struct EditorView: View {
 
                     pagesScrollView
                         .safeAreaInset(edge: .top, spacing: 0) {
-                            if !isFocusMode {
-                                FloatingToolBar(
-                                    tools: tools, controller: controller, settings: settings,
-                                    showPaletteRequest: paletteRequest,
-                                    onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                                    onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
-                                    onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
-                                    textFormatting: textDraft == nil ? nil : textFormatting,
-                                    onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
-                                    onInsertPhoto: choosePhoto,
-                                    onInsertCamera: chooseCamera
-                                )
+                            if !isFocusMode && !isReadOnlyMode { editorToolOptions }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if showsTextPreset && !isFocusMode && !textGuideDismissed {
+                                TextGuideCapsule { textGuideDismissed = true }
+                                    .padding(.bottom, 14)
                             }
                         }
                 }
@@ -291,8 +308,8 @@ struct EditorView: View {
         .background(
             Color(uiColor: UIColor { traits in
                 traits.userInterfaceStyle == .dark
-                    ? UIColor(red: 0.075, green: 0.082, blue: 0.09, alpha: 1)
-                    : UIColor(red: 0.94, green: 0.935, blue: 0.91, alpha: 1)
+                    ? UIColor(red: 20.0 / 255, green: 21.0 / 255, blue: 24.0 / 255, alpha: 1)
+                    : UIColor(red: 28.0 / 255, green: 29.0 / 255, blue: 32.0 / 255, alpha: 1)
             }).ignoresSafeArea()
         )
         .toolbar(.hidden, for: .navigationBar)
@@ -387,17 +404,28 @@ struct EditorView: View {
             Text(message)
         }
 
-        .sheet(isPresented: $showingNewPage, onDismiss: beginPendingPDFImport) {
+        .popover(isPresented: $showingNewPage,
+                 attachmentAnchor: .point(UnitPoint(x: 0.86, y: 0.07)),
+                 arrowEdge: .top) {
             NewPageSheet(
                 onConfirm: { template, position in
-                    let page = model.addPage(after: model.currentPageID, template: template,
-                                             atEnd: position == .end)
+                    let page: Page
+                    switch position {
+                    case .before:
+                        page = model.addPage(before: model.currentPageID, template: template)
+                    case .afterCurrent:
+                        page = model.addPage(after: model.currentPageID, template: template)
+                    case .end:
+                        page = model.addPage(after: nil, template: template, atEnd: true)
+                    }
                     scrollPageID = page.id
                 },
                 onImportPDF: { position in
                     pendingPDFImportPosition = position
+                    showingNewPage = false
                 }
             )
+            .onDisappear(perform: beginPendingPDFImport)
         }
         .fileImporter(isPresented: $showingPDFImporter, allowedContentTypes: [.pdf]) { result in
             switch result {
@@ -453,6 +481,9 @@ struct EditorView: View {
                 finishText()
                 model.saveNow()
             }
+        }
+        .onChange(of: [settings.lassoFilterHandwriting, settings.lassoFilterText, settings.lassoFilterImages]) {
+            clearPageSelection()
         }
         .onChange(of: tools.mode) { _, mode in
             if mode != .lasso { clearPageSelection() }
@@ -599,7 +630,7 @@ struct EditorView: View {
         let pageID = scrollPageID ?? model.currentPageID
         let index = pageID.flatMap { model.index(of: $0) } ?? 0
         EditorSharePopoverView(
-            notebookName: model.document.name,
+            notebookName: notebook.name,
             pageNumber: index + 1,
             pageCount: model.pages.count,
             onExportPDFCurrent: { exportPDF(allPages: false) },
@@ -620,6 +651,18 @@ struct EditorView: View {
         scrollPageID ?? model.currentPageID
     }
 
+    private var currentPage: Page? {
+        guard let id = currentPageID, let index = model.index(of: id) else { return nil }
+        return model.pages[index]
+    }
+
+    private var currentPaperDescription: String {
+        guard let page = currentPage else { return "—" }
+        if page.pdfSource != nil { return "PDF" }
+        return [page.template.title, page.paperFormat.color.title, page.paperFormat.size.title]
+            .joined(separator: " · ")
+    }
+
     private var currentPageNumber: Int? {
         guard let pageID = currentPageID, let index = model.index(of: pageID) else { return nil }
         return index + 1
@@ -636,14 +679,17 @@ struct EditorView: View {
                 settings: settings,
                 onToggleBookmark: { model.toggleBookmark(pageID) },
                 onDuplicatePage: {
+                    guard !isReadOnlyMode else { return }
                     duplicateCurrentPage()
                     showingMoreMenu = false
                 },
                 onRotatePage: { clockwise in
+                    guard !isReadOnlyMode else { return }
                     model.rotatePage(pageID, clockwise: clockwise)
                     showingMoreMenu = false
                 },
                 onAddToOutline: {
+                    guard !isReadOnlyMode else { return }
                     closeMoreMenuThen {
                         outlineTitleDraft = model.pages.indices.contains(index)
                             ? (model.pages[index].title ?? "")
@@ -656,6 +702,7 @@ struct EditorView: View {
                     closeMoreMenuThen { showingSettings = true }
                 },
                 onChangeTemplate: { template in
+                    guard !isReadOnlyMode else { return }
                     model.setTemplate(template, for: pageID)
                 },
                 onJumpToPageNumber: { number in
@@ -663,10 +710,12 @@ struct EditorView: View {
                     jumpToPageNumber(number)
                 },
                 onClearPage: {
+                    guard !isReadOnlyMode else { return }
                     clearCurrentPageInk()
                     showingMoreMenu = false
                 },
                 onDeletePage: {
+                    guard !isReadOnlyMode else { return }
                     deleteCurrentPage()
                     showingMoreMenu = false
                 }
@@ -722,7 +771,7 @@ struct EditorView: View {
         let items = pages.map { (page: $0, drawing: drawings[$0.id] ?? PKDrawing(), elements: $0.elements) }
         let data = PageExporter.pdfData(pages: items, imageURL: model.imageURL(assetID:), width: 1240,
                                         pdfURL: model.pdfURL(assetID:))
-        let name = model.document.name.replacingOccurrences(of: "/", with: "-")
+        let name = notebook.name.replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
         try? data.write(to: url, options: .atomic)
         exportedFile = ExportedFile(url: url)
@@ -731,7 +780,7 @@ struct EditorView: View {
     private func exportNative() {
         let source = NotebookStore(notebookID: model.notebookID).directory
         guard FileManager.default.fileExists(atPath: source.path) else { return }
-        let name = model.document.name.replacingOccurrences(of: "/", with: "-")
+        let name = notebook.name.replacingOccurrences(of: "/", with: "-")
         let destination = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(name).inkleaf", isDirectory: true)
         try? FileManager.default.removeItem(at: destination)
@@ -750,7 +799,7 @@ struct EditorView: View {
                 pdfURL: model.pdfURL(assetID:)
               )
         else { return }
-        let name = model.document.name.replacingOccurrences(of: "/", with: "-")
+        let name = notebook.name.replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-第\(model.index(of: page.id).map { $0 + 1 } ?? 1)页.png")
         try? data.write(to: url, options: .atomic)
         exportedFile = ExportedFile(url: url)
@@ -765,6 +814,7 @@ struct EditorView: View {
 
     /// Apple Pencil 双击动作；同时给出短暂 HUD 反馈。
     private func handlePencilTap() {
+        guard isEditingCanvas else { return }
         switch settings.pencilDoubleTap {
         case .toggleEraser:
             tools.toggleEraser()
@@ -782,6 +832,7 @@ struct EditorView: View {
 
     /// Apple Pencil Pro 捏压 / 深按动作。
     private func handlePencilSqueeze(at point: CGPoint?) {
+        guard isEditingCanvas else { return }
         switch settings.pencilSqueeze {
         case .toggleEraser:
             tools.toggleEraser()
@@ -843,19 +894,104 @@ struct EditorView: View {
         }
     }
 
+    // MARK: Reading mode and page tools
+
+    private var isEditingCanvas: Bool { !isReadOnlyMode && overlayTool == nil }
+
+    private var showsTextPreset: Bool {
+        isEditingCanvas && tools.mode == .text && textDraft == nil
+    }
+
+    private var textPreset: TextStylePreset {
+        (try? JSONDecoder().decode(TextStylePreset.self, from: storedTextPreset)) ?? TextStylePreset()
+    }
+
+    private func clearEditingIntermediates() {
+        finishText()
+        clearPageSelection()
+        textSelection = nil
+        imageSelection = nil
+        showingSqueezePalette = false
+    }
+
+    private func selectOverlayTool(_ tool: PageOverlayTool?) {
+        guard tool != overlayTool else { return }
+        clearEditingIntermediates()
+        overlayTool = tool
+    }
+
+    private func toggleReadOnlyMode() {
+        if !isReadOnlyMode { clearEditingIntermediates() }
+        isReadOnlyMode.toggle()
+    }
+
+    @ViewBuilder
+    private var editorToolOptions: some View {
+        switch overlayTool {
+        case .laser:
+            PageToolCapsules(controller: controller) {
+                LaserToolOptions(style: $laserStyle, hue: $laserHue)
+            }
+        case .tape:
+            PageToolCapsules(controller: controller) {
+                TapeToolOptions(thickness: $tapeThickness, hue: $tapeHue)
+            }
+        case nil:
+            if showsTextPreset {
+                PageToolCapsules(controller: controller) {
+                    TextPresetBarView(preset: Binding(
+                        get: { textPreset },
+                        set: { if let data = try? JSONEncoder().encode($0) { storedTextPreset = data } }
+                    ), paper: currentPage?.paperFormat.color ?? .white)
+                }
+            } else {
+                FloatingToolBar(
+                    tools: tools, controller: controller, settings: settings,
+                    showPaletteRequest: paletteRequest,
+                    showPenPopoverRequest: penPopoverRequest,
+                    onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                    onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                    onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                    textFormatting: textDraft == nil ? nil : textFormatting,
+                    onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
+                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
+                    onInsertPhoto: choosePhoto,
+                    onInsertCamera: chooseCamera,
+                    onClearPage: clearCurrentPageInk
+                )
+            }
+        }
+    }
+
+    /// 单指手势用于画布元素（如套索选区拖拽、几何形状、胶带、激光笔、PDF 选字、已选中文本/图片）时，
+    /// 页面平移改为要求双指，同时始终保留双指捏合缩放与双指滚动（对齐 GoodNotes 全工具模式体验）。
+    private var singleFingerOverlayActive: Bool {
+        guard !isReadOnlyMode else { return false }
+        return overlayTool != nil || tools.mode == .transform || tools.mode == .shape
+            || tools.mode == .pdfText || textSelection != nil
+            || selectedImage != nil || activeMixedSelection != nil
+    }
+
+    private func lastHorizontalPaperSize(in size: CGSize) -> CGSize? {
+        guard settings.scrollDirection == .horizontal, let last = model.pages.last else { return nil }
+        let width = horizontalPageWidth(for: last, in: size)
+        return CGSize(width: width, height: last.height(forWidth: width))
+    }
+
     private var pagesScrollView: some View {
         GeometryReader { geometry in
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
-                           historyController: textDraft == nil ? controller : nil,
+                           historyController: !isReadOnlyMode && textDraft == nil ? controller : nil,
                            scrollDirection: settings.scrollDirection,
-                           scrollEnabled: tools.mode != .transform && tools.mode != .shape
-                               && tools.mode != .pdfText
-                               && textSelection == nil && selectedImage == nil && activeMixedSelection == nil,
-                           fingerDrawingEnabled: settings.fingerDrawingEnabled,
+                           requiresTwoFingerPan: singleFingerOverlayActive,
+                           fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
+                           lastPagePaperSize: lastHorizontalPaperSize(in: geometry.size),
+                           pageCount: model.pages.count,
+                           currentPageNumber: currentPageIndex + 1,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
                            },
-                           onPullPastEndAddPage: {
+                           onPullPastEndAddPage: isReadOnlyMode ? nil : {
                                let page = model.addDefaultPage(atEnd: true)
                                scrollPageID = page.id
                            }) {
@@ -891,24 +1027,43 @@ struct EditorView: View {
                         .reportEditorPageFrame(page.id)
                 }
 
-                Button {
-                    showingNewPage = true
-                } label: {
-                    Label("添加页面", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 22)
-                        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                if !isReadOnlyMode {
+                    Button {
+                        showingNewPage = true
+                    } label: {
+                        Label("添加页面", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 22)
+                            .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .padding(.horizontal, 20)
+                    .accessibilityIdentifier("editor.addPageInline")
                 }
-                .padding(.horizontal, 20)
-                .accessibilityIdentifier("editor.addPageInline")
             }
             .padding(.vertical, 16)
         case .horizontal:
+            let activePageID = scrollPageID ?? model.currentPageID
             LazyHStack(spacing: 0) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                    pageView(page: page, index: index, width: horizontalPageWidth(for: page, in: size))
-                        .reportEditorPageFrame(page.id)
-                        .frame(width: max(1, size.width), height: max(1, size.height))
+                    let paperWidth = horizontalPageWidth(for: page, in: size)
+                    let paperSize = CGSize(width: paperWidth, height: page.height(forWidth: paperWidth))
+                    HorizontalPageZoomContainer(
+                        pageID: page.id,
+                        isCurrentPage: activePageID == page.id,
+                        paperSize: paperSize,
+                        requiresTwoFingerPan: singleFingerOverlayActive,
+                        fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
+                        canvasViewport: canvasViewport,
+                        onZoomChanged: { scale in
+                            if (scrollPageID ?? model.currentPageID) == page.id {
+                                zoom = scale
+                            }
+                        }
+                    ) {
+                        pageView(page: page, index: index, width: paperWidth)
+                    }
+                    .frame(width: max(1, size.width), height: max(1, size.height))
+                    .reportEditorPageFrame(page.id)
                 }
             }
         }
@@ -981,6 +1136,8 @@ struct EditorView: View {
 
     /// 套索、形状、文本、图片、PDF 选字等编辑模式下，链接不应抢走画布手势。
     private var pdfLinkClicksEnabled: Bool {
+        if isReadOnlyMode { return true }
+        guard overlayTool == nil else { return false }
         switch tools.mode {
         case .lasso, .transform, .shape, .text, .image, .pdfText:
             return false
@@ -995,6 +1152,13 @@ struct EditorView: View {
         let isActive = abs(currentIndex - index) <= 1
         let pageSize = CGSize(width: width, height: page.height(forWidth: width))
         let transformedImage = imageTransform?.pageID == page.id ? imageTransform?.image : nil
+        let lassoSelectedIDs: Set<UUID> = activeMixedSelection?.pageID == page.id
+            ? Set(activeMixedSelection?.elements.map(\.id) ?? [])
+            : []
+        let activeLassoTransform = lassoTransform?.pageID == page.id ? lassoTransform?.transform : nil
+        let previewedElements: [PageElement] = activeLassoTransform == nil
+            ? page.elements
+            : page.elements.map { lassoSelectedIDs.contains($0.id) ? $0.transformed(by: activeLassoTransform!) : $0 }
         let editingID = textDraft?.pageID == page.id ? textDraft?.element.id : nil
         let hasText = page.elements.contains {
             if case .text = $0 { return true }
@@ -1003,7 +1167,7 @@ struct EditorView: View {
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(page.paperFormat.color.surface)
-                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                .shadow(color: .black.opacity(0.36), radius: 9, y: 3)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("第 \(index + 1) 页")
                 .accessibilityValue(page.template.title)
@@ -1040,10 +1204,10 @@ struct EditorView: View {
                     .clipped()
             }
 
-            PageElementsView(elements: page.elements, imageURL: model.imageURL(assetID:),
+            PageElementsView(elements: previewedElements, imageURL: model.imageURL(assetID:),
                              selectedIDs: shapeSelection?.pageID == page.id ? shapeSelection?.ids ?? [] : [],
                              hiddenTextID: editingID ?? selectedText(on: page)?.id,
-                             imagePreview: transformedImage)
+                             imagePreview: transformedImage, showsTape: false)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
             if isActive {
@@ -1052,18 +1216,18 @@ struct EditorView: View {
                     initialDrawing: model.drawing(for: page.id),
                     drawingLoaded: model.isDrawingLoaded(page.id),
                     tool: tools.tool(on: page.paperFormat.color),
-                    adjustsSelection: tools.mode == .transform,
+                    adjustsSelection: isEditingCanvas && tools.mode == .transform,
                     viewportZoom: renderingZoom,
                     viewport: canvasViewport,
                     isRoll: page.paperFormat.size == .roll,
-                    fingerDrawingEnabled: settings.fingerDrawingEnabled,
+                    fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                     controller: controller,
                     onPencilTap: handlePencilTap,
                     onPencilSqueeze: { point in handlePencilSqueeze(at: point) },
                     hoverPreviewWidth: tools.mode == .eraser
                         ? tools.eraserWidth
                         : tools.settings(for: tools.kind).width,
-                    onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addElement(.shape($0), to: page.id) } : nil,
+                    onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
                     onEditText: { editText($0, on: page.id) },
@@ -1076,6 +1240,7 @@ struct EditorView: View {
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                .allowsHitTesting(isEditingCanvas)
                 .onAppear { model.ensureDrawingLoaded(page.id) }
                 .onDisappear {
                     model.capturePreview(for: page.id, pageSize: pageSize)
@@ -1104,23 +1269,30 @@ struct EditorView: View {
                 }
             }
 
-            if isActive, tools.mode == .shape {
+            if isActive, isEditingCanvas, tools.mode == .shape {
                 let pen = tools.settings(for: tools.kind)
-                ShapeDrawingSurface(kind: tools.shapeKind,
-                                    pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width)) { shape in
-                    addElement(.shape(shape), to: page.id)
+                ShapeDrawingSurface(kind: tools.shapeKind, isAutoShape: tools.isAutoShape,
+                                    elements: page.elements,
+                                    pen: PenSettings(color: pen.inkColor(on: page.paperFormat.color), width: pen.width),
+                                    onUpdate: { shape in
+                    let canvas = canvasViewport.canvas(for: page.id)
+                    model.updateElement(.shape(shape), on: page.id, undoManager: canvas?.undoManager)
+                    controller.canvas = canvas
+                    controller.bump()
+                }) { shape in
+                    addShape(shape, to: page.id)
                 }
             }
 
-            if isActive, tools.mode == .text {
+            if isActive, isEditingCanvas, tools.mode == .text {
                 textLayer(on: page, width: width)
             }
 
-            if isActive, tools.mode == .image {
+            if isActive, isEditingCanvas, tools.mode == .image {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
 
-            if isActive, tools.mode == .pdfText, let source = page.pdfSource,
+            if isActive, isEditingCanvas, tools.mode == .pdfText, let source = page.pdfSource,
                let pdfPage = PDFDocumentCache.shared.page(
                    at: model.pdfURL(assetID: source.assetID),
                    index: source.pageIndex
@@ -1138,10 +1310,14 @@ struct EditorView: View {
                     .allowsHitTesting(false)
             }
 
-            if mixedSelection?.pageID == page.id, let selection = activeMixedSelection {
-                PageLassoMoveSurface(selection: selection, onMove: { moveLassoSelection(selection, by: $0) },
-                                     onDeselect: clearPageSelection)
+            if isEditingCanvas, mixedSelection?.pageID == page.id, let selection = activeMixedSelection {
+                PageLassoMoveSurface(selection: selection, externalPreview: $lassoTransform,
+                                     onTransform: { editSelection(selection, .transform($0)) },
+                                     onColor: { editSelection(selection, .recolor($0)) }, onConvert: convertSelectionToText,
+                                     onCopy: copyMixedSelection, onDelete: { editSelection(selection, .delete) })
             }
+            pageOverlay(on: page, elements: previewedElements, isActive: isActive)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .frame(width: pageSize.width, height: pageSize.height)
         .overlay(alignment: .topTrailing) {
@@ -1160,12 +1336,47 @@ struct EditorView: View {
             let bounds = CGRect(origin: .zero, size: pageSize)
             return receiveImageDrop(providers, on: page.id, at: location, pageBounds: bounds)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: settings.scrollDirection == .vertical ? .infinity : nil)
+    }
+
+    private func pageOverlay(on page: Page, elements: [PageElement], isActive: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            if !isReadOnlyMode, page.id == currentPageID, overlayTool == .tape {
+                TapeDrawingSurface(thickness: tapeThickness, hue: tapeHue) { tape in
+                    addElement(.tape(tape), to: page.id)
+                }
+            }
+
+            TapeElementsView(elements: elements,
+                             isInteractive: isActive && (isReadOnlyMode || overlayTool != .laser),
+                             onToggle: { tape in toggleTape(tape, on: page.id) },
+                             onDelete: isReadOnlyMode ? nil : { id in deleteTape(id, on: page.id) })
+
+            if !isReadOnlyMode, page.id == currentPageID, overlayTool == .laser {
+                LaserDrawingSurface(style: laserStyle, hue: laserHue)
+            }
+        }
+    }
+
+    private func toggleTape(_ tape: TapeElement, on pageID: UUID) {
+        var updated = tape
+        updated.isRevealed.toggle()
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.updateElement(.tape(updated), on: pageID, undoManager: isReadOnlyMode ? nil : canvas?.undoManager)
+        controller.canvas = canvas
+        controller.bump()
+    }
+
+    private func deleteTape(_ id: UUID, on pageID: UUID) {
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.removeElement(id, on: pageID, undoManager: canvas?.undoManager)
+        controller.canvas = canvas
+        controller.bump()
     }
 
     private func receiveImageDrop(_ providers: [NSItemProvider], on pageID: UUID,
                                   at point: CGPoint, pageBounds: CGRect) -> Bool {
-        guard imageDrop == nil else { return false }
+        guard !isReadOnlyMode, imageDrop == nil else { return false }
         let region = canvasViewport.visibleRegion(for: pageID) ?? pageBounds
         let target = ImageInsertionTarget(pageID: pageID, region: region, previousMode: tools.mode,
                                           drop: (point, pageBounds))
@@ -1369,8 +1580,11 @@ struct EditorView: View {
             }
 
             if let draft = textDraft, draft.pageID == page.id {
-                TextBoxEditor(box: Binding(get: { textDraft?.element ?? draft.element },
-                                           set: { textDraft?.element = $0 }), formatting: textFormatting)
+                PresetTextDraftEditor(box: Binding(get: { textDraft?.element ?? draft.element }, set: { updated in
+                    var updated = updated
+                    if draft.preset != nil, updated.text.isEmpty, updated.richText == nil { updated.richText = Data() }
+                    textDraft?.element = updated
+                }), formatting: textFormatting, preset: draft.preset, paper: page.paperFormat.color)
                     .frame(width: draft.element.width)
                     .background(page.paperFormat.color.surface, in: RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.tint))
@@ -1385,9 +1599,9 @@ struct EditorView: View {
         let width = min(260, max(1, pageWidth - 20))
         let origin = CGPoint(x: min(max(0, point.x), pageWidth - width),
                              y: min(max(0, point.y), max(0, page.height(forWidth: pageWidth) - 72)))
-        let color: Color = page.paperFormat.color == .dark ? .white : .black
-        let element = TextElement(origin: origin, width: width, color: ElementColor(color.resolve(in: EnvironmentValues())))
-        textDraft = TextDraft(pageID: page.id, element: element)
+        let preset = textPreset
+        let element = preset.makeElement(origin: origin, width: width, on: page.paperFormat.color)
+        textDraft = TextDraft(pageID: page.id, element: element, preset: preset)
     }
 
     private func editText(_ box: TextElement, on pageID: UUID) {
@@ -1413,6 +1627,12 @@ struct EditorView: View {
         } else if !empty {
             addElement(.text(draft.element), to: draft.pageID)
         }
+    }
+
+    private func addShape(_ shape: ShapeElement, to pageID: UUID) {
+        var shape = shape
+        shape.applyAutoFill(settings.shapeAutoFill)
+        addElement(.shape(shape), to: pageID)
     }
 
     private func addElement(_ element: PageElement, to pageID: UUID) {
@@ -1443,13 +1663,15 @@ struct EditorView: View {
         let ink = PKDrawing(strokes: strokes)
         let bounds = ink.bounds.insetBy(dx: -12, dy: -12)
         guard bounds.width >= 4, bounds.height >= 4 else { return }
-        let image = ink.image(from: bounds, scale: 2)
+        let image = ink.literalImage(from: bounds, scale: 2)
 
         HandwritingRecognizer.recognize(in: image) { text in
             guard let text else {
                 selectionError = "没有识别到文字"
                 return
             }
+            guard activeMixedSelection == selection, let page = canvasViewport.page(for: selection.pageID),
+                  page.canvas.drawing == selection.drawing else { return }
             let box = TextElement(
                 origin: CGPoint(x: bounds.minX, y: bounds.minY),
                 width: max(bounds.width, 200),
@@ -1461,7 +1683,10 @@ struct EditorView: View {
             drawing.strokes = drawing.strokes.enumerated()
                 .filter { !selection.strokes.contains($0.offset) }
                 .map(\.element)
-            model.updateDrawing(drawing, pageID: selection.pageID)
+            let undo = page.canvas.undoManager
+            undo?.beginUndoGrouping()
+            defer { undo?.endUndoGrouping() }
+            page.applyAdjustment(drawing, actionName: "转为文本")
             addElement(.text(box), to: selection.pageID)
             clearPageSelection()
         }
@@ -1488,46 +1713,53 @@ struct EditorView: View {
             clearPageSelection()
             return
         }
-        let elements = model.pages[index].elements.filter { $0.isEnclosed(in: loop) }
-        let ids = Set(elements.compactMap { element -> UUID? in
+        mixedSelection = PageLassoSelection.enclosed(on: pageID, by: loop, elements: model.pages[index].elements,
+                                                    drawing: model.drawing(for: pageID), settings: settings)
+        let ids = Set(mixedSelection?.elements.compactMap { element -> UUID? in
             guard case .shape(let shape) = element, shape.kind.isClosed else { return nil }
             return shape.id
-        })
+        } ?? [])
         shapeSelection = ids.isEmpty ? nil : (pageID, ids)
-
-        let includesTextOrImage = elements.contains { element in
-            if case .shape = element { return false }
-            return true
-        }
-        guard includesTextOrImage else {
-            mixedSelection = nil
-            return
-        }
-        let drawing = model.drawing(for: pageID)
-        mixedSelection = PageLassoSelection(pageID: pageID, elements: elements,
-                                           strokes: drawing.strokeIndices(inside: loop.cgPath), drawing: drawing)
-        // PencilKit may finish making its own ink selection after the passive touch observer returns.
-        DispatchQueue.main.async {
-            if mixedSelection?.pageID == pageID { canvasViewport.page(for: pageID)?.clearNativeLassoSelection() }
-        }
     }
 
-    private func moveLassoSelection(_ selection: PageLassoSelection, by distance: CGSize) {
+    private enum SelectionEdit {
+        case transform(CGAffineTransform), recolor(Color), delete
+    }
+
+    private func editSelection(_ selection: PageLassoSelection, _ edit: SelectionEdit) {
         guard let page = canvasViewport.page(for: selection.pageID), page.canvas.drawing == selection.drawing,
-              activeMixedSelection == selection else {
+              activeMixedSelection == selection, let index = model.index(of: selection.pageID) else {
             clearPageSelection()
             return
         }
         let undo = page.canvas.undoManager
         undo?.beginUndoGrouping()
         defer { undo?.endUndoGrouping() }
+        let updated: [PageElement]
+        switch edit {
+        case .transform(let transform):
+            updated = selection.elements.map { $0.transformed(by: transform) }
+            page.transformLassoStrokes(selection.strokes, by: transform)
+        case .recolor(let color):
+            let elementColor = ElementColor(color.resolve(in: EnvironmentValues()))
+            updated = selection.elements.map { $0.recolored(elementColor) }
+            page.recolorSelection(selection.strokes, with: UIColor(color))
+        case .delete:
+            updated = []
+            if !selection.strokes.isEmpty {
+                var drawing = page.canvas.drawing
+                drawing.strokes = drawing.strokes.enumerated().compactMap { selection.strokes.contains($0.offset) ? nil : $0.element }
+                page.applyAdjustment(drawing, actionName: "删除选区")
+            }
+        }
         let ids = Set(selection.elements.map(\.id))
-        model.moveElements(ids, on: selection.pageID, by: distance, undoManager: undo)
-        page.moveLassoStrokes(selection.strokes, by: distance)
-        undo?.setActionName("移动套索选区")
-        mixedSelection = PageLassoSelection(pageID: selection.pageID,
-                                           elements: selection.elements.map { $0.translated(by: distance) },
-                                           strokes: selection.strokes, drawing: page.canvas.drawing)
+        let replacements = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+        let elements = model.pages[index].elements.compactMap { ids.contains($0.id) ? replacements[$0.id] : $0 }
+        model.replaceElements(elements, on: selection.pageID, undoManager: undo)
+        if case .delete = edit { clearPageSelection() } else {
+            mixedSelection = PageLassoSelection(pageID: selection.pageID, elements: updated,
+                                                strokes: selection.strokes, drawing: page.canvas.drawing)
+        }
         controller.canvas = page.canvas
         controller.bump()
     }
@@ -1986,78 +2218,19 @@ struct ColorPalette: View {
     }
 }
 
-/// 添加页面：选择纸张与插入位置。
+/// 添加页面：GoodNotes 式气泡卡片，选择纸张与插入位置。
 struct NewPageSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var template: PaperTemplate = .lined
-    @State private var position: NewPagePosition = .afterCurrent
     let onConfirm: (PaperTemplate, NewPagePosition) -> Void
     let onImportPDF: (NewPagePosition) -> Void
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("纸张") {
-                    ForEach(PaperTemplate.allCases) { option in
-                        Button {
-                            template = option
-                        } label: {
-                            HStack {
-                                Label(option.title, systemImage: option.systemImage)
-                                Spacer()
-                                if template == option { Image(systemName: "checkmark") }
-                            }
-                        }
-                        .accessibilityIdentifier("newPage.template.\(option.rawValue)")
-                    }
-                }
-
-                Section("位置") {
-                    ForEach(NewPagePosition.allCases) { option in
-                        Button {
-                            position = option
-                        } label: {
-                            HStack {
-                                Label(option.title, systemImage: option.systemImage)
-                                Spacer()
-                                if position == option { Image(systemName: "checkmark") }
-                            }
-                        }
-                        .accessibilityIdentifier("newPage.position.\(option.rawValue)")
-                    }
-                }
-
-                Section("PDF") {
-                    Button {
-                        onImportPDF(position)
-                        dismiss()
-                    } label: {
-                        Label("从 PDF 导入…", systemImage: "doc.badge.plus")
-                    }
-                    .accessibilityIdentifier("newPage.importPDF")
-                }
-            }
-            .navigationTitle("添加页面")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("添加") {
-                        onConfirm(template, position)
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("newPage.add")
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
+        NewPagePopoverView(onConfirm: onConfirm, onImportPDF: onImportPDF)
     }
 }
 
 /// 新页面的插入位置。
 enum NewPagePosition: String, CaseIterable, Identifiable {
+    case before
     case afterCurrent
     case end
 
@@ -2065,15 +2238,9 @@ enum NewPagePosition: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .afterCurrent: return "在此之后"
-        case .end: return "添加到末尾"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .afterCurrent: return "text.insert"
-        case .end: return "text.append"
+        case .before: return "在之前"
+        case .afterCurrent: return "在之后"
+        case .end: return "最后一页"
         }
     }
 }

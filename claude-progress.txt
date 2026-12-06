@@ -475,3 +475,24 @@ Inkleaf 进度日志
 - **GoodNotes 风格书架改造（#119）**：新增 `LibrarySidebarView`（宽屏 210pt 左侧文稿/收藏夹/最近删除分类栏）与 `LibraryNewMenuPopover`（蓝色「+ 新建」分组气泡菜单），网格卡片新增右上角一键收藏星标，所有打开路径统一接入 `EditorRoute` 多标签。
 - **终验结果**：`generic/platform=iOS` 真机架构编译 `BUILD SUCCEEDED`（0 错误）；全量 `InkleafTests` 149/149 通过；`GoodNotesLibraryUITests`（4/4）、`GoodNotesThreeTierBarUITests`（5/5）、`NotebookTabsUITests`（2/2）及早前集成的 `EditorSidebarUITests`（2/2）、`SearchSidebarUITests`（1/1）、`FloatingToolBarUITests`（3/3）、`MoreAndSharePopoverUITests`（2/2）均全部通过。
 - **累计进度**：`111 / 120` 已通过（全部 111 项可编码功能 100% 完成；剩余 9 项 #35 #37 #39 #47 #48 #49 #71 #94 #104 均为真实 iPad / Apple Pencil / 相机 / iCloud / 240fps 硬件验收项）。
+
+## 2026-12-06 · GoodNotes 真机视觉与全工具深度对齐（#121–#128）
+
+- **书写工具真实手感与可自定义槽位（#121 #122）**：
+  - 钢笔改用压感笔锋（`.fountainPen`）、圆珠笔改用均匀等线宽（`.monoline`）、新增压感画笔（`.brush`），二次点击激活画笔弹出参数调节；
+  - 荧光笔独立为一级主工具（`tool.marker`），配备专属 3 档宽槽（12/20/32 pt）、柔和荧光色槽与「绘制直线」水平吸附开关；画笔与荧光笔均支持二次点击已选中粗细/颜色槽弹出滑杆或色盘修改预设并持久化（`ToolSlotPopoverView`）；
+  - 橡皮擦新增「自动取消选择（抬手自动切回上一支笔）」、实时圆形擦除光标与快捷清空本页。
+- **智能形状与混合套索（#123）**：
+  - 免预选一笔手绘直线/矩形/椭圆/三角形自动拟合成形（`ShapeFitter`），支持「自动填充半透明底色」与点击已有图形拖拽控制点微调；
+  - 套索圈选松手即带外接框缩放/旋转手柄与轻点操作菜单（删除/拷贝/复制/变色），并支持手写/文本/图片选区过滤。
+- **真机深蓝三层顶栏、深炭灰画布与阅读/教学神器（#124 #125）**：
+  - 对齐 iPad Pro 真机《近世代数引论》配色：Row 1 `#1A2D48` 深海军蓝标签栏（含状态栏一体同色、激活标签 `⌄` 信息与就地重命名气泡）、Row 2 `#234B7C` 皇家蓝底纯白图标主工具栏 + `#7CC4F8` 天蓝实心选中块、左区新增阅读↔编辑模式切换按钮、`#1C1D20` 深炭灰画布背景；
+  - 文本框 `[T]` 未落笔即展示字号/字体/颜色预设条（`TextPresetBarView`）；新增激光笔（发光轨迹自动淡出）与遮挡背诵胶带（`LaserAndTapeOverlayView`，轻点半透明揭开对答案、持久化可撤销）。
+- **跟手新纸张虚影页、PDF 尺寸继承与插页气泡（#126）**：
+  - 横向末页左拉时右侧实时跟手滑出等比例半透明「新纸张虚影页」（正中蓝底 `+`），松手平滑落位成新页；PDF 页后加纸张页自动继承该 PDF 页宽高比；
+  - 右上角「添加页面」升级为「在之前 / 在之后 / 最后一页 + 5 种纸张真实微缩图」气泡（`NewPagePopoverView`）；翻页浮现页码胶囊；更多菜单新增拉动加页开关与左右手撤销重做换边联动（`EditorLayoutSettings`）。
+- **页面边栏快捷菜单/批量管理与书架 PDF 真实封面（#127 #128）**：
+  - 页面边栏每张缩略图右下角新增 `⌄` 快捷菜单（之前/之后插页、复制、旋转、书签、删页）与多选模式底部批量旋转/删除；
+  - 书架异步渲染并缓存 PDF 第 1 页真实缩略图作为立体书本封面（`PDFCoverThumbnailView`），升级内缩圆角悬浮分类侧栏并净化顶栏重复按钮。
+- **终验结果**：`generic/platform=iOS` 真机架构编译 `BUILD SUCCEEDED`（0 错误）；集成全量单元测试 `InkleafTests` 168/168 通过（0 失败）；`PenSlotsAndEraserUITests`（5/5）、`ChromeLaserTapeUITests`（4/4）、`SmartShapeAndLassoUITests`（2/2）、`GhostPullAndNewPageUITests`（2/2）、`SidebarBatchAndPDFCoverUITests`（2/2）共 15/15 端到端 UI 测试全部通过。
+- **累计进度**：`119 / 128` 已通过（全部 119 项可编码功能 100% 完成；剩余 9 项 #35 #37 #39 #47 #48 #49 #71 #94 #104 均为真实物理硬件验收项）。
