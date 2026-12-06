@@ -37,18 +37,35 @@ enum LibrarySidebarSection: String, CaseIterable, Identifiable {
 ///
 /// 只负责一级分类切换与设置入口，具体内容仍由 `LibraryView` 渲染，
 /// 因此不会与现有 NavigationStack、面包屑和文件夹跳转产生嵌套冲突。
+/// 视觉上是一张四周留白、18 pt 圆角的悬浮卡片，不再紧贴窗口边缘。
 struct LibrarySidebarView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var selection: LibrarySidebarSection
     var onOpenSettings: () -> Void
 
+    private var selectedTint: Color {
+        colorScheme == .dark ? Color(red: 0.55, green: 0.78, blue: 0.70) : .accentColor
+    }
+
     var body: some View {
+        card
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .padding(.vertical, 12)
+            .frame(width: 210)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("library.sidebar")
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("书架")
                 .font(.title3.weight(.bold))
                 .foregroundStyle(.primary)
-                .padding(.horizontal, 18)
-                .padding(.top, 18)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 8)
 
             ForEach(LibrarySidebarSection.allCases) { section in
                 sidebarButton(section)
@@ -57,7 +74,7 @@ struct LibrarySidebarView: View {
             Spacer(minLength: 16)
 
             Divider()
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
 
             Button(action: onOpenSettings) {
                 Label("设置", systemImage: "gearshape")
@@ -65,24 +82,17 @@ struct LibrarySidebarView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .contentShape(RoundedRectangle(cornerRadius: 11))
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
-            .padding(.bottom, 14)
-            .accessibilityIdentifier("library.settings")
+            .padding(.bottom, 12)
+            .accessibilityIdentifier("library.sidebar.settings")
         }
-        .frame(width: 210)
+        .padding(.bottom, 4)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(sidebarBackground)
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.06))
-                .frame(width: 1)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("library.sidebar")
+        .background(cardBackground)
     }
 
     // MARK: - 子视图
@@ -100,14 +110,14 @@ struct LibrarySidebarView: View {
                     .font(.subheadline.weight(isSelected ? .semibold : .regular))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isSelected ? Color.accentColor : Color.primary.opacity(0.78))
+            .foregroundStyle(isSelected ? selectedTint : Color.primary.opacity(0.78))
             .padding(.horizontal, 12)
             .frame(height: 40)
             .background {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+                Capsule(style: .continuous)
+                    .fill(isSelected ? selectedTint.opacity(0.16) : Color.clear)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
@@ -115,15 +125,20 @@ struct LibrarySidebarView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var sidebarBackground: some View {
-        LinearGradient(
-            colors: [
-                Color(uiColor: .secondarySystemBackground),
-                Color(uiColor: .systemBackground)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(
+                Color(uiColor: UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                        ? UIColor(red: 0.110, green: 0.118, blue: 0.133, alpha: 1)
+                        : UIColor(red: 0.957, green: 0.961, blue: 0.969, alpha: 1)
+                })
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.6)
+            }
+            .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 3)
     }
 }
 
