@@ -960,15 +960,29 @@ struct EditorView: View {
         }
     }
 
+    /// 单指手势用于画布元素（如套索选区拖拽、几何形状、胶带、激光笔、PDF 选字、已选中文本/图片）时，
+    /// 页面平移改为要求双指，同时始终保留双指捏合缩放与双指滚动（对齐 GoodNotes 全工具模式体验）。
+    private var singleFingerOverlayActive: Bool {
+        guard !isReadOnlyMode else { return false }
+        return overlayTool != nil || tools.mode == .transform || tools.mode == .shape
+            || tools.mode == .pdfText || textSelection != nil
+            || selectedImage != nil || activeMixedSelection != nil
+    }
+
+    private func lastHorizontalPaperSize(in size: CGSize) -> CGSize? {
+        guard settings.scrollDirection == .horizontal, let last = model.pages.last else { return nil }
+        let width = horizontalPageWidth(for: last, in: size)
+        return CGSize(width: width, height: last.height(forWidth: width))
+    }
+
     private var pagesScrollView: some View {
         GeometryReader { geometry in
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                            historyController: !isReadOnlyMode && textDraft == nil ? controller : nil,
                            scrollDirection: settings.scrollDirection,
-                           scrollEnabled: isReadOnlyMode || (overlayTool == nil && tools.mode != .transform
-                               && tools.mode != .shape && tools.mode != .pdfText && textSelection == nil
-                               && selectedImage == nil && activeMixedSelection == nil),
+                           requiresTwoFingerPan: singleFingerOverlayActive,
                            fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
+                           lastPagePaperSize: lastHorizontalPaperSize(in: geometry.size),
                            pageCount: model.pages.count,
                            currentPageNumber: currentPageIndex + 1,
                            onThreeFingerSwipeDown: {
@@ -1025,11 +1039,28 @@ struct EditorView: View {
             }
             .padding(.vertical, 16)
         case .horizontal:
+            let activePageID = scrollPageID ?? model.currentPageID
             LazyHStack(spacing: 0) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                    pageView(page: page, index: index, width: horizontalPageWidth(for: page, in: size))
-                        .reportEditorPageFrame(page.id)
-                        .frame(width: max(1, size.width), height: max(1, size.height))
+                    let paperWidth = horizontalPageWidth(for: page, in: size)
+                    let paperSize = CGSize(width: paperWidth, height: page.height(forWidth: paperWidth))
+                    HorizontalPageZoomContainer(
+                        pageID: page.id,
+                        isCurrentPage: activePageID == page.id,
+                        paperSize: paperSize,
+                        requiresTwoFingerPan: singleFingerOverlayActive,
+                        fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
+                        canvasViewport: canvasViewport,
+                        onZoomChanged: { scale in
+                            if (scrollPageID ?? model.currentPageID) == page.id {
+                                zoom = scale
+                            }
+                        }
+                    ) {
+                        pageView(page: page, index: index, width: paperWidth)
+                    }
+                    .frame(width: max(1, size.width), height: max(1, size.height))
+                    .reportEditorPageFrame(page.id)
                 }
             }
         }
@@ -1286,7 +1317,6 @@ struct EditorView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .frame(width: pageSize.width, height: pageSize.height)
-        .reportEditorPaperFrame(page.id)
         .overlay(alignment: .topTrailing) {
             if model.isBookmarked(page.id) {
                 Image(systemName: "bookmark.fill")
@@ -1303,7 +1333,7 @@ struct EditorView: View {
             let bounds = CGRect(origin: .zero, size: pageSize)
             return receiveImageDrop(providers, on: page.id, at: location, pageBounds: bounds)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: settings.scrollDirection == .vertical ? .infinity : nil)
     }
 
     private func pageOverlay(on page: Page, elements: [PageElement], isActive: Bool) -> some View {
