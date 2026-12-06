@@ -4,48 +4,67 @@ import UniformTypeIdentifiers
 /// 书架页面：文件夹导航、笔记本网格、排序、收藏、最近删除。
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var library
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// 当前文件夹；nil 表示根目录。
     var folderID: UUID? = nil
     var isFavoritesScope: Bool = false
 
     @State private var showingNewNotebook = false
     @State private var showingNewFolder = false
+    @State private var showingNewMenu = false
     @State private var newFolderName = ""
     @State private var searchText = ""
     @State private var showingSettings = false
     @State private var showingImporter = false
     @State private var importFailed = false
+    @State private var sidebarSection: LibrarySidebarSection = .documents
     @AppStorage("library.listView") private var isListView = false
 
+    /// 宽屏 iPad 书架根目录显示 GoodNotes 风格左侧分类栏。
+    /// 收藏夹独立页面（从收藏区“全部”进入）保持原有的整页浏览方式。
+    private var showsSidebar: Bool {
+        folderID == nil && !isFavoritesScope && horizontalSizeClass == .regular
+    }
+
+    private var isFavoritesContent: Bool {
+        isFavoritesScope || (showsSidebar && sidebarSection == .favorites)
+    }
+
+    private var isTrashContent: Bool {
+        showsSidebar && sidebarSection == .trash
+    }
+
     private var currentFolders: [Folder] {
-        isFavoritesScope ? [] : library.subfolders(in: folderID)
+        isFavoritesContent || isTrashContent ? [] : library.subfolders(in: folderID)
     }
 
     private var currentNotebooks: [Notebook] {
-        isFavoritesScope ? library.favorites : library.notebooks(in: folderID)
+        isFavoritesContent ? library.favorites : library.notebooks(in: folderID)
     }
 
     private var title: String {
-        if isFavoritesScope { return "收藏" }
+        if isTrashContent { return "最近删除" }
+        if isFavoritesContent { return "收藏" }
         if let folder = folderID.flatMap({ library.folder(id: $0) }) { return folder.name }
         return "书架"
     }
 
     var body: some View {
         Group {
-            if showsSearch {
-                shelfContent
-                    .searchable(
-                        text: $searchText,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "搜索名称或内容"
-                    )
+            if showsSidebar {
+                HStack(spacing: 0) {
+                    LibrarySidebarView(selection: $sidebarSection) {
+                        showingSettings = true
+                    }
+
+                    mainContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else {
-                shelfContent
+                mainContent
             }
         }
         .navigationTitle(title)
-        .accessibilityIdentifier("library.shelf")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -60,7 +79,7 @@ struct LibraryView: View {
 
                 sortMenu
 
-                if !isFavoritesScope {
+                if !isFavoritesContent {
                     Button {
                         newFolderName = ""
                         showingNewFolder = true
@@ -70,12 +89,22 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library.newFolder")
                 }
 
+                // 保留既有自动化入口：直接打开新建笔记本。
                 Button {
                     showingNewNotebook = true
                 } label: {
-                    Label("新建笔记本", systemImage: "plus")
+                    Label("新建笔记本", systemImage: "square.and.pencil")
                 }
                 .accessibilityIdentifier("library.newNotebook")
+
+                Button {
+                    showingImporter = true
+                } label: {
+                    Label("导入", systemImage: "square.and.arrow.down")
+                }
+                .accessibilityIdentifier("library.import")
+
+                newMenuButton
             }
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink {
@@ -85,21 +114,15 @@ struct LibraryView: View {
                 }
                 .accessibilityIdentifier("library.trash")
             }
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    showingSettings = true
-                } label: {
-                    Label("设置", systemImage: "gearshape")
+            if !showsSidebar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingSettings = true
+                    } label: {
+                        Label("设置", systemImage: "gearshape")
+                    }
+                    .accessibilityIdentifier("library.settings")
                 }
-                .accessibilityIdentifier("library.settings")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    showingImporter = true
-                } label: {
-                    Label("导入", systemImage: "square.and.arrow.down")
-                }
-                .accessibilityIdentifier("library.import")
             }
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf, .folder]) { result in
@@ -137,11 +160,66 @@ struct LibraryView: View {
         }
     }
 
+    // MARK: 主区
+
+    @ViewBuilder
+    private var mainContent: some View {
+        if isTrashContent {
+            TrashView(embedded: true)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("library.shelf")
+        } else if showsSearch {
+            shelfContent
+                .searchable(
+                    text: $searchText,
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "搜索名称或内容"
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("library.shelf")
+        } else {
+            shelfContent
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("library.shelf")
+        }
+    }
+
+    /// GoodNotes 蓝色「+ 新建」胶囊按钮。
+    private var newMenuButton: some View {
+        Button {
+            showingNewMenu = true
+        } label: {
+            Label("新建", systemImage: "plus")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(
+                    Color(red: 0.20, green: 0.43, blue: 0.95).gradient,
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("新建")
+        .accessibilityIdentifier("library.newMenu")
+        .popover(isPresented: $showingNewMenu, arrowEdge: .top) {
+            LibraryNewMenuPopover(
+                onCreateNotebook: { showingNewNotebook = true },
+                onCreateFolder: {
+                    newFolderName = ""
+                    showingNewFolder = true
+                },
+                onImport: { showingImporter = true }
+            )
+        }
+    }
+
     // MARK: 书架内容
 
-    /// 只有书架根目录提供跨文件夹的名称搜索；子文件夹与“收藏”页保持原有浏览方式。
+    /// 只有书架根目录（文稿分类）提供跨文件夹的名称搜索；子文件夹、收藏与回收站保持原有浏览方式。
     private var showsSearch: Bool {
-        folderID == nil && !isFavoritesScope
+        folderID == nil && !isFavoritesContent && !isTrashContent
     }
 
     private var isSearching: Bool {
@@ -151,14 +229,14 @@ struct LibraryView: View {
     private var shelfContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if !isFavoritesScope, folderID != nil, !isSearching {
+                if !isFavoritesContent, folderID != nil, !isSearching {
                     breadcrumbRow
                 }
 
                 if isSearching {
                     searchResultList
                 } else {
-                    if !isFavoritesScope, folderID == nil, !library.favorites.isEmpty {
+                    if !isFavoritesContent, folderID == nil, !library.favorites.isEmpty {
                         favoriteStrip
                     }
 
@@ -392,12 +470,12 @@ struct LibraryView: View {
             Label {
                 Text(emptyTitle)
             } icon: {
-                Image(systemName: isFavoritesScope ? "star" : "books.vertical")
+                Image(systemName: isFavoritesContent ? "star" : "books.vertical")
             }
         } description: {
             Text(emptyMessage)
         } actions: {
-            if !isFavoritesScope {
+            if !isFavoritesContent {
                 Button("新建笔记本") {
                     showingNewNotebook = true
                 }
@@ -410,13 +488,13 @@ struct LibraryView: View {
     }
 
     private var emptyTitle: String {
-        if isFavoritesScope { return "还没有收藏" }
+        if isFavoritesContent { return "还没有收藏" }
         return folderID == nil ? "还没有笔记本" : "这个文件夹是空的"
     }
 
     private var emptyMessage: String {
-        if isFavoritesScope {
-            return "点笔记本右上角的「…」菜单，选择“收藏”，就会出现在这里。"
+        if isFavoritesContent {
+            return "点笔记本卡片右上角的星标，就会出现在这里。"
         }
         return "点右上角的 + 新建一个笔记本，开始你的第一篇手写笔记。"
     }
@@ -429,14 +507,6 @@ struct LibraryView: View {
                         HStack(spacing: 14) {
                             CoverView(cover: notebook.cover)
                                 .frame(width: 44, height: 58)
-                                .overlay(alignment: .topTrailing) {
-                                    if notebook.isFavorite {
-                                        Image(systemName: "star.fill")
-                                            .font(.system(size: 8))
-                                            .foregroundStyle(.yellow)
-                                            .padding(2)
-                                    }
-                                }
 
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(notebook.name)
@@ -458,6 +528,7 @@ struct LibraryView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("library.notebook.\(notebook.name)")
 
+                    FavoriteStarButton(notebook: notebook)
                     NotebookMenu(notebook: notebook)
                 }
                 .padding(.vertical, 8)
@@ -475,7 +546,7 @@ struct LibraryView: View {
             spacing: 24
         ) {
             ForEach(currentNotebooks) { notebook in
-                HStack(alignment: .top, spacing: 4) {
+                ZStack(alignment: .topTrailing) {
                     NavigationLink(value: notebook) {
                         NotebookCell(notebook: notebook)
                     }
@@ -487,10 +558,45 @@ struct LibraryView: View {
                     )
                     .accessibilityIdentifier("library.notebook.\(notebook.name)")
 
-                    NotebookMenu(notebook: notebook)
+                    HStack(spacing: 2) {
+                        NotebookMenu(notebook: notebook)
+                        FavoriteStarButton(notebook: notebook)
+                    }
+                    .padding(8)
                 }
             }
         }
+    }
+}
+
+/// 卡片右上角的一键收藏星标：空心表示未收藏，实心金黄色表示已收藏。
+struct FavoriteStarButton: View {
+    let notebook: Notebook
+    @Environment(LibraryModel.self) private var library
+
+    private var isFavorite: Bool {
+        library.notebooks.first(where: { $0.id == notebook.id })?.isFavorite ?? notebook.isFavorite
+    }
+
+    var body: some View {
+        Button {
+            library.toggleFavorite(id: notebook.id)
+        } label: {
+            Image(systemName: isFavorite ? "star.fill" : "star")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isFavorite ? Color.yellow : Color.primary.opacity(0.62))
+                .frame(width: 30, height: 30)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.black.opacity(0.08))
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isFavorite ? "取消收藏 \(notebook.name)" : "收藏 \(notebook.name)")
+        .accessibilityAddTraits(isFavorite ? .isSelected : [])
+        .accessibilityIdentifier("library.favorite.\(notebook.name)")
     }
 }
 
@@ -499,28 +605,23 @@ struct NotebookCell: View {
     let notebook: Notebook
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             CoverView(cover: notebook.cover)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .overlay(alignment: .topTrailing) {
-                    if notebook.isFavorite {
-                        Image(systemName: "star.fill")
-                            .font(.caption)
-                            .foregroundStyle(.yellow)
-                            .padding(6)
-                            .background(.thinMaterial, in: Circle())
-                            .padding(6)
-                    }
-                }
+                .shadow(color: .black.opacity(0.16), radius: 7, x: 0, y: 4)
 
             Text(notebook.name)
                 .font(.headline)
-                .lineLimit(1)
+                .lineLimit(2)
                 .foregroundStyle(.primary)
 
-            Text(notebook.modifiedAt, format: .dateTime.month().day().hour().minute())
+            Text("\(notebook.pageCount) 页")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            Text(notebook.modifiedAt, format: .dateTime.year().month().day().hour().minute())
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
         }
     }
 }

@@ -3,33 +3,21 @@ import SwiftUI
 /// 「最近删除」页面：恢复或永久删除笔记本。
 struct TrashView: View {
     @Environment(LibraryModel.self) private var library
-    @Environment(\.dismiss) private var dismiss
+    /// 嵌入书架左侧分类栏右侧时，不再重复声明导航标题。
+    var embedded: Bool = false
     @State private var pendingPermanentDelete: TrashedNotebook?
     @State private var showingEmptyConfirm = false
 
     var body: some View {
         Group {
-            if library.trash.isEmpty {
-                ContentUnavailableView(
-                    "最近删除为空",
-                    systemImage: "trash",
-                    description: Text("删除的笔记本会在这里保留 \(LibraryModel.trashRetentionDays) 天。")
-                )
-                .accessibilityIdentifier("trash.empty")
+            if embedded {
+                trashContent
             } else {
-                List {
-                    Section {
-                        ForEach(library.trash) { item in
-                            row(item)
-                        }
-                    } footer: {
-                        Text("删除的笔记本最多保留 \(LibraryModel.trashRetentionDays) 天，到期后自动清除。")
-                    }
-                }
+                trashContent
+                    .navigationTitle("最近删除")
+                    .navigationBarTitleDisplayMode(.inline)
             }
         }
-        .navigationTitle("最近删除")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !library.trash.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -62,6 +50,29 @@ struct TrashView: View {
             }
         } message: {
             Text("此操作不可撤销。")
+        }
+    }
+
+    private var trashContent: some View {
+        Group {
+            if library.trash.isEmpty {
+                ContentUnavailableView(
+                    "最近删除为空",
+                    systemImage: "trash",
+                    description: Text("删除的笔记本会在这里保留 \(LibraryModel.trashRetentionDays) 天。")
+                )
+                .accessibilityIdentifier("trash.empty")
+            } else {
+                List {
+                    Section {
+                        ForEach(library.trash) { item in
+                            row(item)
+                        }
+                    } footer: {
+                        Text("删除的笔记本最多保留 \(LibraryModel.trashRetentionDays) 天，到期后自动清除。")
+                    }
+                }
+            }
         }
     }
 
