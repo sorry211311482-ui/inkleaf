@@ -13,6 +13,7 @@ Inkleaf/
   Elements/     文本框、图片、形状等非笔迹元素
   PDF/          PDF 导入、渲染、文字提取（PDFKit）
   Search/       索引与查找（含 Vision 手写识别）
+  AI/           原生 AI 侧边栏、多模型流式客户端、Keychain 凭证、Markdown/LaTeX 渲染与笔记桥接
   Export/       PDF / 图片 / 原生格式导出、打印
   Storage/      文档模型、读写、自动保存、迁移
   Settings/     用户设置（@AppStorage）
@@ -37,6 +38,7 @@ pages/<pageID>.json  页面：纸张模板/颜色/尺寸、元素列表、可选
 pages/<pageID>.drawing   PKDrawing.dataRepresentation()
 assets/              插入的图片、导入的 PDF 原件
 thumbs/              缩略图缓存（可随时重建）
+ai_sessions.json     该笔记本独立的 AI 对话历史（可选，损坏笔记本只读时不写入）
 ```
 
 - 文件夹与排序信息存放在 `Documents/library.json`；“最近删除”目录为 `Documents/.Trash/`。
