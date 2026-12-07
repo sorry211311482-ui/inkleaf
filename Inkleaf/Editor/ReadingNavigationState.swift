@@ -70,6 +70,18 @@ struct PDFJumpHistory: Equatable {
     var isEmpty: Bool { entries.isEmpty }
     var count: Int { entries.count }
 
+    /// 判定本次 PDF 内链/原生目录跳转是否应写入返回历史。
+    ///
+    /// 跨页跳转、当前已缩放（会重置为 100%）或纵向同页回顶确实产生可视位移时记录原位，
+    /// 避免重复点击同一页页顶制造无意义空记录。
+    static func shouldRecordOrigin(
+        _ origin: NotebookReadingPosition,
+        targetPageID: UUID,
+        verticalSamePageWillScroll: Bool
+    ) -> Bool {
+        origin.pageID != targetPageID || origin.zoomScale > 1.02 || verticalSamePageWillScroll
+    }
+
     /// 记录一次跳转前的位置。
     mutating func push(_ position: NotebookReadingPosition) {
         entries.append(position)
@@ -188,11 +200,87 @@ enum ViewportPositionMath {
         let y = offset.y.isFinite ? min(max(offset.y, minY), maxY) : minY
         return CGPoint(x: x, y: y)
     }
+
+    /// 纵向模式以 100% 对齐目标页顶部时的合法 `contentOffset.y`。
+    static func verticalTopOffsetY(
+        for pageFrame: CGRect,
+        boundsHeight: CGFloat,
+        contentHeight: CGFloat,
+        contentInset: UIEdgeInsets
+    ) -> CGFloat {
+        let minY = -contentInset.top
+        let maxY = max(minY, contentHeight + contentInset.bottom - boundsHeight)
+        return min(max(pageFrame.minY, minY), maxY)
+    }
+
+    /// 纵向模式下从当前偏移跳到目标页页顶是否会产生明显滚动位移。
+    static func verticalTopJumpMovesViewport(
+        currentOffsetY: CGFloat,
+        pageFrame: CGRect,
+        boundsHeight: CGFloat,
+        contentHeight: CGFloat,
+        contentInset: UIEdgeInsets,
+        threshold: CGFloat = 8
+    ) -> Bool {
+        let targetY = verticalTopOffsetY(
+            for: pageFrame,
+            boundsHeight: boundsHeight,
+            contentHeight: contentHeight,
+            contentInset: contentInset
+        )
+        return abs(currentOffsetY - targetY) > threshold
+    }
+
+    /// 优先选择包含视口中心轴向坐标的页面；若视口中心落在页间间隙或首尾外侧，
+    /// 再按到页面边界的距离选最近页，避免长短页混排时把仍在长页内的视口误判为相邻短页。
+    static func visiblePageID(
+        for readingPoint: CGPoint,
+        in pageFrames: [UUID: CGRect],
+        scrollDirection: ScrollDirection
+    ) -> UUID? {
+        guard !pageFrames.isEmpty else { return nil }
+        let pointCoord = scrollDirection == .vertical ? readingPoint.y : readingPoint.x
+
+        func span(_ rect: CGRect) -> (min: CGFloat, max: CGFloat, mid: CGFloat) {
+            switch scrollDirection {
+            case .vertical:
+                return (rect.minY, rect.maxY, rect.midY)
+            case .horizontal:
+                return (rect.minX, rect.maxX, rect.midX)
+            }
+        }
+
+        let containing = pageFrames.filter { _, rect in
+            let s = span(rect)
+            return pointCoord >= s.min && pointCoord <= s.max
+        }
+        if let match = containing.min(by: { lhs, rhs in
+            abs(span(lhs.value).mid - pointCoord) < abs(span(rhs.value).mid - pointCoord)
+        }) {
+            return match.key
+        }
+
+        return pageFrames.min(by: { lhs, rhs in
+            let ls = span(lhs.value)
+            let rs = span(rhs.value)
+            let lDist = pointCoord < ls.min ? (ls.min - pointCoord) : (pointCoord - ls.max)
+            let rDist = pointCoord < rs.min ? (rs.min - pointCoord) : (pointCoord - rs.max)
+            if abs(lDist - rDist) > 0.001 {
+                return lDist < rDist
+            }
+            return abs(ls.mid - pointCoord) < abs(rs.mid - pointCoord)
+        })?.key
+    }
 }
 
 /// 由 `EditorViewport` 与 `HorizontalPageZoomContainer` 弱引用实现的实时位置读取接口。
 protocol ReadingPositionReadable: AnyObject {
     func currentReadingPosition() -> NotebookReadingPosition?
+    func verticalTopJumpWillMove(to pageID: UUID) -> Bool
+}
+
+extension ReadingPositionReadable {
+    func verticalTopJumpWillMove(to pageID: UUID) -> Bool { false }
 }
 
 /// 连接 SwiftUI `EditorView` 与底层 `UIScrollView` 控制器的轻量弱引用桥接器。
@@ -222,6 +310,12 @@ final class EditorViewportPositionBridge {
 
     func recordLivePosition(_ position: NotebookReadingPosition) {
         lastCapturedPosition = position
+    }
+
+    /// 判断纵向模式跳到目标页页顶（100%）是否会导致可视位置发生实质移动。
+    func verticalTopJumpWillMove(scrollDirection: ScrollDirection, to pageID: UUID) -> Bool {
+        guard scrollDirection == .vertical else { return false }
+        return verticalReader?.verticalTopJumpWillMove(to: pageID) ?? false
     }
 
     /// 优先同步读取当前活跃 `UIScrollView` 的真实缩放与页内位置；视图尚未就绪或已拆解时退回最近稳定快照。

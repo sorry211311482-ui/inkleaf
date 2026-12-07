@@ -1996,8 +1996,16 @@ struct EditorView: View {
 
     private func performPDFJump(to targetPageID: UUID) {
         guard model.index(of: targetPageID) != nil else { return }
+        let verticalSamePageWillScroll = positionBridge.verticalTopJumpWillMove(
+            scrollDirection: settings.scrollDirection,
+            to: targetPageID
+        )
         if let origin = captureCurrentReadingPosition(),
-           origin.pageID != targetPageID || origin.zoomScale > 1.02 {
+           PDFJumpHistory.shouldRecordOrigin(
+               origin,
+               targetPageID: targetPageID,
+               verticalSamePageWillScroll: verticalSamePageWillScroll
+           ) {
             openTabs.pushJumpOrigin(origin, for: notebook.id)
         }
         scrollPageID = targetPageID

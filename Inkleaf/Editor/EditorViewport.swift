@@ -188,14 +188,17 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             pageScroll.fingerDrawingEnabled = fingerDrawingEnabled
             paperHost.rootView = content
 
-            if let restoreRequest,
-               restoreRequest.position.pageID == pageID,
-               restoreRequest.id != appliedRestoreID {
-                pendingRestoreRequest = restoreRequest
+            if let restoreRequest, restoreRequest.position.pageID == pageID {
+                if restoreRequest.id != appliedRestoreID {
+                    pendingRestoreRequest = restoreRequest
+                }
+            } else {
+                pendingRestoreRequest = nil
             }
 
             if leftCurrent {
                 positionBridge?.registerHorizontal(nil, for: pageID)
+                pendingRestoreRequest = nil
                 if pageScroll.zoomScale > 1.001 {
                     resetZoomToFit()
                 }
@@ -706,6 +709,22 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             )
         }
 
+        func verticalTopJumpWillMove(to pageID: UUID) -> Bool {
+            guard scrollDirection == .vertical,
+                  scroll.window != nil,
+                  scroll.bounds.height > 1,
+                  let frame = resolvedFrame(for: pageID)
+            else { return false }
+            if scroll.zoomScale > 1.02 { return true }
+            return ViewportPositionMath.verticalTopJumpMovesViewport(
+                currentOffsetY: scroll.contentOffset.y,
+                pageFrame: frame,
+                boundsHeight: scroll.bounds.height,
+                contentHeight: scroll.contentSize.height,
+                contentInset: scroll.contentInset
+            )
+        }
+
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
             centerDocument()
@@ -800,10 +819,19 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.alwaysBounceHorizontal = scrollDirection == .horizontal
             scroll.alwaysBounceVertical = scrollDirection == .vertical
             scroll.showsHorizontalScrollIndicator = scrollDirection != .horizontal
-            if let restoreRequest, restoreRequest.id != appliedRestoreRequestID {
-                pendingRestoreRequest = restoreRequest
-                requestedPageID = restoreRequest.position.pageID
-                pendingVerticalReanchor = false
+            var clearedObsoleteRestore = false
+            if let restoreRequest {
+                if restoreRequest.id != appliedRestoreRequestID {
+                    pendingRestoreRequest = restoreRequest
+                    requestedPageID = restoreRequest.position.pageID
+                    pendingVerticalReanchor = false
+                }
+            } else if let obsolete = pendingRestoreRequest {
+                pendingRestoreRequest = nil
+                if requestedPageID == obsolete.position.pageID {
+                    requestedPageID = nil
+                }
+                clearedObsoleteRestore = true
             }
             if pageID != bindingPageID {
                 bindingPageID = pageID
@@ -811,6 +839,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                     requestedPageID = pageID
                     pendingVerticalReanchor = false
                 }
+            } else if clearedObsoleteRestore,
+                      pendingRestoreRequest == nil,
+                      requestedPageID == nil,
+                      let pageID,
+                      pageID != visiblePageID {
+                requestedPageID = pageID
             }
             let previousExpected = visiblePageID.flatMap { self.expectedPageFrames[$0] }
             self.expectedPageFrames = expectedPageFrames
@@ -1293,15 +1327,11 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             let frames = expectedPageFrames.isEmpty ? pageFrames : expectedPageFrames
             let center = CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY)
             let reading = scroll.convert(center, to: host.view)
-            let id = frames.min(by: {
-                let first = scrollDirection == .vertical
-                    ? abs($0.value.midY - reading.y)
-                    : abs($0.value.midX - reading.x)
-                let second = scrollDirection == .vertical
-                    ? abs($1.value.midY - reading.y)
-                    : abs($1.value.midX - reading.x)
-                return first < second
-            })?.key
+            let id = ViewportPositionMath.visiblePageID(
+                for: reading,
+                in: frames,
+                scrollDirection: scrollDirection
+            )
             guard let id, id != visiblePageID else { return }
             visiblePageID = id
             DispatchQueue.main.async { [weak self] in

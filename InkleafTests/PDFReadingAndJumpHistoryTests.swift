@@ -529,4 +529,217 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         )
         XCTAssertLessThanOrEqual(viewportMidY, page5MaxY820 + 20)
     }
+
+    func testVerticalSamePagePDFJumpRecordsOriginWhenViewportWillScroll() {
+        let p1 = UUID()
+        let p2 = UUID()
+        let pageFrame = CGRect(x: 0, y: 16, width: 820, height: 1400)
+
+        // 已经在页顶附近且 100% 缩放：同页目录点击不会移动视口，不产生冗余记录。
+        let atTopWillMove = ViewportPositionMath.verticalTopJumpMovesViewport(
+            currentOffsetY: 18,
+            pageFrame: pageFrame,
+            boundsHeight: 800,
+            contentHeight: 2800,
+            contentInset: .zero
+        )
+        XCTAssertFalse(atTopWillMove)
+        XCTAssertFalse(
+            PDFJumpHistory.shouldRecordOrigin(
+                NotebookReadingPosition(pageID: p1, zoomScale: 1.0, normalizedCenter: CGPoint(x: 0.5, y: 0.28)),
+                targetPageID: p1,
+                verticalSamePageWillScroll: atTopWillMove
+            )
+        )
+
+        // 纵向 100% 已滚到同一页下方：点击同页目录或内链会回顶，必须记录原位以便一键返回。
+        let scrolledDownWillMove = ViewportPositionMath.verticalTopJumpMovesViewport(
+            currentOffsetY: 560,
+            pageFrame: pageFrame,
+            boundsHeight: 800,
+            contentHeight: 2800,
+            contentInset: .zero
+        )
+        XCTAssertTrue(scrolledDownWillMove)
+        XCTAssertTrue(
+            PDFJumpHistory.shouldRecordOrigin(
+                NotebookReadingPosition(pageID: p1, zoomScale: 1.0, normalizedCenter: CGPoint(x: 0.5, y: 0.68)),
+                targetPageID: p1,
+                verticalSamePageWillScroll: scrolledDownWillMove
+            )
+        )
+
+        // 跨页跳转或放大状态下同页跳转始终记录。
+        XCTAssertTrue(
+            PDFJumpHistory.shouldRecordOrigin(
+                NotebookReadingPosition(pageID: p1),
+                targetPageID: p2,
+                verticalSamePageWillScroll: false
+            )
+        )
+        XCTAssertTrue(
+            PDFJumpHistory.shouldRecordOrigin(
+                NotebookReadingPosition(pageID: p1, zoomScale: 2.0),
+                targetPageID: p1,
+                verticalSamePageWillScroll: false
+            )
+        )
+    }
+
+    func testVisiblePagePrefersContainingTallPageOverCloserShortNeighborMidpoint() {
+        let tallRollPage = UUID()
+        let shortPage = UUID()
+        let frames: [UUID: CGRect] = [
+            tallRollPage: CGRect(x: 0, y: 16, width: 820, height: 4000),
+            shortPage: CGRect(x: 0, y: 4034, width: 820, height: 900)
+        ]
+
+        // 视口中心在 y=3600（仍在长页内 416pt，但距短页中点 4484 比长页中点 2016 更近）：必须判为长页。
+        XCTAssertEqual(
+            ViewportPositionMath.visiblePageID(
+                for: CGPoint(x: 410, y: 3600),
+                in: frames,
+                scrollDirection: .vertical
+            ),
+            tallRollPage
+        )
+
+        // 落在页间 18pt 间隙时按到页面边界的距离判最近页。
+        XCTAssertEqual(
+            ViewportPositionMath.visiblePageID(
+                for: CGPoint(x: 410, y: 4020),
+                in: frames,
+                scrollDirection: .vertical
+            ),
+            tallRollPage
+        )
+        XCTAssertEqual(
+            ViewportPositionMath.visiblePageID(
+                for: CGPoint(x: 410, y: 4030),
+                in: frames,
+                scrollDirection: .vertical
+            ),
+            shortPage
+        )
+    }
+
+    @MainActor
+    func testClearedRestoreRequestIsNotAppliedAfterSwitchingTargetPage() throws {
+        let p1 = UUID()
+        let p2 = UUID()
+        let p3 = UUID()
+        let pageIDs = [p1, p2, p3]
+        let width: CGFloat = 820
+        let height: CGFloat = 960
+        let expected: [UUID: CGRect] = [
+            p1: CGRect(x: 0, y: 0, width: width, height: height),
+            p2: CGRect(x: width, y: 0, width: width, height: height),
+            p3: CGRect(x: width * 2, y: 0, width: width, height: height)
+        ]
+
+        let makeContent: () -> AnyView = {
+            AnyView(
+                LazyHStack(spacing: 0) {
+                    ForEach(pageIDs, id: \.self) { id in
+                        Color.white
+                            .frame(width: width, height: height)
+                            .reportEditorPageFrame(id)
+                    }
+                }
+            )
+        }
+
+        // 先在未挂入 window（布局未就绪）时下发一个指向 p3 的恢复请求。
+        let controller = EditorViewport<AnyView>.Controller(
+            content: makeContent(),
+            scrollDirection: .horizontal
+        )
+        let staleRestore = ViewportRestoreRequest(position: NotebookReadingPosition(
+            pageID: p3,
+            zoomScale: 2.5,
+            normalizedCenter: CGPoint(x: 0.7, y: 0.7)
+        ))
+        controller.update(
+            content: makeContent(),
+            pageID: p3,
+            scrollDirection: .horizontal,
+            requiresTwoFingerPan: false,
+            fingerDrawingEnabled: false,
+            lastPagePaperSize: nil,
+            pageCount: 3,
+            currentPageNumber: 3,
+            expectedPageFrames: expected,
+            restoreRequest: staleRestore,
+            pullToAddEnabled: false,
+            floatingPageNumberEnabled: false,
+            onThreeFingerSwipeDown: nil
+        )
+
+        // 在旧恢复请求真正应用前，SwiftUI 已切到 p2 并清空 restoreRequest。
+        controller.update(
+            content: makeContent(),
+            pageID: p2,
+            scrollDirection: .horizontal,
+            requiresTwoFingerPan: false,
+            fingerDrawingEnabled: false,
+            lastPagePaperSize: nil,
+            pageCount: 3,
+            currentPageNumber: 2,
+            expectedPageFrames: expected,
+            restoreRequest: nil,
+            pullToAddEnabled: false,
+            floatingPageNumberEnabled: false,
+            onThreeFingerSwipeDown: nil
+        )
+
+        // 挂载布局生效后，视口应落在 p2，绝不能再应用已清空的 p3 恢复请求。
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        controller.view.frame = window.bounds
+        controller.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        controller.view.layoutIfNeeded()
+
+        let scroll = try XCTUnwrap(controller.view as? UIScrollView)
+        XCTAssertEqual(scroll.contentOffset.x, width, accuracy: 2.0,
+                       "清空旧恢复请求并切到第 2 页后，视口应停在第 2 页而非旧的第 3 页，offset=\(scroll.contentOffset)")
+
+        // 同时验证横向内层容器也会在 restoreRequest 变 nil 时撤销尚未应用的旧缩放请求。
+        let inner = HorizontalPageZoomContainer<AnyView>.Controller(
+            pageID: p2,
+            content: AnyView(Color.white.frame(width: 680, height: 900))
+        )
+        let innerRestore = ViewportRestoreRequest(position: NotebookReadingPosition(
+            pageID: p2,
+            zoomScale: 3.0,
+            normalizedCenter: CGPoint(x: 0.8, y: 0.8)
+        ))
+        inner.update(
+            pageID: p2,
+            content: AnyView(Color.white.frame(width: 680, height: 900)),
+            isCurrentPage: true,
+            paperSize: CGSize(width: 680, height: 900),
+            requiresTwoFingerPan: false,
+            fingerDrawingEnabled: false,
+            restoreRequest: innerRestore
+        )
+        inner.update(
+            pageID: p2,
+            content: AnyView(Color.white.frame(width: 680, height: 900)),
+            isCurrentPage: true,
+            paperSize: CGSize(width: 680, height: 900),
+            requiresTwoFingerPan: false,
+            fingerDrawingEnabled: false,
+            restoreRequest: nil
+        )
+        let innerWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+        innerWindow.rootViewController = inner
+        innerWindow.makeKeyAndVisible()
+        inner.view.frame = innerWindow.bounds
+        inner.view.layoutIfNeeded()
+        let innerScroll = try XCTUnwrap(inner.view as? UIScrollView)
+        XCTAssertEqual(innerScroll.zoomScale, 1.0, accuracy: 0.01,
+                       "横向内层在 restoreRequest 置空后不应继续应用废弃缩放请求")
+    }
 }
