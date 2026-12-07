@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import PDFKit
+import PencilKit
 
 /// 当前笔记本内的文本查找：文本框内容 + PDF 页面文字。
 enum FindIndexer {
@@ -78,5 +79,64 @@ enum FindIndexer {
     private static func viewPageSize(for page: Page, width: CGFloat) -> CGSize? {
         guard page.pdfSource != nil, width > 0 else { return nil }
         return CGSize(width: width, height: width / max(0.0001, page.effectiveAspectRatio))
+    }
+
+    // MARK: - 手写索引
+
+    /// 从持久化索引里找手写 OCR 命中。
+    ///
+    /// 手写没有可靠的文本坐标，因此只返回页级命中（`kind == .page`、零矩形），
+    /// 文本框 / PDF 文字仍由 `matches` 返回精确高亮。已加载页会用当前笔迹指纹
+    /// 校验，笔迹改动后、OCR 完成前的旧结果会被跳过；页面不存在时同样跳过。
+    static func handwritingMatches(
+        query: String,
+        pages: [Page],
+        index: NotebookTextIndex?,
+        drawings: [UUID: PKDrawing],
+        excluding precisePageIDs: Set<UUID> = []
+    ) -> [FindMatch] {
+        guard let index else { return [] }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let pageIDs = Set(pages.map(\.id))
+        var results: [FindMatch] = []
+
+        if let states = index.pages {
+            for state in states {
+                guard pageIDs.contains(state.pageID),
+                      !precisePageIDs.contains(state.pageID),
+                      !state.handwriting.isEmpty,
+                      state.handwriting.localizedCaseInsensitiveContains(trimmed)
+                else { continue }
+                if let drawing = drawings[state.pageID] {
+                    let signature = NotebookTextIndexStore.drawingSignature(for: drawing)
+                    guard state.drawingSignature == signature,
+                          state.ocrSignature == signature
+                    else { continue }
+                }
+                results.append(FindMatch(
+                    pageID: state.pageID,
+                    rect: .zero,
+                    kind: .page,
+                    contextText: state.handwriting
+                ))
+            }
+            return results
+        }
+
+        // 旧版索引没有每页状态：手写与文字混在合并条目里，只能按页命中。
+        for entry in index.entries {
+            guard pageIDs.contains(entry.pageID),
+                  !precisePageIDs.contains(entry.pageID),
+                  entry.text.localizedCaseInsensitiveContains(trimmed)
+            else { continue }
+            results.append(FindMatch(
+                pageID: entry.pageID,
+                rect: .zero,
+                kind: .page,
+                contextText: entry.text
+            ))
+        }
+        return results
     }
 }

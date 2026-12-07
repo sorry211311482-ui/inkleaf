@@ -132,7 +132,11 @@ enum SearchResultBuilder {
             let page = pages[pageIndex]
 
             let snippet: String
-            if let textElement = textElement(for: match, in: page) {
+            if let context = match.contextText {
+                // 手写 OCR 命中：用识别文本生成摘要，页面级定位。
+                snippet = SearchSnippet.extract(from: context, matching: trimmed)
+            } else if match.kind == .precise,
+                      let textElement = textElement(for: match, in: page) {
                 snippet = SearchSnippet.extract(from: textElement.text, matching: trimmed)
             } else if let source = page.pdfSource,
                       let url = pdfURL?(source.assetID),

@@ -376,6 +376,9 @@ final class LibraryModel {
     }
 
     /// 按内容搜索：文本框文字、PDF 文字与手写 OCR 索引。
+    ///
+    /// 命中页会对照当前 `notebook.json` 校验：页面被删除后不再返回，排序后的页码
+    /// 以当前文档顺序为准，避免打开已删除页或显示旧页码。
     func searchContent(matching query: String) -> [NotebookContentResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -385,12 +388,48 @@ final class LibraryModel {
                 $0.text.localizedCaseInsensitiveContains(trimmed)
             }
             guard !hits.isEmpty else { return nil }
+            let currentHits = Self.currentHits(
+                hits,
+                query: trimmed,
+                index: index,
+                notebookID: notebook.id
+            )
+            guard !currentHits.isEmpty else { return nil }
             return NotebookContentResult(
                 notebook: notebook,
                 folderPath: path(to: notebook.folderID),
-                hits: hits
+                hits: currentHits
             )
         }
+    }
+
+    /// 用当前页面顺序校正索引命中；页面已删除时丢弃该条，仅手写命中且笔迹
+    /// 已变化（尚未完成重认）时也不再返回旧词。文字命中不受笔迹变化影响。
+    private static func currentHits(
+        _ hits: [NotebookTextIndex.Entry],
+        query: String,
+        index: NotebookTextIndex,
+        notebookID: UUID
+    ) -> [NotebookTextIndex.Entry] {
+        let store = NotebookStore(notebookID: notebookID)
+        let url = store.directory.appendingPathComponent("notebook.json")
+        guard let data = try? Data(contentsOf: url),
+              let document = try? JSONDecoder.library.decode(NotebookDocument.self, from: data)
+        else { return hits }
+        var pageNumberByID: [UUID: Int] = [:]
+        for (pageIndex, page) in document.pages.enumerated() {
+            pageNumberByID[page.id] = pageIndex + 1
+        }
+        return hits.compactMap { hit in
+            guard let pageNumber = pageNumberByID[hit.pageID] else { return nil }
+            let drawing = store.loadDrawing(pageID: hit.pageID)
+            guard NotebookTextIndexStore.entryIsCurrent(
+                hit, query: query, index: index, drawing: drawing
+            ) else { return nil }
+            var updated = hit
+            updated.pageNumber = pageNumber
+            return updated
+        }.sorted { $0.pageNumber < $1.pageNumber }
     }
 
     /// `searchContent` 的简写，语义更贴近“内容搜索”。

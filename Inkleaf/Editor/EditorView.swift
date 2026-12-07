@@ -4,9 +4,19 @@ import PDFKit
 
 /// 当前笔记本内的查找命中。
 struct FindMatch: Identifiable, Equatable {
+    enum Kind: Equatable {
+        /// 文本框或 PDF 文字：`rect` 是精确高亮矩形。
+        case precise
+        /// 手写 OCR：只可靠定位到页，不伪造精确高亮。
+        case page
+    }
+
     let id = UUID()
     let pageID: UUID
     let rect: CGRect
+    var kind: Kind = .precise
+    /// 手写命中时携带 OCR 上下文，用于搜索边栏摘要。
+    var contextText: String?
 }
 import PhotosUI
 import ImageIO
@@ -35,6 +45,8 @@ struct EditorView: View {
     @State private var findMatches: [FindMatch] = []
     @State private var findIndex = 0
     @State private var findHighlight: FindMatch?
+    @State private var findRequestID = 0
+    @State private var searchIndexCoordinator = NotebookSearchIndexCoordinator()
     @State private var paletteRequest = 0
     @State private var penPopoverRequest = 0
     @State private var showingSettings = false
@@ -516,19 +528,14 @@ struct EditorView: View {
             showingSqueezePalette = false
             finishText()
             model.saveNow()
-            let document = model.document
-            let drawings = model.drawings
             let notebookID = model.notebookID
             let directory = NotebookStore(notebookID: notebookID).directory
             Task.detached(priority: .utility) {
                 CloudSync.mirror(notebookDirectory: directory, to: CloudSync.ubiquityNotebooksURL())
             }
-            Task { @MainActor in
-                await NotebookTextIndexStore.rebuildAndSave(
-                    notebookID: notebookID,
-                    document: document,
-                    drawings: drawings
-                )
+            // 读取失败时禁止写索引，避免用回退空文档覆盖原有搜索索引。
+            if !model.didFailToLoad {
+                scheduleSearchIndexUpdate(delayNanoseconds: 0, refreshSearch: false)
             }
         }
         .onAppear {
@@ -537,6 +544,14 @@ struct EditorView: View {
             if let pageID = scrollPageID { model.setCurrentPage(pageID) }
             model.pinActivePages(activePageIDs)
             if showingFind && !findQuery.isEmpty { updateFind() }
+            if !model.didFailToLoad {
+                scheduleSearchIndexUpdate(delayNanoseconds: 400_000_000)
+            }
+        }
+        .onChange(of: model.pages) { _, _ in
+            // 笔迹 / 文本框 / PDF 页或页面顺序变化：防抖后增量更新相关页。
+            guard !model.didFailToLoad else { return }
+            scheduleSearchIndexUpdate(delayNanoseconds: 1_500_000_000)
         }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
@@ -582,14 +597,63 @@ struct EditorView: View {
     // MARK: 查找
 
     private func updateFind() {
-        findMatches = FindIndexer.matches(
+        let textMatches = FindIndexer.matches(
             query: findQuery,
             pages: model.pages,
             pdfURL: model.pdfURL(assetID:),
             pageWidth: currentFindPageWidth
         )
+        findMatches = textMatches
         findIndex = 0
         jumpToFind()
+
+        findRequestID += 1
+        let requestID = findRequestID
+        let query = findQuery
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let pages = model.pages
+        let drawings = model.drawings
+        let notebookID = model.notebookID
+        let precisePageIDs = Set(textMatches.map(\.pageID))
+        Task { @MainActor in
+            let index = NotebookTextIndexStore.load(notebookID)
+            guard requestID == findRequestID, query == findQuery else { return }
+            let handwriting = FindIndexer.handwritingMatches(
+                query: query,
+                pages: pages,
+                index: index,
+                drawings: drawings,
+                excluding: precisePageIDs
+            )
+            guard !handwriting.isEmpty else { return }
+            findMatches = textMatches + handwriting
+            if textMatches.isEmpty {
+                findIndex = 0
+                jumpToFind()
+            } else if findIndex >= findMatches.count {
+                findIndex = 0
+                jumpToFind()
+            }
+        }
+    }
+
+    /// 防抖后的增量索引：只重认笔迹有变化的页面，并在完成后刷新打开的搜索边栏。
+    private func scheduleSearchIndexUpdate(
+        delayNanoseconds: UInt64,
+        refreshSearch: Bool = true
+    ) {
+        guard !model.didFailToLoad else { return }
+        let store = NotebookStore(notebookID: model.notebookID)
+        searchIndexCoordinator.schedule(
+            notebookID: model.notebookID,
+            document: model.document,
+            drawings: model.drawings,
+            directory: store.directory,
+            pdfURL: { store.pdfURL(assetID: $0) },
+            delayNanoseconds: delayNanoseconds
+        ) { [refreshSearch] in
+            if refreshSearch, showingFind, !findQuery.isEmpty { updateFind() }
+        }
     }
 
     /// 收起搜索边栏时同时清空命中与橙色高亮，避免画布留下旧标记。
@@ -599,6 +663,7 @@ struct EditorView: View {
         findMatches = []
         findIndex = 0
         findHighlight = nil
+        findRequestID += 1
     }
 
     /// 点击左侧结果条目：右侧画布跳页并高亮，边栏与结果列表保持展开。
@@ -638,7 +703,8 @@ struct EditorView: View {
         }
         let match = findMatches[findIndex]
         scrollPageID = match.pageID
-        findHighlight = match
+        // 手写命中没有可靠坐标，只跳页，不画伪造的精确高亮。
+        findHighlight = match.kind == .precise ? match : nil
     }
 
     // MARK: 分享和导出
@@ -1323,7 +1389,9 @@ struct EditorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
 
-            if let findHighlight, findHighlight.pageID == page.id {
+            if let findHighlight, findHighlight.kind == .precise,
+               findHighlight.pageID == page.id,
+               findHighlight.rect.width > 0.5, findHighlight.rect.height > 0.5 {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(Color.orange, lineWidth: 2)
                     .frame(width: findHighlight.rect.width, height: findHighlight.rect.height)
