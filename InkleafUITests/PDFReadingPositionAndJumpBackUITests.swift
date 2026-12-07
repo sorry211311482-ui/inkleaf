@@ -563,7 +563,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         let deletePage3 = app.buttons["pages.delete.3"]
         XCTAssertTrue(deletePage3.waitForExistence(timeout: 5))
         deletePage3.tap()
-        let confirmDelete = app.buttons["page.delete.confirm"]
+        let confirmDelete = app.alerts.firstMatch.buttons["page.delete.confirm"].firstMatch
         XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
         confirmDelete.tap()
         waitForPageIndicator("第 3 页，共 3 页", in: app)
