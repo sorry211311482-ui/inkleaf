@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct InkleafApp: App {
     init() {
+        AIModuleBootstrap.install()
         // UI 测试钩子：故意写坏第一本笔记本的 notebook.json，用于验证 #96 的容错提示。
         if CommandLine.arguments.contains("-corruptFirstNotebookData") {
             Self.corruptFirstNotebookData()

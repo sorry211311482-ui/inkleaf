@@ -509,3 +509,13 @@ Inkleaf 进度日志
 - `fcda878` 防止程序化恢复重入，并在滚动或缩放结束后恢复正常页跟踪。此版本全量 199 项单测通过。五条新阅读 UI 分批通过，见 `build/reading-acceptance/reading-tab-final.xcresult`、`reading-vertical-seeded.xcresult` 和 `reading-horizontal-jump-final.xcresult`。早期模拟器等待动画和确认按钮重复匹配通过固定测试书架数据与精准定位弹窗解决。损坏笔记、冷页复制和手写搜索在合入阅读改动后分别复测通过。
 - 200 页 PDF 回归通过，应用内打开 287–305 ms，滚动峰值内存 153.9 MB，3 个活动画布。见 `build/reading-acceptance/reading-horizontal-seeded.log`。同轮横向历史用例曾因弹窗按钮重复匹配失败，独立修正后复跑通过。
 - #129–#133 均标记通过，累计 `124 / 133`。本轮验收在 iPadOS 27.2 模拟器完成，真机 Apple Pencil、分屏及真实手写识别准确率未抽查。
+
+## 2026-12-07 · 100% 原生 AI 侧边栏与 PDF 划词/回写笔记闪卡（#134–#139）
+
+- `efdfe38` 新增 #134–#139 特性清单与共享契约 `Inkleaf/AI/AIContracts.swift`。Orca 运行 `run_ff19f7a67d15` 三线并行分派给 GPT（#134/#135）、Gemini（#136/#137）、OpenCode（#138/#139），全部无文件重叠顺利完成并无冲突合入指挥分支：
+  - **GPT (`9e58596`)**：实现 `AIKeychainStore`、`AIConfigurationStore`、`AIStreamingClient`（OpenAI 兼容 + Anthropic 双协议 SSE 与多模态识图 + 连接测试）、`AIConversationStore`（`ai_sessions.json` 原子保存与损坏笔记零写入保护）、`AIChatController` 与 14 项 `AICoreEngineTests`。
+  - **Gemini (`5b36dae`)**：实现 100% 原生 SwiftUI `EditorAISidebarView`、`AIMarkdownMathView`（Markdown 与行内/块级 LaTeX 数学公式原生渲染）、`AISettingsSheet`（多服务商预设/低成本模型快选/Keychain 安全输入/测试连接）与 17 项 `AIMarkdownMathTests`。
+  - **OpenCode (`3cfc07e`)**：实现 `AINotebookBridge`（页面文本/OCR/压缩 JPEG 截图提取、带 Undo 防重叠批注插入、兼容 `FlashcardStudySheet` 的 45% 分界问答闪卡页生成）、顶栏 `✨` 入口与阅读模式 PDF 划词支持、`PDFTextSelectionView` 新增「翻译 / 解释 / 问 AI」、右侧宽屏停靠可调宽 / 窄屏悬浮抽屉布局与 6 项 `AINotebookBridgeTests`。
+- 指挥分支新增 `AIModuleBootstrap.swift` 完成启动绑定与确定性 UI 测试桩，在 `project.yml` 开启 `NSAllowsLocalNetworking` 支持局域网本地 Ollama，新增 `AISidebarUITests.swift`。
+- **验收结果**：`generic/platform=iOS` 真机编译 `BUILD OK`（0 错误 0 警告）；全量 `InkleafTests` **239/239 通过**；iPad Pro 11-inch (M5) iPadOS 27.2 模拟器运行 `AISidebarUITests`（3/3）与 `PDFTextSearchPerfUITests/testPDFTextSelectionAndCopy`（1/1）全部通过。真实外网 API Key 与真机实测待用户填入个人密钥后体验。
+- 标注通过：#134 #135 #136 #137 #138 #139。
