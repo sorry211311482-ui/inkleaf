@@ -496,3 +496,10 @@ Inkleaf 进度日志
   - 书架异步渲染并缓存 PDF 第 1 页真实缩略图作为立体书本封面（`PDFCoverThumbnailView`），升级内缩圆角悬浮分类侧栏并净化顶栏重复按钮。
 - **终验结果**：`generic/platform=iOS` 真机架构编译 `BUILD SUCCEEDED`（0 错误）；集成全量单元测试 `InkleafTests` 168/168 通过（0 失败）；`PenSlotsAndEraserUITests`（5/5）、`ChromeLaserTapeUITests`（4/4）、`SmartShapeAndLassoUITests`（2/2）、`GhostPullAndNewPageUITests`（2/2）、`SidebarBatchAndPDFCoverUITests`（2/2）共 15/15 端到端 UI 测试全部通过。
 - **累计进度**：`119 / 128` 已通过（全部 119 项可编码功能 100% 完成；剩余 9 项 #35 #37 #39 #47 #48 #49 #71 #94 #104 均为真实物理硬件验收项）。
+
+## 2026-12-07 · PDF 阅读与批注优化 #129–#133
+
+- `9d7ab8a` 新增五项验收。Orca 运行 `run_697730471dd3` 分派给 GPT（#129/#130）、Gemini（#131/#132）、OpenCode（#133）。
+- `c394a90` 整合 GPT 的数据修复。笔记打开失败时阻止编辑及目录写入，退出后可重新打开；复制冷页时只补读该页笔迹，热页使用未落盘的最新笔迹。
+- #129/#130 通过独立代码审查和 iPadOS 27.2 iPad A16 模拟器复测。35 项单测及 3 项 UI 测试全部通过，结果在 `build/reading-acceptance/safety.xcresult`。工作者隔离夹具核对损坏前后文件哈希不变、冷页源与副本笔迹哈希相同。真机和签名 iCloud 未测试。
+- #131–#133 待对应工作者交付及集成验收。整合增量索引时保留笔记本读取失败不写索引的保护。
