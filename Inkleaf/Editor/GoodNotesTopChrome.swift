@@ -29,12 +29,16 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     var showsEditorActions = true
     var canJumpBack: Bool = false
     var jumpBackCount: Int = 0
+    var isAISidebarOpen: Bool = false
+    /// 阅读模式下仍保留 PDF 划词按钮；为 false 时恢复旧版全部禁用。
+    var allowPDFTextInReadOnly: Bool = true
     @Binding var showingSharePopover: Bool
     @Binding var showingMoreMenu: Bool
 
     var onRenameTab: (UUID, String) -> Void
     var onReadOnlyToggle: () -> Void
     var onJumpBack: (() -> Void)? = nil
+    var onToggleAISidebar: (() -> Void)? = nil
     var onSelectOverlayTool: (PageOverlayTool?) -> Void
     var onBackToLibrary: () -> Void
     var onSelectTab: (UUID) -> Void
@@ -406,39 +410,50 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                       isSelected: !isReadOnlyMode && overlayTool == nil && (tools.mode == .lasso || tools.mode == .transform)) {
                 selectPrimary { tools.select(.lasso) }
             }
+            .disabled(isReadOnlyMode)
 
             primaryPenButton
+                .disabled(isReadOnlyMode)
 
             barButton(icon: "eraser", label: "橡皮擦", identifier: "tool.eraser",
                       isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .eraser) {
                 selectPrimary { tools.select(.eraser) }
             }
+            .disabled(isReadOnlyMode)
 
             barButton(icon: "character.textbox", label: "文本工具", identifier: "tool.text",
                       isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .text) {
                 selectPrimary { tools.select(.text) }
             }
+            .disabled(isReadOnlyMode)
 
             shapeMenu
+                .disabled(isReadOnlyMode)
 
             barButton(icon: "photo.on.rectangle", label: "选取图片", identifier: "tool.image",
                       isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .image) {
                 selectPrimary { tools.select(.image) }
             }
+            .disabled(isReadOnlyMode)
 
             barButton(icon: "bandage", label: "遮挡胶带", identifier: "tool.tape",
                       isSelected: !isReadOnlyMode && overlayTool == .tape) { onSelectOverlayTool(.tape) }
+                .disabled(isReadOnlyMode)
 
             barButton(icon: "wand.and.rays", label: "激光笔", identifier: "tool.laser",
                       isSelected: !isReadOnlyMode && overlayTool == .laser) { onSelectOverlayTool(.laser) }
+                .disabled(isReadOnlyMode)
 
+            // 阅读模式下仍允许一键开关 PDF 划词；进入阅读模式时不自动选中它，
+            // 以保证页内链接与翻页滚动默认不被遮挡。
             barButton(icon: "character.cursor.ibeam", label: "PDF 文字选择",
-                      identifier: "tool.pdfText", isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .pdfText) {
+                      identifier: "tool.pdfText",
+                      isSelected: overlayTool == nil && tools.mode == .pdfText) {
                 let shouldSelect = overlayTool != nil || tools.mode != .pdfText
                 selectPrimary { tools.select(shouldSelect ? .pdfText : .ink) }
             }
+            .disabled(isReadOnlyMode && !allowPDFTextInReadOnly)
         }
-        .disabled(isReadOnlyMode)
     }
 
     private func selectPrimary(_ action: () -> Void) {
@@ -482,6 +497,12 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
 
     private var trailingGroup: some View {
         HStack(spacing: 3) {
+            if let onToggleAISidebar {
+                barButton(icon: "sparkles", label: "AI 助手", identifier: "editor.aiSidebar",
+                          isHighlighted: isAISidebarOpen, action: onToggleAISidebar)
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+            }
+
             barButton(icon: "doc.badge.plus", label: "添加页面",
                       identifier: "editor.addPage", action: onAddPage)
                 .disabled(isReadOnlyMode)

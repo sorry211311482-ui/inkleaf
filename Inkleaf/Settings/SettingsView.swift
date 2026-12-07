@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
+    @State private var showingAISettings = false
 
     var body: some View {
         NavigationStack {
@@ -69,6 +70,15 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.scrollDirection")
                 }
+
+                Section("AI 助手") {
+                    Button {
+                        showingAISettings = true
+                    } label: {
+                        Label("模型与 API Key 设置", systemImage: "sparkles")
+                    }
+                    .accessibilityIdentifier("settings.aiSettings")
+                }
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -78,6 +88,9 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.done")
                 }
             }
+        }
+        .sheet(isPresented: $showingAISettings) {
+            AIModuleHooks.makeSettingsView()
         }
         .accessibilityIdentifier("settings.sheet")
     }
