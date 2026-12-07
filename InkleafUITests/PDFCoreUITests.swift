@@ -129,6 +129,74 @@ final class PDFCoreUITests: XCTestCase {
         XCTAssertGreaterThan(reopened, before, "重开后 PDF 页面上的批注应保留")
     }
 
+    func testSidebarCopiesInkFromColdPDFPageWithoutOpeningSource() throws {
+        let settings = ["-settings.fingerDrawing", "YES", "-settings.scrollDirection", "horizontal"]
+        let app = launch(["-resetLibrary", "-resetSettings", "-seedPerformancePDF", "4"] + settings)
+        _ = openSeededPDF(pageCount: 4, in: app)
+
+        func waitForPage(_ index: Int, count: Int) {
+            let expected = "第 \(index) 页，共 \(count) 页"
+            let indicator = pageIndicator(app)
+            let expectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label == %@", expected),
+                object: indicator
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 8), .completed,
+                           "应打开 \(expected)，实际为 \(indicator.label)")
+        }
+
+        app.buttons["editor.pages"].tap()
+        app.buttons["pages.page.3"].tap()
+        waitForPage(3, count: 4)
+
+        // 以纸面定位笔迹，不受重开时画布相对屏幕的平移影响。
+        func inkPoint(on page: Int) -> XCUICoordinate {
+            app.descendants(matching: .any)["editor.page.\(page)"].firstMatch
+                .coordinate(withNormalizedOffset: CGVector(dx: 0.37, dy: 0.70))
+        }
+
+        let center = inkPoint(on: 3)
+        let before = darkPixelCount(around: center, width: 70, height: 20)
+        func assertInkVisible(on page: Int, _ message: String) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                self.darkPixelCount(around: inkPoint(on: page), width: 70, height: 20) > before + 20
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed, message)
+        }
+
+        center.withOffset(CGVector(dx: -45, dy: 0))
+            .press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 45, dy: 0)))
+        assertInkVisible(on: 3, "原页应确实画出笔迹")
+
+        app.buttons["pages.page.1"].tap()
+        waitForPage(1, count: 4)
+        app.buttons["editor.backToLibrary"].tap()
+        app.terminate()
+        app.launchArguments = settings
+        app.launch()
+        _ = openSeededPDF(pageCount: 4, in: app)
+        waitForPage(1, count: 4)
+
+        app.buttons["editor.pages"].tap()
+        let sourceMenu = app.buttons["sidebar.pageMenu.3"]
+        XCTAssertTrue(sourceMenu.waitForExistence(timeout: 5))
+        sourceMenu.tap()
+        app.buttons["sidebar.pageAction.duplicate.3"].tap()
+        XCTAssertTrue(app.buttons["pages.page.5"].waitForExistence(timeout: 5))
+        app.buttons["pages.page.4"].tap()
+        waitForPage(4, count: 5)
+        assertInkVisible(on: 4, "不打开原页直接从侧栏复制，也应显示该页已保存的笔迹")
+
+        app.buttons["editor.backToLibrary"].tap()
+        let cell = app.descendants(matching: .any)["library.notebook.PDF 性能测试 4 页"].firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 5))
+        cell.tap()
+        app.buttons["editor.pages"].tap()
+        app.buttons["pages.page.4"].tap()
+        waitForPage(4, count: 5)
+        assertInkVisible(on: 4, "退出重开后副本仍含笔迹")
+    }
+
     // MARK: - #79 200 页 PDF 快速滚动与内存
 
     func testLargePDFScrollsWithThreeCanvasesAndBoundedMemory() throws {

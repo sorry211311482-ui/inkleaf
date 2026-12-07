@@ -4,9 +4,19 @@ import PDFKit
 
 /// 当前笔记本内的查找命中。
 struct FindMatch: Identifiable, Equatable {
+    enum Kind: Equatable {
+        /// 文本框或 PDF 文字：`rect` 是精确高亮矩形。
+        case precise
+        /// 手写 OCR：只可靠定位到页，不伪造精确高亮。
+        case page
+    }
+
     let id = UUID()
     let pageID: UUID
     let rect: CGRect
+    var kind: Kind = .precise
+    /// 手写命中时携带 OCR 上下文，用于搜索边栏摘要。
+    var contextText: String?
 }
 import PhotosUI
 import ImageIO
@@ -16,6 +26,7 @@ import UniformTypeIdentifiers
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
     let notebook: Notebook
+    private let initialSearchPageID: UUID?
     var onBackToLibrary: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -35,6 +46,7 @@ struct EditorView: View {
     @State private var findMatches: [FindMatch] = []
     @State private var findIndex = 0
     @State private var findHighlight: FindMatch?
+    @State private var searchIndexCoordinator = NotebookSearchIndexCoordinator()
     @State private var paletteRequest = 0
     @State private var penPopoverRequest = 0
     @State private var showingSettings = false
@@ -58,6 +70,8 @@ struct EditorView: View {
     @State private var outlineTitleDraft = ""
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
+    @State private var positionBridge = EditorViewportPositionBridge()
+    @State private var restoreRequest: ViewportRestoreRequest?
     @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
     @State private var isReadOnlyMode = false
@@ -137,14 +151,26 @@ struct EditorView: View {
     }
 
     init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil,
+         initialReadingPosition: NotebookReadingPosition? = nil,
          onBackToLibrary: @escaping () -> Void = {}) {
         self.notebook = notebook
+        self.initialSearchPageID = initialSearchQuery == nil ? nil : initialPageID
         self.onBackToLibrary = onBackToLibrary
         let model = EditorModel(notebook: notebook, loadDrawings: false)
+        let resolvedRestore: NotebookReadingPosition?
+        if initialPageID == nil,
+           initialSearchQuery == nil,
+           let position = initialReadingPosition,
+           model.index(of: position.pageID) != nil {
+            resolvedRestore = position
+        } else {
+            resolvedRestore = nil
+        }
         _model = State(initialValue: model)
-        _scrollPageID = State(initialValue: initialPageID ?? model.currentPageID)
+        _scrollPageID = State(initialValue: initialPageID ?? resolvedRestore?.pageID ?? model.currentPageID)
+        _restoreRequest = State(initialValue: resolvedRestore.map { ViewportRestoreRequest(position: $0) })
         _findQuery = State(initialValue: initialSearchQuery ?? "")
-        _showingFind = State(initialValue: initialSearchQuery != nil)
+        _showingFind = State(initialValue: !model.loadFailed && initialSearchQuery != nil)
     }
 
     var body: some View {
@@ -164,6 +190,9 @@ struct EditorView: View {
                     isBookmarked: currentPageID.map(model.isBookmarked) ?? false,
                     insertEnabled: selectedPhoto == nil && capturedPhoto == nil,
                     pencilTestTriggerEnabled: pencilTestTriggerEnabled,
+                    showsEditorActions: !model.loadFailed,
+                    canJumpBack: canJumpBack,
+                    jumpBackCount: jumpBackCount,
                     showingSharePopover: $showingSharePopover,
                     showingMoreMenu: $showingMoreMenu,
                     onRenameTab: { id, name in
@@ -171,10 +200,18 @@ struct EditorView: View {
                         openTabs.sync(with: library.notebooks)
                     },
                     onReadOnlyToggle: toggleReadOnlyMode,
+                    onJumpBack: jumpBackFromPDF,
                     onSelectOverlayTool: selectOverlayTool,
-                    onBackToLibrary: onBackToLibrary,
-                    onSelectTab: { openTabs.select($0) },
+                    onBackToLibrary: {
+                        saveReadingPosition()
+                        onBackToLibrary()
+                    },
+                    onSelectTab: { id in
+                        saveReadingPosition()
+                        openTabs.select(id)
+                    },
                     onCloseTab: { id in
+                        if id != notebook.id { saveReadingPosition() }
                         openTabs.close(id)
                         if openTabs.openNotebooks.isEmpty { onBackToLibrary() }
                     },
@@ -246,6 +283,9 @@ struct EditorView: View {
                                     scrollPageID = pageID
                                 }
                             },
+                            onSelectPDFOutlinePage: { pageID in
+                                performPDFJump(to: pageID)
+                            },
                             onClose: {
                                 withAnimation(.easeInOut(duration: 0.22)) {
                                     showingSidebar = false
@@ -283,22 +323,41 @@ struct EditorView: View {
                                     scrollPageID = pageID
                                 }
                             },
+                            onSelectPDFOutlinePage: { pageID in
+                                findHighlight = nil
+                                performPDFJump(to: pageID)
+                            },
                             onClose: { closeFind() }
                         )
                         .frame(width: min(290, geometry.size.width * 0.42))
                         .transition(.move(edge: .leading))
                     }
 
-                    pagesScrollView
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            if !isFocusMode && !isReadOnlyMode { editorToolOptions }
+                    if model.loadFailed {
+                        VStack(spacing: 8) {
+                            Text(model.lastError ?? "无法打开笔记本")
+                                .font(.headline)
+                                .accessibilityIdentifier("editor.error")
+                            Text("原有文件未被修改。可以返回书架或切换标签，再重新打开。")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
-                        .overlay(alignment: .bottom) {
-                            if showsTextPreset && !isFocusMode && !textGuideDismissed {
-                                TextGuideCapsule { textGuideDismissed = true }
-                                    .padding(.bottom, 14)
+                        .multilineTextAlignment(.center)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(uiColor: .systemBackground))
+                    } else {
+                        pagesScrollView
+                            .safeAreaInset(edge: .top, spacing: 0) {
+                                if !isFocusMode && !isReadOnlyMode { editorToolOptions }
                             }
-                        }
+                            .overlay(alignment: .bottom) {
+                                if showsTextPreset && !isFocusMode && !textGuideDismissed {
+                                    TextGuideCapsule { textGuideDismissed = true }
+                                        .padding(.bottom, 14)
+                                }
+                            }
+                    }
                 }
                 .clipped()
                 .animation(.easeInOut(duration: 0.22), value: showingSidebar)
@@ -477,7 +536,8 @@ struct EditorView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active {
+            if phase != .active, !model.loadFailed {
+                saveReadingPosition()
                 finishText()
                 model.saveNow()
             }
@@ -494,31 +554,33 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            guard !model.loadFailed else { return }
+            saveReadingPosition()
             imageDrop = nil
             pencilHUDTask?.cancel()
             showingSqueezePalette = false
             finishText()
             model.saveNow()
-            let document = model.document
-            let drawings = model.drawings
             let notebookID = model.notebookID
             let directory = NotebookStore(notebookID: notebookID).directory
             Task.detached(priority: .utility) {
                 CloudSync.mirror(notebookDirectory: directory, to: CloudSync.ubiquityNotebooksURL())
             }
-            Task { @MainActor in
-                await NotebookTextIndexStore.rebuildAndSave(
-                    notebookID: notebookID,
-                    document: document,
-                    drawings: drawings
-                )
-            }
+            scheduleSearchIndexUpdate(delayNanoseconds: 0, refreshSearch: false)
         }
         .onAppear {
+            guard !model.loadFailed else { return }
             applyEraserSettings()
             if let pageID = scrollPageID { model.setCurrentPage(pageID) }
             model.pinActivePages(activePageIDs)
-            if showingFind && !findQuery.isEmpty { updateFind() }
+            if showingFind && !findQuery.isEmpty {
+                updateFind(preferredPageID: initialSearchPageID)
+            }
+            scheduleSearchIndexUpdate(delayNanoseconds: 400_000_000)
+        }
+        .onChange(of: model.pages) { _, _ in
+            // 笔迹 / 文本框 / PDF 页或页面顺序变化：防抖后增量更新相关页。
+            scheduleSearchIndexUpdate(delayNanoseconds: 1_500_000_000)
         }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
@@ -540,7 +602,7 @@ struct EditorView: View {
             }
         }
         .task {
-            guard PerformanceProbe.isEnabled else { return }
+            guard PerformanceProbe.isEnabled, !model.loadFailed else { return }
             while !Task.isCancelled {
                 let footprint = PerformanceProbe.footprintMB()
                 perfFootprintMB = footprint
@@ -549,7 +611,7 @@ struct EditorView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let error = model.lastError {
+            if !model.loadFailed, let error = model.lastError {
                 Text(error)
                     .font(.footnote)
                     .padding(.horizontal, 14)
@@ -563,15 +625,67 @@ struct EditorView: View {
 
     // MARK: 查找
 
-    private func updateFind() {
-        findMatches = FindIndexer.matches(
+    private func updateFind(preferredPageID: UUID? = nil, navigate: Bool = true) {
+        let previous = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
+        let visiblePageID = scrollPageID ?? model.currentPageID
+        let textMatches = FindIndexer.matches(
             query: findQuery,
             pages: model.pages,
             pdfURL: model.pdfURL(assetID:),
             pageWidth: currentFindPageWidth
         )
-        findIndex = 0
-        jumpToFind()
+        let handwriting = findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? []
+            : FindIndexer.handwritingMatches(
+                query: findQuery,
+                pages: model.pages,
+                index: NotebookTextIndexStore.load(model.notebookID),
+                drawings: model.drawings,
+                excluding: Set(textMatches.map(\.pageID))
+            )
+        findMatches = textMatches + handwriting
+
+        if let preferredPageID {
+            // 从书架点中的可能是同一本的第二条结果。未索引完成时也留在用户点的页。
+            if let picked = findMatches.firstIndex(where: { $0.pageID == preferredPageID }) {
+                findIndex = picked
+                jumpToFind()
+            } else {
+                findIndex = 0
+                findHighlight = nil
+            }
+        } else if navigate {
+            findIndex = 0
+            jumpToFind()
+        } else {
+            let retained = previous.flatMap { old in
+                findMatches.firstIndex { $0.pageID == old.pageID && $0.kind == old.kind && $0.rect == old.rect }
+            }
+            let onScreen = findMatches.firstIndex { $0.pageID == visiblePageID }
+            findIndex = retained ?? onScreen ?? 0
+            let match = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
+            findHighlight = match?.pageID == visiblePageID && match?.kind == .precise ? match : nil
+        }
+    }
+
+    /// 防抖后的增量索引：只重认笔迹有变化的页面，并在完成后刷新打开的搜索边栏。
+    private func scheduleSearchIndexUpdate(
+        delayNanoseconds: UInt64,
+        refreshSearch: Bool = true
+    ) {
+        guard !model.loadFailed else { return }
+        let store = NotebookStore(notebookID: model.notebookID)
+        searchIndexCoordinator.schedule(
+            notebookID: model.notebookID,
+            document: model.document,
+            drawings: model.drawings,
+            directory: store.directory,
+            pdfURL: { store.pdfURL(assetID: $0) },
+            delayNanoseconds: delayNanoseconds
+        ) { [refreshSearch] in
+            library.contentIndexDidUpdate()
+            if refreshSearch, showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
+        }
     }
 
     /// 收起搜索边栏时同时清空命中与橙色高亮，避免画布留下旧标记。
@@ -620,7 +734,8 @@ struct EditorView: View {
         }
         let match = findMatches[findIndex]
         scrollPageID = match.pageID
-        findHighlight = match
+        // 手写命中没有可靠坐标，只跳页，不画伪造的精确高亮。
+        findHighlight = match.kind == .precise ? match : nil
     }
 
     // MARK: 分享和导出
@@ -978,6 +1093,34 @@ struct EditorView: View {
         return CGSize(width: width, height: last.height(forWidth: width))
     }
 
+    /// 根据页面布局预计算每一页在视口文档坐标系中的精确矩形，避免 `LazyVStack`/`LazyHStack`
+    /// 暂未实例化远页或在侧栏开合/旋转重布局期间回收页时导致跳页与锚点失效。
+    private func expectedPageFrames(in size: CGSize) -> [UUID: CGRect] {
+        guard size.width > 1, size.height > 1 else { return [:] }
+        var frames: [UUID: CGRect] = [:]
+        frames.reserveCapacity(model.pages.count)
+        switch settings.scrollDirection {
+        case .vertical:
+            let paperWidth = max(1, size.width - 40)
+            var y: CGFloat = 16
+            for page in model.pages {
+                let height = page.height(forWidth: paperWidth)
+                frames[page.id] = CGRect(x: 0, y: y, width: size.width, height: height)
+                y += height + 18
+            }
+        case .horizontal:
+            for (index, page) in model.pages.enumerated() {
+                frames[page.id] = CGRect(
+                    x: CGFloat(index) * size.width,
+                    y: 0,
+                    width: size.width,
+                    height: size.height
+                )
+            }
+        }
+        return frames
+    }
+
     private var pagesScrollView: some View {
         GeometryReader { geometry in
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
@@ -988,6 +1131,10 @@ struct EditorView: View {
                            lastPagePaperSize: lastHorizontalPaperSize(in: geometry.size),
                            pageCount: model.pages.count,
                            currentPageNumber: currentPageIndex + 1,
+                           positionBridge: positionBridge,
+                           expectedPageFrames: expectedPageFrames(in: geometry.size),
+                           restoreRequest: restoreRequest,
+                           onRestoreCompleted: completeRestoreRequest,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
                            },
@@ -1002,6 +1149,7 @@ struct EditorView: View {
         }
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
+            if pageID != restoreRequest?.position.pageID { restoreRequest = nil }
             model.pinActivePages(activePageIDs)
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
             if pageID != mixedSelection?.pageID { mixedSelection = nil }
@@ -1014,7 +1162,7 @@ struct EditorView: View {
     private func updateViewportSize(_ size: CGSize) {
         guard size.width > 1, size.height > 1, size != viewportSize else { return }
         viewportSize = size
-        if showingFind, !findQuery.isEmpty { updateFind() }
+        if showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
     }
 
     @ViewBuilder
@@ -1054,6 +1202,9 @@ struct EditorView: View {
                         requiresTwoFingerPan: singleFingerOverlayActive,
                         fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                         canvasViewport: canvasViewport,
+                        positionBridge: positionBridge,
+                        restoreRequest: restoreRequest?.position.pageID == page.id ? restoreRequest : nil,
+                        onRestoreCompleted: completeRestoreRequest,
                         onZoomChanged: { scale in
                             if (scrollPageID ?? model.currentPageID) == page.id {
                                 zoom = scale
@@ -1227,7 +1378,7 @@ struct EditorView: View {
                     hoverPreviewWidth: tools.mode == .eraser
                         ? tools.eraserWidth
                         : tools.settings(for: tools.kind).width,
-                    onRecognizedShape: tools.mode == .ink && tools.kind == .pen ? { addShape($0, to: page.id) } : nil,
+                    onRecognizedShape: tools.mode == .ink ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
                     onEditText: { editText($0, on: page.id) },
@@ -1235,7 +1386,10 @@ struct EditorView: View {
                         pastePageSelection(on: page.id, at: $0, pageSize: pageSize)
                     } : nil,
                     highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
-                    eraserWidth: tools.eraserWidth
+                    eraserWidth: tools.eraserWidth,
+                    activeStrokeStyle: (tools.mode == .ink && (tools.kind == .ballpoint || tools.kind == .pen))
+                        ? settings.penStyleSlots[min(max(0, settings.activePenWidthSlot), settings.penStyleSlots.count - 1)]
+                        : .solid
                 ) { drawing in
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
                 }
@@ -1262,7 +1416,7 @@ struct EditorView: View {
                             pageSize: pageSize,
                             isEnabled: pdfLinkClicksEnabled,
                             onJumpToPage: { target in
-                                withAnimation { scrollPageID = target }
+                                performPDFJump(to: target)
                             }
                         )
                     }
@@ -1302,7 +1456,9 @@ struct EditorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
 
-            if let findHighlight, findHighlight.pageID == page.id {
+            if let findHighlight, findHighlight.kind == .precise,
+               findHighlight.pageID == page.id,
+               findHighlight.rect.width > 0.5, findHighlight.rect.height > 0.5 {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(Color.orange, lineWidth: 2)
                     .frame(width: findHighlight.rect.width, height: findHighlight.rect.height)
@@ -1805,6 +1961,72 @@ struct EditorView: View {
         model.fillShapes(selection.ids, on: selection.pageID, with: color, undoManager: canvas?.undoManager)
         controller.canvas = canvas
         controller.bump()
+    }
+
+    // MARK: 阅读位置恢复与 PDF 跳转返回
+
+    private var validPageIDs: Set<UUID> {
+        Set(model.pages.map(\.id))
+    }
+
+    private var canJumpBack: Bool {
+        openTabs.canJumpBack(for: notebook.id, validPageIDs: validPageIDs)
+    }
+
+    private var jumpBackCount: Int {
+        openTabs.jumpBackCount(for: notebook.id, validPageIDs: validPageIDs)
+    }
+
+    private func captureCurrentReadingPosition() -> NotebookReadingPosition? {
+        positionBridge.captureReadingPosition(
+            scrollDirection: settings.scrollDirection,
+            currentPageID: currentPageID,
+            pendingRestore: restoreRequest
+        )
+    }
+
+    private func saveReadingPosition() {
+        guard !model.loadFailed,
+              openTabs.openNotebooks.contains(where: { $0.id == notebook.id }),
+              let position = captureCurrentReadingPosition(),
+              model.index(of: position.pageID) != nil
+        else { return }
+        openTabs.saveReadingPosition(position, for: notebook.id)
+    }
+
+    private func performPDFJump(to targetPageID: UUID) {
+        guard model.index(of: targetPageID) != nil else { return }
+        let verticalSamePageWillScroll = positionBridge.verticalTopJumpWillMove(
+            scrollDirection: settings.scrollDirection,
+            to: targetPageID
+        )
+        if let origin = captureCurrentReadingPosition(),
+           PDFJumpHistory.shouldRecordOrigin(
+               origin,
+               targetPageID: targetPageID,
+               verticalSamePageWillScroll: verticalSamePageWillScroll
+           ) {
+            openTabs.pushJumpOrigin(origin, for: notebook.id)
+        }
+        scrollPageID = targetPageID
+        restoreRequest = ViewportRestoreRequest(
+            position: NotebookReadingPosition(pageID: targetPageID),
+            alignTopInVertical: true
+        )
+    }
+
+    private func jumpBackFromPDF() {
+        guard let target = openTabs.popJumpOrigin(for: notebook.id, validPageIDs: validPageIDs) else {
+            return
+        }
+        scrollPageID = target.pageID
+        restoreRequest = ViewportRestoreRequest(position: target)
+    }
+
+    private func completeRestoreRequest(_ id: UUID) {
+        if restoreRequest?.id == id {
+            restoreRequest = nil
+        }
     }
 }
 

@@ -496,3 +496,16 @@ Inkleaf 进度日志
   - 书架异步渲染并缓存 PDF 第 1 页真实缩略图作为立体书本封面（`PDFCoverThumbnailView`），升级内缩圆角悬浮分类侧栏并净化顶栏重复按钮。
 - **终验结果**：`generic/platform=iOS` 真机架构编译 `BUILD SUCCEEDED`（0 错误）；集成全量单元测试 `InkleafTests` 168/168 通过（0 失败）；`PenSlotsAndEraserUITests`（5/5）、`ChromeLaserTapeUITests`（4/4）、`SmartShapeAndLassoUITests`（2/2）、`GhostPullAndNewPageUITests`（2/2）、`SidebarBatchAndPDFCoverUITests`（2/2）共 15/15 端到端 UI 测试全部通过。
 - **累计进度**：`119 / 128` 已通过（全部 119 项可编码功能 100% 完成；剩余 9 项 #35 #37 #39 #47 #48 #49 #71 #94 #104 均为真实物理硬件验收项）。
+
+## 2026-12-07 · PDF 阅读与批注优化 #129–#133
+
+- `9d7ab8a` 新增五项验收。Orca 运行 `run_697730471dd3` 分派给 GPT（#129/#130）、Gemini（#131/#132）、OpenCode（#133）。
+- `c394a90` 整合 GPT 的数据修复。笔记打开失败时阻止编辑及目录写入，退出后可重新打开；复制冷页时只补读该页笔迹，热页使用未落盘的最新笔迹。
+- #129/#130 通过独立代码审查和 iPadOS 27.2 iPad A16 模拟器复测。35 项单测及 3 项 UI 测试全部通过，结果在 `build/reading-acceptance/safety.xcresult`。工作者隔离夹具核对损坏前后文件哈希不变、冷页源与副本笔迹哈希相同。真机和签名 iCloud 未测试。
+- `e279c4a` 整合 OpenCode #133。编辑器与书架共用手写文字索引，按笔迹变化页增量更新，兼容旧缓存和现有 PDF 正文搜索。
+- `765753f` 保留书架点中的确切页，后台更新搜索时不打断当前阅读位置。OCR 返回时不重建已删除目录，损坏笔记继续跳过索引写入。
+- #133 通过 iPadOS 27.2 模拟器验收。`build/reading-acceptance/search.xcresult` 中 186 项单测与 3 项 UI 通过，旧侧栏大纲用例等待动画超时。该用例在基线通过，并在干净模拟器复测集成版通过，见 `search-outline-fresh.xcresult`。手写端到端用例划写真实模拟器笔迹，使用固定 OCR 返回词，未测真机识别准确率。
+- `22261c6`、`47e305a` 整合 Gemini #131/#132。每个标签只保存页、缩放和页内位置。PDF 内链及原生目录有独立多级返回，纵向同页回顶能记录原位，跳过已删页，过期恢复不能覆盖新目标页。
+- `fcda878` 防止程序化恢复重入，并在滚动或缩放结束后恢复正常页跟踪。此版本全量 199 项单测通过。五条新阅读 UI 分批通过，见 `build/reading-acceptance/reading-tab-final.xcresult`、`reading-vertical-seeded.xcresult` 和 `reading-horizontal-jump-final.xcresult`。早期模拟器等待动画和确认按钮重复匹配通过固定测试书架数据与精准定位弹窗解决。损坏笔记、冷页复制和手写搜索在合入阅读改动后分别复测通过。
+- 200 页 PDF 回归通过，应用内打开 287–305 ms，滚动峰值内存 153.9 MB，3 个活动画布。见 `build/reading-acceptance/reading-horizontal-seeded.log`。同轮横向历史用例曾因弹窗按钮重复匹配失败，独立修正后复跑通过。
+- #129–#133 均标记通过，累计 `124 / 133`。本轮验收在 iPadOS 27.2 模拟器完成，真机 Apple Pencil、分屏及真实手写识别准确率未抽查。

@@ -68,6 +68,7 @@ struct EditorSidebarView: View {
     @Binding var filter: SidebarPageFilter
     let currentPageID: UUID?
     let onSelectPage: (UUID) -> Void
+    var onSelectPDFOutlinePage: ((UUID) -> Void)? = nil
     let onClose: () -> Void
     let onAddPage: () -> Void
     let onAddOutline: (UUID) -> Void
@@ -807,7 +808,7 @@ struct EditorSidebarView: View {
                                     identifier: "outline.pdf.\(index + 1)",
                                     accessibilityLabel: "\(entry.title)，第 \(entry.pageNumber) 页"
                                 ) {
-                                    onSelectPage(entry.pageID)
+                                    (onSelectPDFOutlinePage ?? onSelectPage)(entry.pageID)
                                 }
                             }
                         }

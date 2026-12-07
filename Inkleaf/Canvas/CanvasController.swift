@@ -141,6 +141,23 @@ struct RecentInkColor: Codable, Identifiable, Equatable {
     }
 }
 
+/// 圆珠笔 / 钢笔三档槽位支持的笔画线型（参考 GoodNotes 笔画设置：纯色 / 虚线 / 点线）。
+enum InkStrokeStyle: String, CaseIterable, Codable, Identifiable {
+    case solid
+    case dashed
+    case dotted
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .solid: return "纯色"
+        case .dashed: return "虚线"
+        case .dotted: return "点线"
+        }
+    }
+}
+
 /// 橡皮擦模式。
 enum EraserMode: String, CaseIterable, Identifiable {
     case whole
@@ -249,6 +266,10 @@ final class AppSettings {
     var penWidthSlots: [CGFloat] {
         didSet { saveSlots(penWidthSlots, key: "penWidthSlots") }
     }
+    var penStyleSlots: [InkStrokeStyle] {
+        didSet { saveSlots(penStyleSlots, key: "penStyleSlots") }
+    }
+    var activePenWidthSlot: Int = 1
     var markerWidthSlots: [CGFloat] {
         didSet { saveSlots(markerWidthSlots, key: "markerWidthSlots") }
     }
@@ -314,6 +335,7 @@ final class AppSettings {
             return saved
         }
         penWidthSlots = slots("penWidthSlots", fallback: [2, 5, 9])
+        penStyleSlots = slots("penStyleSlots", fallback: [.solid, .solid, .solid])
         markerWidthSlots = slots("markerWidthSlots", fallback: [12, 20, 32])
         let penColors: [Color] = [.black, .blue, .red, .green, .orange]
         penColorSlots = slots("penColorSlots", fallback: penColors.compactMap { RecentInkColor(color: $0) })

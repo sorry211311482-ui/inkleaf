@@ -86,7 +86,7 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
             "editor.tab.info", "editor.readOnlyToggle",
             "editor.pages", "editor.find", "editor.bookmarks", "editor.outline",
             "editor.pageIndicator",
-            "tool.lasso", "tool.inkPrimary", "tool.eraser", "tool.highlighterPrimary",
+            "tool.lasso", "tool.inkPrimary", "tool.eraser",
             "tool.text", "tool.shape", "tool.image", "tool.tape", "tool.laser", "tool.pdfText",
             "editor.insert", "editor.zoom", "editor.bookmark.toggle", "editor.addPage",
             "editor.share", "editor.focus", "editor.settings", "editor.more",
@@ -115,24 +115,25 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
 
         for identifier in ["tool.eraser", "tool.pen", "tool.lasso",
                            "tool.pdfText", "tool.shape", "tool.text", "tool.image",
-                           "tool.highlighterPrimary", "tool.tape", "tool.laser"] {
+                           "tool.marker", "tool.tape", "tool.laser"] {
             XCTAssertEqual(app.buttons.matching(identifier: identifier).count, 1,
-                           "\(identifier) 应只出现一次（Row 2 主工具或 Row 3 画笔快捷）")
+                           "\(identifier) 应只出现一次（Row 2 主工具或 Row 3 画笔快捷，顶栏不再重复荧光笔）")
         }
+        XCTAssertFalse(app.buttons["tool.highlighterPrimary"].exists,
+                       "顶栏第 2 个画笔已统一承载全部笔种，不应再重复出现第 4 个荧光笔按钮")
         XCTAssertEqual(app.buttons.matching(identifier: "tool.inkPrimary").count, 1,
                        "画笔模式下 Row 2 主入口应使用 tool.inkPrimary")
 
-        let highlighter = app.buttons["tool.highlighterPrimary"]
-        highlighter.tap()
-        XCTAssertTrue(highlighter.isSelected, "一级入口应一键激活荧光笔")
+        let marker = app.buttons["tool.marker"]
+        marker.tap()
+        XCTAssertTrue(marker.isSelected, "Row 3 荧光笔应可选中")
         let primaryPen = app.buttons["tool.inkPrimary"]
-        XCTAssertFalse(primaryPen.isSelected)
-        primaryPen.tap()
-        XCTAssertTrue(primaryPen.isSelected, "画笔入口应退出荧光笔并恢复钢笔")
-        XCTAssertFalse(highlighter.isSelected)
+        XCTAssertTrue(primaryPen.isSelected, "选中荧光笔时顶栏统一画笔入口保持激活")
+        app.buttons["tool.pen"].tap()
+        XCTAssertTrue(app.buttons["tool.pen"].isSelected)
 
         app.buttons["tool.eraser"].tap()
-        XCTAssertTrue(app.buttons["tool.eraserMode.whole"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tool.eraserOptionsMenu"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "tool.eraser").count, 1,
                        "橡皮擦模式仍只应有一个 tool.eraser")
         XCTAssertEqual(app.buttons.matching(identifier: "tool.pen").count, 1,
@@ -156,9 +157,9 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.quickColor.blue"].waitForExistence(timeout: 5))
         app.buttons["tool.eraser"].tap()
 
-        for identifier in ["tool.eraserMode.whole", "tool.eraserMode.partial",
+        for identifier in ["tool.eraserOptionsMenu",
                            "tool.eraserSize.small", "tool.eraserSize.medium", "tool.eraserSize.large",
-                           "tool.eraserHighlighterOnly", "tool.width"] {
+                           "tool.eraserHighlighterOnly"] {
             XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 5),
                           "橡皮擦模式应显示 \(identifier)")
         }
@@ -167,14 +168,16 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
         XCTAssertFalse(app.buttons["tool.quickWidth.thin"].exists,
                        "橡皮擦模式不应再堆叠画笔横线笔粗")
 
-        let whole = app.buttons["tool.eraserMode.whole"]
-        let partial = app.buttons["tool.eraserMode.partial"]
-        XCTAssertTrue(partial.isSelected, "默认应为局部擦除")
-        whole.tap()
-        XCTAssertTrue(whole.isSelected, "点击整笔后应选中整笔擦除")
-        XCTAssertFalse(partial.isSelected)
-        partial.tap()
-        XCTAssertTrue(partial.isSelected, "点击局部后应选中局部擦除")
+        let menu = app.buttons["tool.eraserOptionsMenu"]
+        XCTAssertEqual(menu.value as? String, "标准", "默认应为标准（局部）擦除")
+        menu.tap()
+        XCTAssertTrue(app.buttons["tool.eraserMode.whole"].waitForExistence(timeout: 5))
+        app.buttons["tool.eraserMode.whole"].tap()
+        XCTAssertEqual(menu.value as? String, "笔画", "点击笔画擦除后胶囊应显示笔画")
+        menu.tap()
+        XCTAssertTrue(app.buttons["tool.eraserMode.partial"].waitForExistence(timeout: 5))
+        app.buttons["tool.eraserMode.partial"].tap()
+        XCTAssertEqual(menu.value as? String, "标准", "点击标准擦除后应恢复标准")
 
         let small = app.buttons["tool.eraserSize.small"]
         let large = app.buttons["tool.eraserSize.large"]
@@ -201,7 +204,7 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
         openEditor(named: "BackToInk", in: app)
 
         app.buttons["tool.eraser"].tap()
-        XCTAssertTrue(app.buttons["tool.eraserMode.whole"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tool.eraserOptionsMenu"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["tool.eraser"].isSelected)
         XCTAssertFalse(app.buttons["tool.inkPrimary"].exists)
 
@@ -210,7 +213,7 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
                       "切回画笔后 Row 2 主入口应恢复 tool.inkPrimary")
         XCTAssertTrue(app.buttons["tool.inkPrimary"].isSelected)
         XCTAssertFalse(app.buttons["tool.eraser"].isSelected)
-        XCTAssertFalse(app.buttons["tool.eraserMode.whole"].exists,
+        XCTAssertFalse(app.buttons["tool.eraserOptionsMenu"].exists,
                        "切回画笔后橡皮擦二级属性应收起")
 
         for identifier in ["tool.pen", "tool.ballpoint", "tool.pencil", "tool.marker",

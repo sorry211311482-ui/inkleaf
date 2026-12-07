@@ -107,4 +107,40 @@ final class PenSlotsAndEraserTests: XCTestCase {
         ctx.draw(cg, in: CGRect(x: -40, y: -20, width: 80, height: 40))
         XCTAssertLessThan(rgba[0], 60, "深色模式下白底合成黑色笔迹必须保持深黑而非被反相成白色，实际 RGB=\(rgba)")
     }
+
+    func testHoldToStraightenAndDashedDottedStrokeSlicing() throws {
+        // 1. 略带手抖的横向手绘轨迹应识别为可停留拉直候选，并吸附水平终点
+        let wavyLine = [
+            CGPoint(x: 20, y: 100),
+            CGPoint(x: 60, y: 105),
+            CGPoint(x: 110, y: 97),
+            CGPoint(x: 160, y: 103)
+        ]
+        XCTAssertTrue(StraightInkStroke.isLinearCandidate(wavyLine))
+        let snapped = StraightInkStroke.snappedEndpoint(from: wavyLine.first!, to: wavyLine.last!)
+        XCTAssertEqual(snapped.y, 100, accuracy: 0.01, "小于 5.5° 倾角应自动水平对齐")
+
+        let controlPts = wavyLine.enumerated().map { idx, pt in
+            PKStrokePoint(location: pt, timeOffset: Double(idx) * 0.05,
+                          size: CGSize(width: 3, height: 3), opacity: 1, force: 0.8, azimuth: 0, altitude: .pi / 2)
+        }
+        let rawStroke = PKStroke(ink: PKInk(.monoline, color: .red),
+                                 path: PKStrokePath(controlPoints: controlPts, creationDate: Date()))
+        let straightened = try XCTUnwrap(StraightInkStroke.fitted(rawStroke, start: wavyLine.first!, end: snapped))
+        for pt in straightened.path {
+            XCTAssertEqual(pt.location.y, 100, accuracy: 0.05, "拉直后所有采样点均应位于同一水平线上")
+        }
+
+        // 2. 圆珠笔「虚线 / 点线」切分与槽位持久化
+        let dashedSegments = DashedInkStroke.sliced(straightened, style: .dashed, width: 3)
+        let dottedSegments = DashedInkStroke.sliced(straightened, style: .dotted, width: 3)
+        XCTAssertGreaterThan(dashedSegments.count, 3, "虚线模式应将长笔画切分为多段均匀短划")
+        XCTAssertGreaterThan(dottedSegments.count, dashedSegments.count, "点线模式段数应密于虚线")
+
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.penStyleSlots, [.solid, .solid, .solid])
+        settings.penStyleSlots[1] = .dashed
+        XCTAssertEqual(AppSettings(defaults: defaults).penStyleSlots, [.solid, .dashed, .solid])
+    }
 }

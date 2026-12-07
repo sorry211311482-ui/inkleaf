@@ -132,7 +132,11 @@ enum SearchResultBuilder {
             let page = pages[pageIndex]
 
             let snippet: String
-            if let textElement = textElement(for: match, in: page) {
+            if let context = match.contextText {
+                // 手写 OCR 命中：用识别文本生成摘要，页面级定位。
+                snippet = SearchSnippet.extract(from: context, matching: trimmed)
+            } else if match.kind == .precise,
+                      let textElement = textElement(for: match, in: page) {
                 snippet = SearchSnippet.extract(from: textElement.text, matching: trimmed)
             } else if let source = page.pdfSource,
                       let url = pdfURL?(source.assetID),
@@ -239,6 +243,7 @@ struct EditorSearchSidebarView: View {
     let onSelectMatch: (Int) -> Void
     let onStep: (Int) -> Void
     let onSelectPage: (UUID) -> Void
+    var onSelectPDFOutlinePage: ((UUID) -> Void)? = nil
     let onClose: () -> Void
 
     @State private var tab: EditorSearchSidebarTab = .notes
@@ -548,7 +553,11 @@ struct EditorSearchSidebarView: View {
 
     private func outlineRow(_ item: EditorSearchOutlineResult, index: Int) -> some View {
         Button {
-            onSelectPage(item.pageID)
+            if item.source == .pdf, let onSelectPDFOutlinePage {
+                onSelectPDFOutlinePage(item.pageID)
+            } else {
+                onSelectPage(item.pageID)
+            }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: item.source == .pdf ? "doc.richtext" : "text.alignleft")

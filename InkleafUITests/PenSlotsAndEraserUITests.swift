@@ -115,9 +115,12 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: to)
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled)
         app.buttons["tool.eraser"].tap()
+        let menu = app.buttons["tool.eraserOptionsMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
         let restore = app.buttons["tool.eraserAutoDeselect"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
         restore.tap()
-        XCTAssertTrue(restore.isSelected)
         from.press(forDuration: 0.05, thenDragTo: to)
         XCTAssertTrue(app.buttons["tool.pen"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["tool.pen"].isSelected)
@@ -190,5 +193,22 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.25)
         let after = try minBrightnessInPatch()
         XCTAssertLessThan(after, 80, "深色模式下黑色笔迹在白纸上必须清晰呈深黑色（实际最暗像素 \(after)）")
+
+        // 验证圆珠笔槽位点开「笔画设置」包含 纯色 / 虚线 / 点线 三种样式，且顶栏不再有重复荧光笔按钮。
+        XCTAssertFalse(app.buttons["tool.highlighterPrimary"].exists, "顶栏不应重复出现第 4 个荧光笔按钮")
+        let thinSlot = app.buttons["tool.quickWidth.thin"]
+        if !thinSlot.isSelected { thinSlot.tap() }
+        thinSlot.tap()
+        XCTAssertTrue(app.buttons["tool.strokeStyle.dashed"].waitForExistence(timeout: 3), "笔画设置应包含虚线选项")
+        XCTAssertTrue(app.buttons["tool.strokeStyle.dotted"].exists, "笔画设置应包含点线选项")
+        app.buttons["tool.strokeStyle.dashed"].tap()
+        XCTAssertTrue(app.buttons["tool.strokeStyle.dashed"].isSelected)
+
+        // 验证画笔长按停留自动拉直为直线并可一步撤销。
+        app.buttons["完成"].tap()
+        let holdStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.62))
+        let holdEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.63))
+        holdStart.press(forDuration: 0.05, thenDragTo: holdEnd, withVelocity: .default, thenHoldForDuration: 0.65)
+        XCTAssertTrue(app.buttons["tool.undo"].isEnabled, "停留拉直笔画应写入撤销栈")
     }
 }
