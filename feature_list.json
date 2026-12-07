@@ -1584,5 +1584,77 @@
     ],
     "passes": true,
     "verifiedOn": "iPadOS 27.2，指挥分支 765753f。186 项单测通过。模拟器实际划写 PDF 两页，固定 OCR 返回词，验证本内与书架命中、选中较后一页准确跳转、擦除后旧结果消失。PDF 正文高亮、损坏笔记保护和旧搜索侧栏回归分轮通过；真实手写识别准确率未在真机抽查。"
+  },
+  {
+    "id": 134,
+    "category": "AI 助手",
+    "description": "多模型 API 配置（OpenRouter / OpenAI / DeepSeek / Gemini / Anthropic / 自定义）、Keychain 安全存储与连接测试",
+    "steps": [
+      "支持预设服务商一键切换（OpenRouter、DeepSeek、Google Gemini、OpenAI、Anthropic Claude 与自定义/本地 Ollama），自动填充 Base URL、协议格式与低成本推荐模型",
+      "API Key 仅保存在 Keychain 中，不写入 UserDefaults 或磁盘明文文件；非敏感配置持久化并在重启后保留",
+      "点击测试连接可发轻探针请求并准确区分 401 鉴权失败、404 模型不存在、429 限流、超时与断网错误"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：全量 InkleafTests 239/239 通过（含 GPT AICoreEngineTests 14/14 覆盖配置持久化、Keychain 隔离、401/404/429/超时分类与连接探针）；端到端 AISidebarUITests 验证空 Key 引导、保存配置与连接测试反馈；已开启 NSAllowsLocalNetworking 支持局域网 Ollama。真实外网 API Key 连通性待真机填入个人密钥复核。"
+  },
+  {
+    "id": 135,
+    "category": "AI 助手",
+    "description": "SSE 流式对话引擎（支持多模态识图、停止生成、重试）与按笔记本持久化会话",
+    "steps": [
+      "同时支持 OpenAI Chat Completions SSE 与 Anthropic Messages SSE 流式增量解析，并支持携带压缩 JPEG 截图发起多模态提问",
+      "支持实时流式更新回复、随时取消停止生成、出错重试与重新生成上一条回复",
+      "对话记录按笔记本独立保存至 ai_sessions.json（原子写入），切换笔记本标签自动切换对应会话；损坏只读笔记本不触发任何磁盘写入"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：AICoreEngineTests 14/14 通过（覆盖 OpenAI/Anthropic 双协议 SSE 分片解析、多模态 JPEG Base64 载荷、真实 URLSession 取消保留部分内容、重试/重生成、多笔记本隔离持久化与损坏只读笔记零写入）；AISidebarUITests 验证流式回复完整渲染。"
+  },
+  {
+    "id": 136,
+    "category": "AI 助手",
+    "description": "100% 原生 SwiftUI 右侧停靠 AI 侧边栏（模型快切、多会话管理、引用卡片、流式气泡与可拖拽调宽）",
+    "steps": [
+      "右侧停靠面板支持浅色/深色外观自适应，顶栏提供服务商/模型快切、多会话切换与新建、AI 设置入口和收起按钮，左侧支持拖拽调宽并记忆宽度",
+      "顶部提供页面快捷芯片（翻译本页、总结本页、附带本页截图、生成闪卡），输入区上方展示待发送的 PDF 引用卡片或截图缩略图并支持一键移除",
+      "未配置 API Key 时展示清晰引导直达设置；每条 AI 回复底部提供复制、插为批注、生成闪卡、重新生成等原生操作按钮"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：EditorAISidebarView 与 AIChatController 联调通过，AISidebarUITests 3/3 覆盖空 Key 引导、展开/收起侧栏、流式回复气泡与底部复制/插为批注/生成闪卡按钮；generic/platform=iOS 真机编译 0 错误 0 警告。"
+  },
+  {
+    "id": 137,
+    "category": "AI 助手",
+    "description": "原生 Markdown 与 LaTeX 数学公式渲染引擎及 AI 设置表单",
+    "steps": [
+      "AI 回复原生渲染标题、粗斜体、有序/无序列表、引用块、带语言标签与一键复制按钮的代码块、以及 Markdown 表格",
+      "原生识别并美观排版行内（$...$ / \\(...\\)）与块级（$$...$$ / \\[...\\]）LaTeX 数学公式（含上下标、分式、根号、希腊字母与常见数学符号），块级公式独立居中卡片展示",
+      "AI 设置表单支持预设服务商切换、自定义 Base URL、常用低成本模型胶囊快选、Keychain 安全输入与清除、翻译目标语言/Prompt 定制及实时连接测试反馈"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：AIMarkdownMathTests 17/17 全部通过（覆盖标题/列表/代码块/表格、行内公式与金额 $20 防误判、块级公式、\\frac/\\sqrt/希腊字母/上下标及畸形容错）；AISidebarUITests 验证设置表单保存与测试连接及原生 LaTeX 块级公式卡片渲染。"
+  },
+  {
+    "id": 138,
+    "category": "AI 助手",
+    "description": "编辑器顶栏 AI 入口、右侧停靠布局自适应与 PDF 划词直达翻译/问答（含阅读模式）",
+    "steps": [
+      "在编辑器顶栏右侧分区加入 AI 侧边栏按钮（editor.aiSidebar，支持 ⌘⇧A 快捷键），阅读模式下保持可用；宽屏横屏与画布并排停靠，窄屏/竖屏自动与左侧栏互斥或以右侧悬浮抽屉展示，不挤扁画布",
+      "升级 PDF 选字悬浮条，在复制/清除旁新增「翻译」「解释」「问 AI」按钮，点击自动展开右侧 AI 栏并注入对应选区上下文",
+      "阅读模式（isReadOnlyMode）下仍可对 PDF 页面划词并触发翻译/解释/问 AI，且不破坏原有 PDF 页内链接点击、翻页滚动与防误触笔迹保护；设置页挂载 AI 设置入口"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：AISidebarUITests 3/3 与 PDFTextSearchPerfUITests/testPDFTextSelectionAndCopy 回归全部通过，验证横屏并排停靠、竖屏开关、阅读模式下画笔禁用而 PDF 划词与 AI 入口保持可用、划词悬浮条直达翻译以及书架设置页 AI 入口。"
+  },
+  {
+    "id": 139,
+    "category": "AI 助手",
+    "description": "当前页上下文提取（文本 + OCR + 截图）与 AI 回复一键回写笔记批注 / 闪卡页",
+    "steps": [
+      "可提取当前页 PDF 文字、文本框与手写识别上下文，并可复用 PageExporter 生成适中分辨率 JPEG 截图用于多模态识图解题",
+      "点击 AI 回复底部的「插为批注」可将回复插入当前页为可编辑 TextElement（支持撤销与自动保存）",
+      "点击「生成闪卡」可将问答内容插入当前页之后的 PaperTemplate.flashcard 闪卡页（上半区问题、下半区答案），与现有 FlashcardStudySheet 遮盖幕布复习无缝兼容"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：AINotebookBridgeTests 6/6 通过（覆盖 PDF/文本框/截图提取、防重叠文本批注插入与 Undo、损坏笔记拒绝写入及闪卡页 45% 分界上下半区落位）；AISidebarUITests 端到端验证点击「插为批注」和「生成闪卡」后页数由 3 增至 4 并自动跳至新闪卡页。"
   }
 ]

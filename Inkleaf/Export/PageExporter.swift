@@ -82,12 +82,27 @@ enum PageExporter {
            drawPDFPage(source, pdfURL: pdfURL, size: size,
                        extraRotation: page.rotationDegrees, in: context) {
             // PDF 原页已作为矢量背景绘制；不再叠加纸张纹理。
+        } else if page.isCoverPage {
+            let customCover = page.customCoverAssetID
+                .flatMap(imageURL)
+                .flatMap { UIImage(contentsOfFile: $0.path) }
+            CoverArtworkRenderer.draw(
+                style: page.coverStyle ?? .forest,
+                in: context,
+                size: size,
+                customImage: customCover
+            )
         } else {
-            // 纸张底色
-            let surface = UIColor(page.paperFormat.color.surface)
-            context.setFillColor(surface.cgColor)
+            // 纸张底色与真实比例底纹
+            context.setFillColor(page.paperFormat.color.uiColor.cgColor)
             context.fill(CGRect(origin: .zero, size: size))
-            drawPaper(context, template: page.template, color: page.paperFormat.color, size: size)
+            PaperPatternRenderer.draw(
+                in: context,
+                template: page.template,
+                color: page.paperFormat.color,
+                paperSize: page.paperFormat.size,
+                pageSize: size
+            )
         }
 
         // 元素层（图片 → 形状 → 文本），位于笔迹下方
@@ -152,49 +167,6 @@ enum PageExporter {
             extraRotation: extraRotation
         )
         return true
-    }
-
-    private static func drawPaper(_ context: CGContext, template: PaperTemplate, color: PaperColor, size: CGSize) {
-        guard template != .blank else { return }
-        let position: CGFloat = 28
-        let ink = CGColor(gray: color == .dark ? 1 : 0, alpha: 0.16)
-        let rows = stride(from: position, to: size.height, by: position)
-        let columns = stride(from: position, to: size.width, by: position)
-
-        if template == .dotted {
-            context.setFillColor(CGColor(gray: color == .dark ? 1 : 0, alpha: 0.28))
-            for y in rows {
-                for x in columns {
-                    context.fillEllipse(in: CGRect(x: x - 1.1, y: y - 1.1, width: 2.2, height: 2.2))
-                }
-            }
-            return
-        }
-
-        context.setStrokeColor(ink)
-        context.setLineWidth(0.8)
-        for y in rows {
-            context.move(to: CGPoint(x: 0, y: y))
-            context.addLine(to: CGPoint(x: size.width, y: y))
-        }
-        if template == .grid {
-            for x in columns {
-                context.move(to: CGPoint(x: x, y: 0))
-                context.addLine(to: CGPoint(x: x, y: size.height))
-            }
-        }
-        context.strokePath()
-
-        if template == .cornell {
-            let summaryTop = size.height * 0.78
-            context.setStrokeColor(CGColor(gray: color == .dark ? 1 : 0, alpha: 0.35))
-            context.setLineWidth(1.4)
-            context.move(to: CGPoint(x: 96, y: 0))
-            context.addLine(to: CGPoint(x: 96, y: summaryTop))
-            context.move(to: CGPoint(x: 0, y: summaryTop))
-            context.addLine(to: CGPoint(x: size.width, y: summaryTop))
-            context.strokePath()
-        }
     }
 
     private static func drawShape(_ shape: ShapeElement, in context: CGContext) {

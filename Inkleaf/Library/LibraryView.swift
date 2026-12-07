@@ -1,15 +1,25 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// 书架页面：文件夹导航、笔记本网格、排序、收藏、最近删除。
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.openNotebookInEditor) private var openNotebookInEditor
     /// 当前文件夹；nil 表示根目录。
     var folderID: UUID? = nil
     var isFavoritesScope: Bool = false
 
     @State private var showingNewNotebook = false
+    @State private var showingNewWhiteboard = false
+    @State private var showingNewStudySet = false
+    @State private var showingNewFolderSheet = false
+    @State private var editingFolder: Folder? = nil
+    @State private var showingScanner = false
+    @State private var showingPhotoNotebookPicker = false
+    @State private var selectedPhotoNotebookItems: [PhotosPickerItem] = []
     @State private var showingNewFolder = false
     @State private var showingNewMenu = false
     @State private var newFolderName = ""
@@ -89,14 +99,87 @@ struct LibraryView: View {
             SettingsView(settings: AppSettings.shared)
         }
         .sheet(isPresented: $showingNewNotebook) {
-            NewNotebookSheet { name, cover, paper, paperFormat in
+            NewNotebookSheet { req in
                 _ = library.createNotebook(
+                    name: req.name,
+                    cover: req.cover,
+                    paper: req.paper,
+                    paperFormat: req.paperFormat,
+                    folderID: folderID,
+                    hasCoverPage: req.hasCoverPage,
+                    customCoverData: req.customCoverData
+                )
+            }
+        }
+        .sheet(isPresented: $showingNewWhiteboard) {
+            NewWhiteboardSheet { name, template, color in
+                let board = library.createWhiteboard(
                     name: name,
-                    cover: cover,
-                    paper: paper,
-                    paperFormat: paperFormat,
+                    template: template,
+                    color: color,
                     folderID: folderID
                 )
+                openNotebookInEditor(board)
+            }
+        }
+        .sheet(isPresented: $showingNewStudySet) {
+            NewStudySetSheet { name, cover, color, count in
+                let deck = library.createStudySet(
+                    name: name,
+                    cover: cover,
+                    color: color,
+                    cardCount: count,
+                    folderID: folderID
+                )
+                openNotebookInEditor(deck)
+            }
+        }
+        .sheet(isPresented: $showingNewFolderSheet) {
+            NewFolderSheet { name, color, icon in
+                _ = library.createFolder(name: name, parentID: folderID, color: color, icon: icon)
+            }
+        }
+        .sheet(item: $editingFolder) { targetFolder in
+            NewFolderSheet(existing: targetFolder) { name, color, icon in
+                library.updateFolder(id: targetFolder.id, name: name, color: color, icon: icon)
+            }
+        }
+        .sheet(isPresented: $showingScanner) {
+            DocumentScannerSheet { images, title in
+                if let scanned = library.createNotebookFromImages(images, name: title, folderID: folderID) {
+                    openNotebookInEditor(scanned)
+                }
+            }
+        }
+        .photosPicker(
+            isPresented: $showingPhotoNotebookPicker,
+            selection: $selectedPhotoNotebookItems,
+            maxSelectionCount: 24,
+            matching: .images
+        )
+        .onChange(of: selectedPhotoNotebookItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                var loaded: [UIImage] = []
+                for item in items {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let img = UIImage(data: data) {
+                        loaded.append(img)
+                    }
+                }
+                await MainActor.run {
+                    selectedPhotoNotebookItems = []
+                    guard !loaded.isEmpty else { return }
+                    let formatter = DateFormatter()
+                    formatter.dateFormat = "MM-dd HH:mm"
+                    if let created = library.createNotebookFromImages(
+                        loaded,
+                        name: "图像笔记 \(formatter.string(from: Date()))",
+                        folderID: folderID
+                    ) {
+                        openNotebookInEditor(created)
+                    }
+                }
             }
         }
         .alert("新建文件夹", isPresented: $showingNewFolder) {
@@ -148,7 +231,21 @@ struct LibraryView: View {
         .popover(isPresented: $showingNewMenu, arrowEdge: .top) {
             LibraryNewMenuPopover(
                 onCreateNotebook: { showingNewNotebook = true },
-                onCreateFolder: openNewFolderAlert,
+                onQuickNote: {
+                    let note = library.createQuickNote(folderID: folderID)
+                    openNotebookInEditor(note)
+                },
+                onCreateWhiteboard: { showingNewWhiteboard = true },
+                onCreateStudySet: { showingNewStudySet = true },
+                onCreateFolder: {
+                    if isFavoritesContent {
+                        openNewFolderAlert()
+                    } else {
+                        showingNewFolderSheet = true
+                    }
+                },
+                onScanDocument: { showingScanner = true },
+                onPhotoNotebook: { showingPhotoNotebookPicker = true },
                 onImport: { showingImporter = true }
             )
         }
@@ -539,23 +636,36 @@ struct LibraryView: View {
 
     private var folderRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 ForEach(currentFolders) { folder in
                     NavigationLink {
                         LibraryView(folderID: folder.id)
                     } label: {
                         VStack(spacing: 6) {
-                            Image(systemName: "folder.fill")
-                                .font(.system(size: 44))
-                                .foregroundStyle(.tint)
+                            FolderGlyphView(color: folder.color, icon: folder.icon, size: 48)
                             Text(folder.name)
-                                .font(.caption)
+                                .font(.caption.weight(.medium))
                                 .lineLimit(1)
-                                .frame(width: 80)
+                                .frame(width: 86)
+                                .foregroundStyle(.primary)
                         }
+                        .padding(.vertical, 4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("library.folder.\(folder.name)")
+                    .contextMenu {
+                        Button {
+                            editingFolder = folder
+                        } label: {
+                            Label("编辑名称与外观", systemImage: "paintbrush")
+                        }
+                        Divider()
+                        Button(role: .destructive) {
+                            library.deleteFolder(id: folder.id)
+                        } label: {
+                            Label("删除文件夹", systemImage: "trash")
+                        }
+                    }
                 }
             }
         }
@@ -730,15 +840,37 @@ struct FavoriteStarButton: View {
     }
 }
 
-/// 书架中的笔记本缩略卡片。
+/// 书架中的笔记本缩略卡片（横版笔记本按真实横向比例底部对齐摆放，并展示品类角标）。
 struct NotebookCell: View {
     let notebook: Notebook
 
+    private var isLandscapeBook: Bool {
+        notebook.paperFormat.size.isLandscape
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            PDFCoverThumbnailView(notebook: notebook)
-                .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .shadow(color: .black.opacity(0.16), radius: 7, x: 0, y: 4)
+            ZStack(alignment: .bottom) {
+                Color.clear
+                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
+
+                ZStack(alignment: .bottomLeading) {
+                    PDFCoverThumbnailView(notebook: notebook)
+                        .aspectRatio(isLandscapeBook ? 4.0 / 3.0 : 3.0 / 4.0, contentMode: .fit)
+                        .shadow(color: .black.opacity(0.16), radius: 7, x: 0, y: 4)
+
+                    if let badgeTitle = notebook.kind.badgeTitle,
+                       let badgeIcon = notebook.kind.badgeIcon {
+                        Label(badgeTitle, systemImage: badgeIcon)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.58), in: Capsule())
+                            .padding(8)
+                    }
+                }
+            }
 
             Text(notebook.name)
                 .font(.headline)
@@ -753,38 +885,5 @@ struct NotebookCell: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
-    }
-}
-
-/// 笔记本封面。纯色渐变 + 书脊，后续功能可替换为更精细的封面。
-struct CoverView: View {
-    let cover: CoverStyle
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 10)
-            .fill(gradient)
-            .overlay(alignment: .leading) {
-                Rectangle()
-                    .fill(.black.opacity(0.18))
-                    .frame(width: 8)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(.black.opacity(0.08))
-            }
-    }
-
-    private var gradient: LinearGradient {
-        let colors: [Color]
-        switch cover {
-        case .forest: colors = [.init(red: 0.20, green: 0.42, blue: 0.34), .init(red: 0.10, green: 0.26, blue: 0.22)]
-        case .ocean: colors = [.init(red: 0.22, green: 0.44, blue: 0.62), .init(red: 0.10, green: 0.24, blue: 0.40)]
-        case .sunset: colors = [.init(red: 0.85, green: 0.52, blue: 0.36), .init(red: 0.62, green: 0.28, blue: 0.30)]
-        case .plum: colors = [.init(red: 0.48, green: 0.30, blue: 0.50), .init(red: 0.28, green: 0.16, blue: 0.34)]
-        case .slate: colors = [.init(red: 0.38, green: 0.41, blue: 0.45), .init(red: 0.22, green: 0.24, blue: 0.27)]
-        case .sand: colors = [.init(red: 0.80, green: 0.71, blue: 0.55), .init(red: 0.62, green: 0.52, blue: 0.38)]
-        }
-        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }

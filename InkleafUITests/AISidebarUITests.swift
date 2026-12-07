@@ -1,0 +1,200 @@
+import UIKit
+import XCTest
+
+/// #134–#139 原生 AI 侧边栏端到端 UI 验收：
+/// 覆盖空 Key 引导与连接测试、阅读模式 PDF 划词翻译与公式渲染、一键插为批注与生成闪卡页、以及书架设置入口与竖屏自适应。
+final class AISidebarUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func launch(_ arguments: [String], orientation: UIDeviceOrientation = .landscapeLeft) -> XCUIApplication {
+        XCUIDevice.shared.orientation = orientation
+        let app = XCUIApplication()
+        app.launchArguments = arguments
+        app.launch()
+        return app
+    }
+
+    private func openSeededPDF(pageCount: Int, in app: XCUIApplication) -> XCUIElement {
+        let name = "PDF 性能测试 \(pageCount) 页"
+        let cell = app.descendants(matching: .any)["library.notebook.\(name)"].firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 30), "书架应出现 \(pageCount) 页 PDF 笔记本")
+        cell.tap()
+        let page = app.descendants(matching: .any)["editor.pdf.page.1"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 20), "应打开 PDF 第 1 页")
+        return page
+    }
+
+    @discardableResult
+    private func selectPDFText(in app: XCUIApplication, page: XCUIElement) -> Bool {
+        let frame = page.frame
+        let scale = min(1, min(frame.width / 595, frame.height / 842))
+        let marginX = (frame.width - 595 * scale) / 2
+        let marginY = (frame.height - 842 * scale) / 2
+        func coordinate(pdfX: CGFloat, pdfTopY: CGFloat) -> XCUICoordinate {
+            let x = (marginX + pdfX * scale) / max(1, frame.width)
+            let y = (marginY + pdfTopY * scale) / max(1, frame.height)
+            return page.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+
+        let candidates: [(y: CGFloat, x0: CGFloat, x1: CGFloat)] = [
+            (242, 44, 238),
+            (58, 44, 260),
+            (106, 44, 300),
+            (145, 44, 300)
+        ]
+        for candidate in candidates {
+            let start = coordinate(pdfX: candidate.x0, pdfTopY: candidate.y)
+            let end = coordinate(pdfX: candidate.x1, pdfTopY: candidate.y)
+            start.press(forDuration: 0.15, thenDragTo: end)
+            if app.buttons["pdfText.translate"].waitForExistence(timeout: 2) { return true }
+        }
+        coordinate(pdfX: 130, pdfTopY: 242).tap()
+        return app.buttons["pdfText.translate"].waitForExistence(timeout: 2)
+    }
+
+    // MARK: - 1. 空 Key 引导 -> 设置表单保存 Key -> 连接测试通过
+
+    func testAISettingsOnboardingAndConnectionTest() throws {
+        let app = launch([
+            "-resetLibrary", "-resetSettings",
+            "-seedPerformancePDF", "3",
+            "-mockAIService"
+        ], orientation: .landscapeLeft)
+
+        _ = openSeededPDF(pageCount: 3, in: app)
+
+        let aiButton = app.buttons["editor.aiSidebar"]
+        XCTAssertTrue(aiButton.waitForExistence(timeout: 5), "顶栏右侧应显示 AI 助手按钮")
+        aiButton.tap()
+
+        let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "点击后应展开原生 AI 侧边栏")
+
+        let openSettings = app.buttons["aiSidebar.openSettings"]
+        XCTAssertTrue(openSettings.waitForExistence(timeout: 5), "未配置 Key 时应展示前往配置引导")
+        openSettings.tap()
+
+        let sheet = app.descendants(matching: .any)["aiSettings.sheet"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "应弹出 AI 设置表单")
+
+        let keyField = app.descendants(matching: .any)["aiSettings.apiKey"].firstMatch
+        XCTAssertTrue(keyField.waitForExistence(timeout: 5), "设置表单应包含 API Key 输入框")
+        keyField.tap()
+        keyField.typeText("sk-test-openrouter-123456")
+
+        let testButton = app.buttons["aiSettings.testConnection"]
+        XCTAssertTrue(testButton.waitForExistence(timeout: 5))
+        testButton.tap()
+
+        let successRow = app.descendants(matching: .any)["aiSettings.testResult.success"].firstMatch
+        XCTAssertTrue(successRow.waitForExistence(timeout: 8), "连接测试应返回成功状态")
+
+        app.buttons["aiSettings.save"].tap()
+        app.buttons["aiSettings.done"].tap()
+        XCTAssertFalse(sheet.waitForExistence(timeout: 2), "完成设置后应关闭表单")
+        XCTAssertFalse(openSettings.waitForExistence(timeout: 2), "保存密钥后不应再提示未配置引导")
+    }
+
+    // MARK: - 2. 阅读模式 PDF 划词翻译 -> 流式公式渲染 -> 插为批注 & 生成闪卡页
+
+    func testReadOnlyPDFSelectionTranslateInsertNoteAndFlashcard() throws {
+        let app = launch([
+            "-resetLibrary", "-resetSettings",
+            "-seedPerformancePDF", "3",
+            "-mockAIService", "-seedMockAIKey"
+        ], orientation: .landscapeLeft)
+
+        let page = openSeededPDF(pageCount: 3, in: app)
+
+        // 进入阅读模式：常规编辑工具应禁用，但 PDF 划词与 AI 按钮均可用
+        let readOnlyButton = app.buttons["editor.readOnlyToggle"]
+        XCTAssertTrue(readOnlyButton.waitForExistence(timeout: 5))
+        readOnlyButton.tap()
+        Thread.sleep(forTimeInterval: 0.3)
+
+        let penButton = app.buttons["tool.inkPrimary"]
+        let pdfTextButton = app.buttons["tool.pdfText"]
+        XCTAssertTrue(pdfTextButton.waitForExistence(timeout: 5))
+        XCTAssertFalse(penButton.isEnabled, "阅读模式下画笔应禁用")
+        XCTAssertTrue(pdfTextButton.isEnabled, "阅读模式下仍应允许启用 PDF 文字选择")
+        XCTAssertTrue(app.buttons["editor.aiSidebar"].isEnabled, "阅读模式下 AI 侧栏按钮应保持可用")
+
+        pdfTextButton.tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(selectPDFText(in: app, page: page), "阅读模式下划选 PDF 文字应弹出含翻译的操作条")
+        XCTAssertTrue(app.buttons["pdfText.explain"].exists)
+        XCTAssertTrue(app.buttons["pdfText.ask"].exists)
+
+        // 点击「翻译」自动打开右侧 AI 侧边栏并流式接收带公式回复
+        app.buttons["pdfText.translate"].tap()
+
+        let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "点击翻译后应自动展开 AI 侧边栏")
+
+        let insertNoteButton = app.buttons["aiMessage.insertNote"].firstMatch
+        XCTAssertTrue(insertNoteButton.waitForExistence(timeout: 10), "流式回复完成后应显示「插为批注」按钮")
+
+        let copyLatexButton = app.buttons["复制 LaTeX 公式"].firstMatch
+        XCTAssertTrue(copyLatexButton.waitForExistence(timeout: 5), "应原生渲染 LaTeX 块级公式卡片并提供复制 LaTeX 按钮")
+
+        // 一键插为批注
+        insertNoteButton.tap()
+        let copyButton = app.buttons["aiMessage.copy"].firstMatch
+        XCTAssertTrue(copyButton.exists)
+
+        // 一键生成闪卡页：总页数应从 3 页变为 4 页
+        let insertFlashcardButton = app.buttons["aiMessage.insertFlashcard"].firstMatch
+        XCTAssertTrue(insertFlashcardButton.waitForExistence(timeout: 5))
+        insertFlashcardButton.tap()
+
+        let pageIndicator = app.staticTexts["editor.pageIndicator"]
+        XCTAssertTrue(pageIndicator.waitForExistence(timeout: 5))
+        let pageCountIncreased = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS '共 4 页' OR label CONTAINS '/ 4'"),
+            object: pageIndicator
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [pageCountIncreased], timeout: 8),
+            .completed,
+            "生成闪卡页后文档总页数应从 3 增至 4，实际：\(pageIndicator.label)"
+        )
+    }
+
+    // MARK: - 3. 书架设置入口与竖屏自适应收起
+
+    func testLibrarySettingsAIEntryAndPortraitSidebarToggle() throws {
+        let app = launch([
+            "-resetLibrary", "-resetSettings",
+            "-seedPerformancePDF", "2",
+            "-mockAIService", "-seedMockAIKey"
+        ], orientation: .portrait)
+
+        let settingsButton = app.buttons["library.settings"]
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 10), "书架应有设置按钮")
+        settingsButton.tap()
+
+        let aiSettingsEntry = app.buttons["settings.aiSettings"]
+        XCTAssertTrue(aiSettingsEntry.waitForExistence(timeout: 5), "全局设置应挂载 AI 助手入口")
+        aiSettingsEntry.tap()
+
+        let aiSheet = app.descendants(matching: .any)["aiSettings.sheet"].firstMatch
+        XCTAssertTrue(aiSheet.waitForExistence(timeout: 5), "应打开 AI 设置页")
+        app.buttons["aiSettings.done"].tap()
+        app.buttons["settings.done"].tap()
+
+        _ = openSeededPDF(pageCount: 2, in: app)
+        let aiButton = app.buttons["editor.aiSidebar"]
+        XCTAssertTrue(aiButton.waitForExistence(timeout: 5))
+        aiButton.tap()
+
+        let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "竖屏下点击顶栏按钮应展开 AI 侧边栏")
+
+        let closeButton = app.buttons["aiSidebar.close"]
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+        closeButton.tap()
+        XCTAssertFalse(sidebar.waitForExistence(timeout: 2), "点击关闭按钮应收起 AI 侧边栏")
+    }
+}

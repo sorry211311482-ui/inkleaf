@@ -54,7 +54,10 @@ final class EditorModel {
             loadedDocument = try resolvedStore.loadOrCreate(
                 name: notebook.name,
                 defaultTemplate: notebook.paper,
-                paperFormat: notebook.paperFormat
+                paperFormat: notebook.paperFormat,
+                hasCoverPage: notebook.hasCoverPage,
+                coverStyle: notebook.cover,
+                customCoverAssetID: notebook.customCoverAssetID
             )
         } catch {
             let fallback = NotebookDocument(

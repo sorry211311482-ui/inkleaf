@@ -1,26 +1,76 @@
 import Foundation
 import Observation
 import PDFKit
+import UIKit
 
-// MARK: - 纸张与封面
+// MARK: - 纸张、封面、品类与文件夹外观
 
-/// 页面纸张模板。
-enum PaperTemplate: String, Codable, CaseIterable, Identifiable {
-    case blank
-    case lined
-    case grid
-    case dotted
-    case cornell
+enum PaperTemplateCategory: String, CaseIterable, Identifiable {
+    case essentials
+    case academic
+    case planner
+    case specialty
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .essentials: return "基本书写"
+        case .academic: return "学术与数理"
+        case .planner: return "计划与待办"
+        case .specialty: return "闪卡与专业"
+        }
+    }
+}
+
+/// 页面纸张模板。
+enum PaperTemplate: String, Codable, CaseIterable, Identifiable {
+    case blank
+    case dotted
+    case grid
+    case lined
+    case ruledWide
+    case cornell
+    case twoColumn
+    case legal
+    case engineeringGrid
+    case todo
+    case weeklyPlanner
+    case monthlyPlanner
+    case flashcard
+    case music
+
+    var id: String { rawValue }
+
+    var category: PaperTemplateCategory {
+        switch self {
+        case .blank, .dotted, .grid, .lined, .ruledWide:
+            return .essentials
+        case .cornell, .twoColumn, .legal, .engineeringGrid:
+            return .academic
+        case .todo, .weeklyPlanner, .monthlyPlanner:
+            return .planner
+        case .flashcard, .music:
+            return .specialty
+        }
+    }
+
+    var title: String {
+        switch self {
         case .blank: return "空白"
         case .lined: return "横线"
+        case .ruledWide: return "宽横线"
         case .grid: return "方格"
         case .dotted: return "点阵"
         case .cornell: return "康奈尔"
+        case .twoColumn: return "双栏推导"
+        case .legal: return "拍纸簿"
+        case .engineeringGrid: return "工程坐标"
+        case .todo: return "待办清单"
+        case .weeklyPlanner: return "周计划"
+        case .monthlyPlanner: return "月计划"
+        case .flashcard: return "问答闪卡"
+        case .music: return "五线谱"
         }
     }
 
@@ -28,32 +78,217 @@ enum PaperTemplate: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .blank: return "rectangle"
         case .lined: return "text.alignleft"
+        case .ruledWide: return "line.3.horizontal"
         case .grid: return "squareshape.split.3x3"
         case .dotted: return "circle.grid.3x3"
         case .cornell: return "rectangle.split.3x1"
+        case .twoColumn: return "rectangle.split.2x1"
+        case .legal: return "doc.plaintext"
+        case .engineeringGrid: return "grid"
+        case .todo: return "checklist"
+        case .weeklyPlanner: return "calendar.day.timeline.left"
+        case .monthlyPlanner: return "calendar"
+        case .flashcard: return "rectangle.on.rectangle.angled"
+        case .music: return "music.note.list"
         }
     }
 }
 
-/// 笔记本封面样式。
+enum CoverCategory: String, CaseIterable, Identifiable {
+    case kraft
+    case enclosed
+    case bright
+    case artistic
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .kraft: return "牛皮装订"
+        case .enclosed: return "留白杂志"
+        case .bright: return "亮色绑带"
+        case .artistic: return "水彩与数理"
+        }
+    }
+}
+
+/// 笔记本封面样式（兼容早期 6 种枚举并扩充至 4 大系列 21 款）。
 enum CoverStyle: String, Codable, CaseIterable, Identifiable {
+    // 牛皮装订系列（复刻 GoodNotes 经典牛皮纸）
+    case kraftClassic
+    case kraftBlue
+    case kraftSage
+    case kraftRose
+    case kraftCharcoal
+    // 留白杂志系列（含既有 6 款名称兼容）
     case forest
     case ocean
     case sunset
     case plum
     case slate
     case sand
+    case enclosedTeal
+    case enclosedNavy
+    // 亮色松紧绑带手账系列
+    case brightSky
+    case brightLemon
+    case brightCoral
+    case brightMint
+    // 水彩艺术与数理几何系列
+    case watercolorBrush
+    case goldSand
+    case mathBlueprint
+    case geometricWave
 
     var id: String { rawValue }
 
+    var category: CoverCategory {
+        switch self {
+        case .kraftClassic, .kraftBlue, .kraftSage, .kraftRose, .kraftCharcoal:
+            return .kraft
+        case .forest, .ocean, .sunset, .plum, .slate, .sand, .enclosedTeal, .enclosedNavy:
+            return .enclosed
+        case .brightSky, .brightLemon, .brightCoral, .brightMint:
+            return .bright
+        case .watercolorBrush, .goldSand, .mathBlueprint, .geometricWave:
+            return .artistic
+        }
+    }
+
     var title: String {
         switch self {
+        case .kraftClassic: return "经典牛皮"
+        case .kraftBlue: return "晴空牛皮"
+        case .kraftSage: return "青苔牛皮"
+        case .kraftRose: return "烟粉牛皮"
+        case .kraftCharcoal: return "墨黑牛皮"
         case .forest: return "松林"
         case .ocean: return "海洋"
         case .sunset: return "落日"
         case .plum: return "梅子"
         case .slate: return "石板"
         case .sand: return "沙丘"
+        case .enclosedTeal: return "留白青黛"
+        case .enclosedNavy: return "留白藏青"
+        case .brightSky: return "天青绑带"
+        case .brightLemon: return "奶黄绑带"
+        case .brightCoral: return "珊瑚绑带"
+        case .brightMint: return "薄荷绑带"
+        case .watercolorBrush: return "彩色画刷"
+        case .goldSand: return "粉金流沙"
+        case .mathBlueprint: return "数理蓝图"
+        case .geometricWave: return "几何波浪"
+        }
+    }
+}
+
+/// 文稿品类：标准笔记本、QuickNote 速记、无限白板、学习闪卡组。
+enum NotebookKind: String, Codable, CaseIterable, Identifiable {
+    case notebook
+    case quickNote
+    case whiteboard
+    case flashcards
+
+    var id: String { rawValue }
+
+    var badgeTitle: String? {
+        switch self {
+        case .notebook: return nil
+        case .quickNote: return "速记"
+        case .whiteboard: return "白板"
+        case .flashcards: return "闪卡"
+        }
+    }
+
+    var badgeIcon: String? {
+        switch self {
+        case .notebook: return nil
+        case .quickNote: return "bolt.fill"
+        case .whiteboard: return "infinity"
+        case .flashcards: return "rectangle.stack.fill"
+        }
+    }
+}
+
+/// 文件夹主题颜色。
+enum FolderColor: String, Codable, CaseIterable, Identifiable {
+    case sky
+    case indigo
+    case teal
+    case emerald
+    case amber
+    case coral
+    case rose
+    case purple
+    case brown
+    case slate
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sky: return "天空蓝"
+        case .indigo: return "靛青"
+        case .teal: return "青黛"
+        case .emerald: return "翠竹绿"
+        case .amber: return "琥珀橙"
+        case .coral: return "珊瑚红"
+        case .rose: return "玫瑰粉"
+        case .purple: return "紫罗兰"
+        case .brown: return "胡桃棕"
+        case .slate: return "石墨灰"
+        }
+    }
+}
+
+/// 文件夹学科与场景图标。
+enum FolderIcon: String, Codable, CaseIterable, Identifiable {
+    case none
+    case mathSum
+    case function
+    case book
+    case paper
+    case code
+    case graduation
+    case lab
+    case star
+    case lightbulb
+    case calendar
+    case archive
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: return "纯色"
+        case .mathSum: return "代数求和"
+        case .function: return "数学分析"
+        case .book: return "教材"
+        case .paper: return "论文"
+        case .code: return "代码算法"
+        case .graduation: return "课程讲义"
+        case .lab: return "实验推导"
+        case .star: return "核心重点"
+        case .lightbulb: return "灵感草稿"
+        case .calendar: return "学期计划"
+        case .archive: return "归档资料"
+        }
+    }
+
+    var systemImage: String? {
+        switch self {
+        case .none: return nil
+        case .mathSum: return "sum"
+        case .function: return "function"
+        case .book: return "book.closed.fill"
+        case .paper: return "doc.text.fill"
+        case .code: return "chevron.left.forwardslash.chevron.right"
+        case .graduation: return "graduationcap.fill"
+        case .lab: return "flask.fill"
+        case .star: return "star.fill"
+        case .lightbulb: return "lightbulb.fill"
+        case .calendar: return "calendar"
+        case .archive: return "archivebox.fill"
         }
     }
 }
@@ -93,6 +328,9 @@ struct Notebook: Codable, Identifiable, Hashable {
     var cover: CoverStyle
     var paper: PaperTemplate
     var paperFormat: PaperFormat
+    var kind: NotebookKind
+    var hasCoverPage: Bool
+    var customCoverAssetID: UUID?
     var createdAt: Date
     var modifiedAt: Date
     var isFavorite: Bool
@@ -105,6 +343,9 @@ struct Notebook: Codable, Identifiable, Hashable {
         cover: CoverStyle = .forest,
         paper: PaperTemplate = .lined,
         paperFormat: PaperFormat = PaperFormat(),
+        kind: NotebookKind = .notebook,
+        hasCoverPage: Bool = false,
+        customCoverAssetID: UUID? = nil,
         folderID: UUID? = nil,
         now: Date = Date()
     ) {
@@ -113,25 +354,32 @@ struct Notebook: Codable, Identifiable, Hashable {
         self.cover = cover
         self.paper = paper
         self.paperFormat = paperFormat
+        self.kind = kind
+        self.hasCoverPage = hasCoverPage
+        self.customCoverAssetID = customCoverAssetID
         self.createdAt = now
         self.modifiedAt = now
         self.isFavorite = false
-        self.pageCount = 1
+        self.pageCount = hasCoverPage ? 2 : 1
         self.folderID = folderID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, cover, paper, paperFormat, createdAt, modifiedAt, isFavorite, pageCount, folderID
+        case id, name, cover, paper, paperFormat, kind, hasCoverPage, customCoverAssetID,
+             createdAt, modifiedAt, isFavorite, pageCount, folderID
     }
 
-    /// 手动解码：早期版本没有 folderID 字段，缺失时按根目录处理。
+    /// 手动解码：早期版本缺失新字段时平滑回退。
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
-        cover = try container.decode(CoverStyle.self, forKey: .cover)
-        paper = try container.decode(PaperTemplate.self, forKey: .paper)
+        cover = (try? container.decode(CoverStyle.self, forKey: .cover)) ?? .forest
+        paper = (try? container.decode(PaperTemplate.self, forKey: .paper)) ?? .lined
         paperFormat = try container.decodeIfPresent(PaperFormat.self, forKey: .paperFormat) ?? PaperFormat()
+        kind = (try? container.decodeIfPresent(NotebookKind.self, forKey: .kind)) ?? .notebook
+        hasCoverPage = try container.decodeIfPresent(Bool.self, forKey: .hasCoverPage) ?? false
+        customCoverAssetID = try container.decodeIfPresent(UUID.self, forKey: .customCoverAssetID)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
         isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
@@ -145,15 +393,40 @@ struct Folder: Codable, Identifiable, Hashable {
     var id: UUID
     var name: String
     var parentID: UUID?
+    var color: FolderColor
+    var icon: FolderIcon
     var createdAt: Date
     var modifiedAt: Date
 
-    init(name: String, parentID: UUID? = nil, now: Date = Date()) {
+    init(
+        name: String,
+        parentID: UUID? = nil,
+        color: FolderColor = .sky,
+        icon: FolderIcon = .none,
+        now: Date = Date()
+    ) {
         self.id = UUID()
         self.name = name
         self.parentID = parentID
+        self.color = color
+        self.icon = icon
         self.createdAt = now
         self.modifiedAt = now
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, parentID, color, icon, createdAt, modifiedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        parentID = try container.decodeIfPresent(UUID.self, forKey: .parentID)
+        color = (try? container.decodeIfPresent(FolderColor.self, forKey: .color)) ?? .sky
+        icon = (try? container.decodeIfPresent(FolderIcon.self, forKey: .icon)) ?? .none
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        modifiedAt = try container.decode(Date.self, forKey: .modifiedAt)
     }
 }
 
@@ -515,29 +788,216 @@ final class LibraryModel {
         cover: CoverStyle,
         paper: PaperTemplate,
         paperFormat: PaperFormat = PaperFormat(),
-        folderID: UUID? = nil
+        folderID: UUID? = nil,
+        hasCoverPage: Bool = false,
+        customCoverData: Data? = nil,
+        kind: NotebookKind = .notebook,
+        initialInnerPageCount: Int = 1
     ) -> Notebook {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let notebook = Notebook(
-            name: trimmed.isEmpty ? "未命名笔记本" : trimmed,
+        let defaultName: String = switch kind {
+        case .notebook: "未命名笔记本"
+        case .quickNote: "速记草稿"
+        case .whiteboard: "未命名白板"
+        case .flashcards: "未命名闪卡组"
+        }
+        var notebook = Notebook(
+            name: trimmed.isEmpty ? defaultName : trimmed,
             cover: cover,
             paper: paper,
             paperFormat: paperFormat,
+            kind: kind,
+            hasCoverPage: hasCoverPage,
             folderID: folderID
         )
+        let innerCount = max(1, initialInnerPageCount)
+        if hasCoverPage || customCoverData != nil || innerCount > 1 {
+            let store = NotebookStore(notebookID: notebook.id)
+            var customAssetID: UUID? = nil
+            if let customCoverData, !customCoverData.isEmpty {
+                let assetID = UUID()
+                if (try? store.saveImage(customCoverData, assetID: assetID)) != nil {
+                    customAssetID = assetID
+                    notebook.customCoverAssetID = assetID
+                }
+            }
+            var pages: [Page] = []
+            if hasCoverPage {
+                pages.append(
+                    Page(
+                        template: .blank,
+                        paperFormat: paperFormat,
+                        coverStyle: customAssetID == nil ? cover : nil,
+                        customCoverAssetID: customAssetID,
+                        title: "封面"
+                    )
+                )
+            }
+            let innerPages = (0..<innerCount).map { idx -> Page in
+                Page(
+                    template: paper,
+                    paperFormat: paperFormat,
+                    title: kind == .flashcards ? "卡片 \(idx + 1)" : nil
+                )
+            }
+            pages.append(contentsOf: innerPages)
+            notebook.pageCount = pages.count
+            let document = NotebookDocument(
+                id: notebook.id,
+                name: notebook.name,
+                pages: pages,
+                lastOpenedPageID: innerPages.first?.id ?? pages.first?.id
+            )
+            try? store.save(document)
+        }
         notebooks.insert(notebook, at: 0)
         persist()
         return notebook
     }
 
+    /// QuickNote 秒开草稿：免弹窗按偏好规格（默认横向 A4 + 护眼米黄 + 方格纸）直接创建。
     @discardableResult
-    func createFolder(name: String, parentID: UUID? = nil) -> Folder? {
+    func createQuickNote(folderID: UUID? = nil) -> Notebook {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        let title = "速记 · \(formatter.string(from: Date()))"
+        let savedPaper = UserDefaults.standard.string(forKey: "newNotebook.lastPaper")
+            .flatMap(PaperTemplate.init(rawValue:)) ?? .grid
+        let savedColor = UserDefaults.standard.string(forKey: "newNotebook.lastColor")
+            .flatMap(PaperColor.init(rawValue:)) ?? .cream
+        let savedSize = UserDefaults.standard.string(forKey: "newNotebook.lastSize")
+            .flatMap(PaperSize.init(rawValue:)) ?? .landscapeA4
+        let effectiveSize = (savedSize == .whiteboard || savedSize == .roll) ? .landscapeA4 : savedSize
+        return createNotebook(
+            name: title,
+            cover: .kraftClassic,
+            paper: savedPaper,
+            paperFormat: PaperFormat(size: effectiveSize, color: savedColor),
+            folderID: folderID,
+            hasCoverPage: false,
+            kind: .quickNote
+        )
+    }
+
+    /// 创建无限白板：宽幅大画布，支持 25%–400% 自由缩放平移与点阵/方格/坐标底纹。
+    @discardableResult
+    func createWhiteboard(
+        name: String,
+        template: PaperTemplate = .dotted,
+        color: PaperColor = .white,
+        folderID: UUID? = nil
+    ) -> Notebook {
+        createNotebook(
+            name: name,
+            cover: .mathBlueprint,
+            paper: template,
+            paperFormat: PaperFormat(size: .whiteboard, color: color),
+            folderID: folderID,
+            hasCoverPage: false,
+            kind: .whiteboard
+        )
+    }
+
+    /// 创建学习闪卡组：每页为「问题 / 答案」双区闪卡，支持在编辑器内一键开启遮盖自测。
+    @discardableResult
+    func createStudySet(
+        name: String,
+        cover: CoverStyle = .brightSky,
+        color: PaperColor = .cream,
+        cardCount: Int = 5,
+        folderID: UUID? = nil
+    ) -> Notebook {
+        createNotebook(
+            name: name,
+            cover: cover,
+            paper: .flashcard,
+            paperFormat: PaperFormat(size: .landscapeB5, color: color),
+            folderID: folderID,
+            hasCoverPage: false,
+            kind: .flashcards,
+            initialInnerPageCount: max(1, cardCount)
+        )
+    }
+
+    /// 将扫描仪或相册多选的图片序列合成为高清多页可批注笔记本。
+    @discardableResult
+    func createNotebookFromImages(
+        _ images: [UIImage],
+        name: String,
+        folderID: UUID? = nil
+    ) -> Notebook? {
+        guard !images.isEmpty else { return nil }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkleaf-scan-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let pdfData = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { ctx in
+            for image in images {
+                let rawW = max(1, image.size.width)
+                let rawH = max(1, image.size.height)
+                let maxEdge: CGFloat = 1400
+                let factor = min(1.0, maxEdge / max(rawW, rawH))
+                let pageRect = CGRect(
+                    x: 0,
+                    y: 0,
+                    width: max(200, round(rawW * factor)),
+                    height: max(200, round(rawH * factor))
+                )
+                ctx.beginPage(withBounds: pageRect, pageInfo: [:])
+                UIColor.white.setFill()
+                ctx.cgContext.fill(pageRect)
+                image.draw(in: pageRect)
+            }
+        }
+
+        do {
+            try pdfData.write(to: tempURL, options: .atomic)
+            return importPDF(from: tempURL, preferredName: name, folderID: folderID)
+        } catch {
+            lastError = "无法从图像创建笔记本：\(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    @discardableResult
+    func createFolder(
+        name: String,
+        parentID: UUID? = nil,
+        color: FolderColor = .sky,
+        icon: FolderIcon = .none
+    ) -> Folder? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let folder = Folder(name: trimmed, parentID: parentID)
+        let folder = Folder(name: trimmed, parentID: parentID, color: color, icon: icon)
         folders.append(folder)
         persist()
         return folder
+    }
+
+    func updateFolder(id: UUID, name: String, color: FolderColor, icon: FolderIcon) {
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            folders[index].name = trimmed
+        }
+        folders[index].color = color
+        folders[index].icon = icon
+        folders[index].modifiedAt = Date()
+        persist()
+    }
+
+    func deleteFolder(id: UUID, now: Date = Date()) {
+        guard let target = folder(id: id) else { return }
+        // 子文件夹上移到被删文件夹的父级，内部笔记本移入最近删除，避免产生孤儿节点。
+        for idx in folders.indices where folders[idx].parentID == id {
+            folders[idx].parentID = target.parentID
+        }
+        let childNotebookIDs = notebooks.filter { $0.folderID == id }.map(\.id)
+        for nbID in childNotebookIDs {
+            delete(id: nbID, now: now)
+        }
+        folders.removeAll { $0.id == id }
+        persist()
     }
 
     /// 复制笔记本，名称后缀“ 副本”，放在与原笔记本相同的文件夹。
@@ -584,8 +1044,8 @@ final class LibraryModel {
     /// - 原 PDF 复制到 `assets/<assetID>.pdf`，页面只保存引用。
     /// - 校验失败（损坏、0 页）时不留下半成品笔记本。
     @discardableResult
-    func importPDF(from url: URL, folderID: UUID? = nil) -> Notebook? {
-        let rawName = url.deletingPathExtension().lastPathComponent
+    func importPDF(from url: URL, preferredName: String? = nil, folderID: UUID? = nil) -> Notebook? {
+        let rawName = (preferredName ?? url.deletingPathExtension().lastPathComponent)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let name = rawName.isEmpty ? "PDF 文档" : rawName
         let assetID = UUID()
@@ -696,12 +1156,32 @@ final class LibraryModel {
         persist()
     }
 
-    /// 修改笔记本封面。
-    func changeCover(id: UUID, to cover: CoverStyle) {
+    /// 修改笔记本封面（含可选相册自选图封面，并同步更新真封面页的第 1 页）。
+    func changeCover(id: UUID, to cover: CoverStyle, customCoverData: Data? = nil) {
         guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
-        guard notebooks[index].cover != cover else { return }
+        let store = NotebookStore(notebookID: id)
+        var newCustomAssetID: UUID? = nil
+        if let customCoverData, !customCoverData.isEmpty {
+            let assetID = UUID()
+            if (try? store.saveImage(customCoverData, assetID: assetID)) != nil {
+                newCustomAssetID = assetID
+            }
+        }
+        guard notebooks[index].cover != cover || newCustomAssetID != nil || notebooks[index].customCoverAssetID != nil else { return }
         notebooks[index].cover = cover
+        notebooks[index].customCoverAssetID = newCustomAssetID
         notebooks[index].modifiedAt = Date()
+
+        // 若该笔记本启用了真封面页模式，同步更新文档第 1 页封面样式。
+        let docURL = store.directory.appendingPathComponent("notebook.json")
+        if let data = try? Data(contentsOf: docURL),
+           var document = try? JSONDecoder.library.decode(NotebookDocument.self, from: data),
+           let first = document.pages.first, first.isCoverPage {
+            document.pages[0].coverStyle = newCustomAssetID == nil ? cover : nil
+            document.pages[0].customCoverAssetID = newCustomAssetID
+            try? store.save(document)
+        }
+        LibraryCoverSnapshotCache.shared.invalidate(notebookID: id)
         persist()
     }
 

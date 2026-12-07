@@ -14,6 +14,10 @@ struct Page: Codable, Identifiable, Hashable {
     var title: String?
     /// 若该页来自 PDF，记录原 PDF 资源与页码；nil 表示普通纸张页。
     var pdfSource: PDFPageSource?
+    /// GoodNotes 真封面页模式：非 nil 时本页渲染对应矢量封面，并支持直接在封面上用 Apple Pencil 题字签名。
+    var coverStyle: CoverStyle? = nil
+    /// 相册自选图封面资源 ID（存于 assets/<assetID>）。
+    var customCoverAssetID: UUID? = nil
     /// 页面旋转角度，规范化为 0 / 90 / 180 / 270。
     var rotationDegrees: Int = 0
     /// 非 PDF 页面的自定义宽高比（宽 / 高）；用于让演算纸继承教材 PDF 页尺寸。
@@ -21,17 +25,31 @@ struct Page: Codable, Identifiable, Hashable {
     var createdAt: Date
     var modifiedAt: Date
 
-    init(template: PaperTemplate, paperFormat: PaperFormat = PaperFormat(), now: Date = Date()) {
+    var isCoverPage: Bool {
+        coverStyle != nil || customCoverAssetID != nil
+    }
+
+    init(
+        template: PaperTemplate,
+        paperFormat: PaperFormat = PaperFormat(),
+        coverStyle: CoverStyle? = nil,
+        customCoverAssetID: UUID? = nil,
+        title: String? = nil,
+        now: Date = Date()
+    ) {
         self.id = UUID()
         self.template = template
         self.paperFormat = paperFormat
+        self.coverStyle = coverStyle
+        self.customCoverAssetID = customCoverAssetID
+        self.title = title
         self.createdAt = now
         self.modifiedAt = now
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, template, paperFormat, rollHeight, elements, title, pdfSource,
-             rotationDegrees, customAspectRatio, createdAt, modifiedAt
+             coverStyle, customCoverAssetID, rotationDegrees, customAspectRatio, createdAt, modifiedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -44,6 +62,8 @@ struct Page: Codable, Identifiable, Hashable {
         title = try container.decodeIfPresent(String.self, forKey: .title)
         // 旧数据没有 pdfSource，缺失时保持普通纸张页。
         pdfSource = try container.decodeIfPresent(PDFPageSource.self, forKey: .pdfSource)
+        coverStyle = try container.decodeIfPresent(CoverStyle.self, forKey: .coverStyle)
+        customCoverAssetID = try container.decodeIfPresent(UUID.self, forKey: .customCoverAssetID)
         rotationDegrees = Self.normalizedRotation(
             try container.decodeIfPresent(Int.self, forKey: .rotationDegrees) ?? 0
         )
@@ -150,8 +170,14 @@ struct NotebookStore {
     private var pagesDirectory: URL { directory.appendingPathComponent("pages", isDirectory: true) }
 
     /// 打开笔记本；尚无数据的笔记本才创建并写入新文档。
-    func loadOrCreate(name: String, defaultTemplate: PaperTemplate,
-                      paperFormat: PaperFormat = PaperFormat()) throws -> NotebookDocument {
+    func loadOrCreate(
+        name: String,
+        defaultTemplate: PaperTemplate,
+        paperFormat: PaperFormat = PaperFormat(),
+        hasCoverPage: Bool = false,
+        coverStyle: CoverStyle? = nil,
+        customCoverAssetID: UUID? = nil
+    ) throws -> NotebookDocument {
         do {
             let data = try Data(contentsOf: documentURL)
             return try JSONDecoder.library.decode(NotebookDocument.self, from: data)
@@ -166,10 +192,28 @@ struct NotebookStore {
             }
             guard files.isEmpty else { throw error }
         }
+        let innerPage = Page(template: defaultTemplate, paperFormat: paperFormat)
+        let pages: [Page]
+        let initialOpenID: UUID?
+        if hasCoverPage {
+            let coverPage = Page(
+                template: .blank,
+                paperFormat: paperFormat,
+                coverStyle: customCoverAssetID == nil ? (coverStyle ?? .forest) : nil,
+                customCoverAssetID: customCoverAssetID,
+                title: "封面"
+            )
+            pages = [coverPage, innerPage]
+            initialOpenID = innerPage.id
+        } else {
+            pages = [innerPage]
+            initialOpenID = innerPage.id
+        }
         let document = NotebookDocument(
             id: UUID(),
             name: name,
-            pages: [Page(template: defaultTemplate, paperFormat: paperFormat)]
+            pages: pages,
+            lastOpenedPageID: initialOpenID
         )
         try save(document)
         return document

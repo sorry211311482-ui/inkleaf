@@ -12,6 +12,8 @@ struct PDFTextSelectionView: View {
     let pageSize: CGSize
     /// 页面旋转角度（0/90/180/270），与 PDF 渲染保持一致。
     var extraRotation: Int = 0
+    /// 划词翻译 / 解释 / 问 AI 快捷动作；为 nil 时保持旧版仅复制行为。
+    var onAIAction: ((AIQuickAction, String) -> Void)? = nil
 
     @State private var selection: PDFSelection?
     @State private var showingCopied = false
@@ -96,6 +98,17 @@ struct PDFTextSelectionView: View {
 
     private var actionBar: some View {
         HStack(spacing: 4) {
+            if let onAIAction {
+                aiActionButton(.translate, title: "翻译", systemImage: "character.book.closed",
+                               identifier: "pdfText.translate", handler: onAIAction)
+                aiActionButton(.explain, title: "解释", systemImage: "lightbulb",
+                               identifier: "pdfText.explain", handler: onAIAction)
+                aiActionButton(.ask, title: "问 AI", systemImage: "bubble.left.and.text.bubble.right",
+                               identifier: "pdfText.ask", handler: onAIAction)
+
+                Divider().frame(height: 18)
+            }
+
             Button {
                 copySelection()
             } label: {
@@ -127,8 +140,29 @@ struct PDFTextSelectionView: View {
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 
+    private func aiActionButton(
+        _ action: AIQuickAction,
+        title: String,
+        systemImage: String,
+        identifier: String,
+        handler: @escaping (AIQuickAction, String) -> Void
+    ) -> some View {
+        Button {
+            guard let text = selectedText else { return }
+            handler(action, text)
+        } label: {
+            Label(title, systemImage: systemImage)
+                .labelStyle(.titleAndIcon)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
     private func actionBarX(for rect: CGRect) -> CGFloat {
-        let estimatedWidth: CGFloat = 150
+        let estimatedWidth: CGFloat = onAIAction != nil ? 330 : 150
         return min(max(8, rect.midX - estimatedWidth / 2), max(8, pageSize.width - estimatedWidth - 8))
     }
 

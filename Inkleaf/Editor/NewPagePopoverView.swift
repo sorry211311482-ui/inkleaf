@@ -5,6 +5,7 @@ struct NewPagePopoverView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var template: PaperTemplate = .lined
     @State private var position: NewPagePosition = .afterCurrent
+    @State private var selectedCategory: PaperTemplateCategory? = nil
 
     let onConfirm: (PaperTemplate, NewPagePosition) -> Void
     let onImportPDF: (NewPagePosition) -> Void
@@ -18,7 +19,7 @@ struct NewPagePopoverView: View {
             importButton
         }
         .padding(18)
-        .frame(width: 360)
+        .frame(width: 392)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
         .overlay {
             RoundedRectangle(cornerRadius: 24)
@@ -86,19 +87,37 @@ struct NewPagePopoverView: View {
         }
     }
 
+    private var filteredTemplates: [PaperTemplate] {
+        guard let selectedCategory else {
+            return [.blank, .lined, .grid, .dotted, .cornell]
+        }
+        if selectedCategory == .essentials {
+            return [.blank, .lined, .ruledWide, .grid, .dotted]
+        }
+        return PaperTemplate.allCases.filter { $0.category == selectedCategory }
+    }
+
     private var templateCards: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("纸张")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
+                Text("纸张")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                categoryPill(title: "常用", category: nil, id: "common")
+                ForEach(PaperTemplateCategory.allCases) { cat in
+                    categoryPill(title: cat.title, category: cat, id: cat.rawValue)
+                }
+            }
+
             HStack(alignment: .top, spacing: 8) {
-                ForEach(PaperTemplate.allCases) { option in
+                ForEach(filteredTemplates) { option in
                     Button {
                         withAnimation(.easeOut(duration: 0.16)) { template = option }
                     } label: {
                         VStack(spacing: 6) {
-                            PaperTemplateThumbnail(template: option)
-                                .frame(width: 54, height: 72)
+                            PaperTemplateThumbnailView(template: option, color: .cream)
+                                .frame(width: 56, height: 74)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 6)
@@ -124,6 +143,31 @@ struct NewPagePopoverView: View {
                 }
             }
         }
+    }
+
+    private func categoryPill(title: String, category: PaperTemplateCategory?, id: String) -> some View {
+        let isSelected = selectedCategory == category
+        return Button {
+            withAnimation(.easeOut(duration: 0.15)) {
+                selectedCategory = category
+                let items = filteredTemplates
+                if !items.contains(template), let first = items.first {
+                    template = first
+                }
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(
+                    isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05),
+                    in: Capsule()
+                )
+                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("newPage.category.\(id)")
     }
 
     private var addButton: some View {
@@ -168,51 +212,5 @@ struct NewPagePopoverView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("newPage.importPDF")
-    }
-}
-
-/// 按缩略图尺寸绘制纸张纹理，使横线、网格和点阵在小卡片上依然可分辨。
-private struct PaperTemplateThumbnail: View {
-    let template: PaperTemplate
-
-    var body: some View {
-        Canvas { context, size in
-            guard template != .blank else { return }
-            let spacing: CGFloat = 7
-            let rows = stride(from: spacing, to: size.height, by: spacing)
-            let columns = stride(from: spacing, to: size.width, by: spacing)
-            let summaryTop = size.height - 2 * spacing
-            var marks = Path()
-            if template == .dotted {
-                for y in rows {
-                    for x in columns {
-                        marks.addEllipse(in: CGRect(x: x - 0.65, y: y - 0.65, width: 1.3, height: 1.3))
-                    }
-                }
-                context.fill(marks, with: .color(.black.opacity(0.36)))
-                return
-            }
-            for y in rows where template != .cornell || y < summaryTop {
-                marks.move(to: CGPoint(x: 0, y: y))
-                marks.addLine(to: CGPoint(x: size.width, y: y))
-            }
-            if template == .grid {
-                for x in columns {
-                    marks.move(to: CGPoint(x: x, y: 0))
-                    marks.addLine(to: CGPoint(x: x, y: size.height))
-                }
-            }
-            context.stroke(marks, with: .color(.black.opacity(0.22)), lineWidth: 0.65)
-            if template == .cornell {
-                var sections = Path()
-                sections.move(to: CGPoint(x: size.width / 3, y: 0))
-                sections.addLine(to: CGPoint(x: size.width / 3, y: summaryTop))
-                sections.move(to: CGPoint(x: 0, y: summaryTop))
-                sections.addLine(to: CGPoint(x: size.width, y: summaryTop))
-                context.stroke(sections, with: .color(.black.opacity(0.42)), lineWidth: 0.9)
-            }
-        }
-        .background(.white)
-        .accessibilityHidden(true)
     }
 }
