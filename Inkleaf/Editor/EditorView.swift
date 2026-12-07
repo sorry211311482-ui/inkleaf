@@ -101,6 +101,12 @@ struct EditorView: View {
     @State private var imageError: String?
     @State private var imageDrop: ImageDropRequest?
     @State private var showingFlashcardStudy = false
+    @State private var showingAISidebar = false
+    @AppStorage(AISidebarMetrics.storageWidthKey)
+    private var storedAISidebarWidth: Double = Double(AISidebarMetrics.defaultWidth)
+    @State private var aiResizeStartWidth: CGFloat? = nil
+    @State private var aiToastMessage: String? = nil
+    @State private var aiToastTask: Task<Void, Never>? = nil
 
     private struct ImageInsertionTarget {
         let pageID: UUID
@@ -194,6 +200,7 @@ struct EditorView: View {
                     showsEditorActions: !model.loadFailed,
                     canJumpBack: canJumpBack,
                     jumpBackCount: jumpBackCount,
+                    isAISidebarOpen: showingAISidebar,
                     showingSharePopover: $showingSharePopover,
                     showingMoreMenu: $showingMoreMenu,
                     onRenameTab: { id, name in
@@ -202,6 +209,7 @@ struct EditorView: View {
                     },
                     onReadOnlyToggle: toggleReadOnlyMode,
                     onJumpBack: jumpBackFromPDF,
+                    onToggleAISidebar: toggleAISidebar,
                     onSelectOverlayTool: selectOverlayTool,
                     onBackToLibrary: {
                         saveReadingPosition()
@@ -276,97 +284,120 @@ struct EditorView: View {
             }
 
             GeometryReader { geometry in
-                HStack(spacing: 0) {
-                    if showingSidebar && !isFocusMode {
-                        EditorSidebarView(
-                            model: model,
-                            tab: $sidebarTab,
-                            filter: $sidebarFilter,
-                            currentPageID: model.currentPageID ?? scrollPageID,
-                            onSelectPage: { pageID in
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    scrollPageID = pageID
+                let panelWidth = min(290, geometry.size.width * 0.42)
+                let aiPanelWidth = clampedAISidebarWidth
+                let showsDockedAISidebar = aiSidebarCanDock(in: geometry.size.width,
+                                                            aiWidth: aiPanelWidth)
+                let showsFloatingAISidebar = showingAISidebar && !isFocusMode
+                    && !model.loadFailed && !showsDockedAISidebar
+                ZStack(alignment: .trailing) {
+                    HStack(spacing: 0) {
+                        if showingSidebar && !isFocusMode {
+                            EditorSidebarView(
+                                model: model,
+                                tab: $sidebarTab,
+                                filter: $sidebarFilter,
+                                currentPageID: model.currentPageID ?? scrollPageID,
+                                onSelectPage: { pageID in
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        scrollPageID = pageID
+                                    }
+                                },
+                                onSelectPDFOutlinePage: { pageID in
+                                    performPDFJump(to: pageID)
+                                },
+                                onClose: {
+                                    withAnimation(.easeInOut(duration: 0.22)) {
+                                        showingSidebar = false
+                                    }
+                                },
+                                onAddPage: {
+                                    guard !isReadOnlyMode else { return }
+                                    showingNewPage = true
+                                },
+                                onAddOutline: { pageID in
+                                    guard !isReadOnlyMode else { return }
+                                    outlineTitleDraft = model.pages.first { $0.id == pageID }?.title ?? ""
+                                    showingOutlineTitle = true
                                 }
-                            },
-                            onSelectPDFOutlinePage: { pageID in
-                                performPDFJump(to: pageID)
-                            },
-                            onClose: {
-                                withAnimation(.easeInOut(duration: 0.22)) {
-                                    showingSidebar = false
-                                }
-                            },
-                            onAddPage: {
-                                guard !isReadOnlyMode else { return }
-                                showingNewPage = true
-                            },
-                            onAddOutline: { pageID in
-                                guard !isReadOnlyMode else { return }
-                                outlineTitleDraft = model.pages.first { $0.id == pageID }?.title ?? ""
-                                showingOutlineTitle = true
-                            }
-                        )
-                        .frame(width: min(290, geometry.size.width * 0.42))
-                        .transition(.move(edge: .leading))
-                    }
-
-                    if showingFind && !isFocusMode {
-                        EditorSearchSidebarView(
-                            model: model,
-                            query: $findQuery,
-                            matches: findMatches,
-                            matchIndex: findIndex,
-                            pdfURL: model.pdfURL(assetID:),
-                            onQueryChange: { updateFind() },
-                            onSelectMatch: { index in
-                                selectFindMatch(index)
-                            },
-                            onStep: { stepFind($0) },
-                            onSelectPage: { pageID in
-                                findHighlight = nil
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    scrollPageID = pageID
-                                }
-                            },
-                            onSelectPDFOutlinePage: { pageID in
-                                findHighlight = nil
-                                performPDFJump(to: pageID)
-                            },
-                            onClose: { closeFind() }
-                        )
-                        .frame(width: min(290, geometry.size.width * 0.42))
-                        .transition(.move(edge: .leading))
-                    }
-
-                    if model.loadFailed {
-                        VStack(spacing: 8) {
-                            Text(model.lastError ?? "无法打开笔记本")
-                                .font(.headline)
-                                .accessibilityIdentifier("editor.error")
-                            Text("原有文件未被修改。可以返回书架或切换标签，再重新打开。")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            )
+                            .frame(width: panelWidth)
+                            .transition(.move(edge: .leading))
                         }
-                        .multilineTextAlignment(.center)
-                        .padding(24)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(uiColor: .systemBackground))
-                    } else {
-                        pagesScrollView
-                            .safeAreaInset(edge: .top, spacing: 0) {
-                                if !isFocusMode && !isReadOnlyMode { editorToolOptions }
+
+                        if showingFind && !isFocusMode {
+                            EditorSearchSidebarView(
+                                model: model,
+                                query: $findQuery,
+                                matches: findMatches,
+                                matchIndex: findIndex,
+                                pdfURL: model.pdfURL(assetID:),
+                                onQueryChange: { updateFind() },
+                                onSelectMatch: { index in
+                                    selectFindMatch(index)
+                                },
+                                onStep: { stepFind($0) },
+                                onSelectPage: { pageID in
+                                    findHighlight = nil
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        scrollPageID = pageID
+                                    }
+                                },
+                                onSelectPDFOutlinePage: { pageID in
+                                    findHighlight = nil
+                                    performPDFJump(to: pageID)
+                                },
+                                onClose: { closeFind() }
+                            )
+                            .frame(width: panelWidth)
+                            .transition(.move(edge: .leading))
+                        }
+
+                        if model.loadFailed {
+                            VStack(spacing: 8) {
+                                Text(model.lastError ?? "无法打开笔记本")
+                                    .font(.headline)
+                                    .accessibilityIdentifier("editor.error")
+                                Text("原有文件未被修改。可以返回书架或切换标签，再重新打开。")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                             }
-                            .overlay(alignment: .bottom) {
-                                if showsTextPreset && !isFocusMode && !textGuideDismissed {
-                                    TextGuideCapsule { textGuideDismissed = true }
-                                        .padding(.bottom, 14)
+                            .multilineTextAlignment(.center)
+                            .padding(24)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(uiColor: .systemBackground))
+                        } else {
+                            pagesScrollView
+                                .safeAreaInset(edge: .top, spacing: 0) {
+                                    if !isFocusMode && !isReadOnlyMode { editorToolOptions }
                                 }
-                            }
+                                .overlay(alignment: .bottom) {
+                                    if showsTextPreset && !isFocusMode && !textGuideDismissed {
+                                        TextGuideCapsule { textGuideDismissed = true }
+                                            .padding(.bottom, 14)
+                                    }
+                                }
+                        }
+
+                        if showsDockedAISidebar {
+                            aiSidebarDocked(width: aiPanelWidth)
+                                .transition(.move(edge: .trailing))
+                        }
+                    }
+                    .clipped()
+
+                    if showsFloatingAISidebar {
+                        aiSidebarFloating(width: aiPanelWidth,
+                                          containerWidth: geometry.size.width)
+                            .transition(.move(edge: .trailing))
+                            .zIndex(30)
                     }
                 }
                 .clipped()
                 .animation(.easeInOut(duration: 0.22), value: showingSidebar)
                 .animation(.easeInOut(duration: 0.22), value: showingFind)
+                .animation(.easeInOut(duration: 0.22), value: showingAISidebar)
+                .animation(.easeInOut(duration: 0.22), value: isFocusMode)
             }
         }
         .background(
@@ -383,6 +414,21 @@ struct EditorView: View {
                     .id(pencilHUD.id)
                     .padding(.top, (isFocusMode ? 0 : GoodNotesChromeMetrics.totalHeight + 60) + 10)
                     .transition(.opacity.combined(with: .move(edge: .top)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let aiToastMessage {
+                Text(aiToastMessage)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(.black.opacity(0.78), in: Capsule())
+                    .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+                    .padding(.bottom, isFocusMode ? 30 : 88)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .accessibilityIdentifier("editor.aiToast")
                     .allowsHitTesting(false)
             }
         }
@@ -566,6 +612,7 @@ struct EditorView: View {
             saveReadingPosition()
             imageDrop = nil
             pencilHUDTask?.cancel()
+            aiToastTask?.cancel()
             showingSqueezePalette = false
             finishText()
             model.saveNow()
@@ -1044,8 +1091,243 @@ struct EditorView: View {
     }
 
     private func toggleReadOnlyMode() {
-        if !isReadOnlyMode { clearEditingIntermediates() }
+        if !isReadOnlyMode {
+            clearEditingIntermediates()
+            selectOverlayTool(nil)
+            // 进入阅读模式时不自动切到 PDF 划词，保护页内链接点击与翻页滚动；
+            // 用户随后仍可点顶栏的 PDF 文字选择按钮主动划词。
+            if tools.mode != .ink { tools.select(.ink) }
+        }
         isReadOnlyMode.toggle()
+    }
+
+    // MARK: AI 侧边栏与快捷动作
+
+    @MainActor
+    private func toggleAISidebar() {
+        if showingAISidebar {
+            withAnimation(.easeInOut(duration: 0.22)) { showingAISidebar = false }
+        } else {
+            openAISidebar()
+        }
+    }
+
+    @MainActor
+    private func openAISidebar() {
+        withAnimation(.easeInOut(duration: 0.22)) {
+            // 先收起左侧面板，把宽度留给画布；屏幕不够宽时侧栏会自动改为悬浮抽屉。
+            showingSidebar = false
+            closeFind()
+            showingAISidebar = true
+        }
+    }
+
+    /// 停靠需要 8pt 拖拽手柄与画布最小宽度同时满足；否则改用悬浮抽屉覆盖。
+    private func aiSidebarCanDock(in totalWidth: CGFloat, aiWidth: CGFloat) -> Bool {
+        guard showingAISidebar, !isFocusMode, !model.loadFailed, totalWidth > 1 else { return false }
+        let leftWidth = (showingSidebar || showingFind) ? min(290, totalWidth * 0.42) : 0
+        return totalWidth - leftWidth - aiWidth - 8 >= AISidebarMetrics.minCanvasWidth
+    }
+
+    @MainActor
+    private var clampedAISidebarWidth: CGFloat {
+        CGFloat(min(max(storedAISidebarWidth, Double(AISidebarMetrics.minWidth)),
+                   Double(AISidebarMetrics.maxWidth)))
+    }
+
+    @MainActor
+    @ViewBuilder
+    private func aiSidebarDocked(width: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            aiSidebarResizeHandle
+            aiSidebarContent
+                .frame(width: width)
+        }
+        .frame(maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(.black.opacity(0.16))
+                .frame(width: 0.5)
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor.aiSidebar.docked")
+    }
+
+    @MainActor
+    private var aiSidebarResizeHandle: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.06))
+            .frame(width: 8)
+            .overlay {
+                Capsule()
+                    .fill(Color.primary.opacity(0.22))
+                    .frame(width: 2, height: 34)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        if aiResizeStartWidth == nil { aiResizeStartWidth = clampedAISidebarWidth }
+                        let proposed = (aiResizeStartWidth ?? clampedAISidebarWidth) - value.translation.width
+                        storedAISidebarWidth = Double(
+                            min(max(proposed, AISidebarMetrics.minWidth), AISidebarMetrics.maxWidth)
+                        )
+                    }
+                    .onEnded { _ in aiResizeStartWidth = nil }
+            )
+            .accessibilityLabel("调整 AI 侧边栏宽度")
+            .accessibilityIdentifier("editor.aiSidebar.resizeHandle")
+    }
+
+    @MainActor
+    @ViewBuilder
+    private func aiSidebarFloating(width: CGFloat, containerWidth: CGFloat) -> some View {
+        ZStack(alignment: .trailing) {
+            Color.black.opacity(0.18)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.22)) { showingAISidebar = false }
+                }
+                .accessibilityLabel("关闭 AI 侧边栏")
+                .accessibilityIdentifier("editor.aiSidebar.scrim")
+
+            aiSidebarContent
+                .frame(width: min(width, max(1, containerWidth - 24)))
+                .frame(maxHeight: .infinity)
+                .background(Color(uiColor: .systemBackground))
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(.black.opacity(0.18))
+                        .frame(width: 1)
+                }
+                .shadow(color: .black.opacity(0.24), radius: 18, x: -4)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("editor.aiSidebar.drawer")
+        }
+    }
+
+    @MainActor
+    private var aiSidebarContent: some View {
+        AIModuleHooks.makeSidebarView(
+            model.notebookID,
+            notebook.name,
+            model.loadFailed,
+            aiNotebookCallbacks
+        )
+    }
+
+    private var aiNotebookCallbacks: AINotebookActionCallbacks {
+        AINotebookActionCallbacks(
+            onInsertTextNote: { text in
+                insertAINote(text)
+            },
+            onInsertFlashcard: { draft in
+                insertAIFlashcard(draft)
+            },
+            onRequestPageContext: { includeScreenshot in
+                await requestAIPageContext(includeScreenshot: includeScreenshot)
+            },
+            onCloseSidebar: {
+                withAnimation(.easeInOut(duration: 0.22)) { showingAISidebar = false }
+            }
+        )
+    }
+
+    @MainActor
+    private func insertAINote(_ text: String) -> Bool {
+        guard let pageID = currentPageID, let page = currentPage else {
+            showAIToast("无法插入 AI 回复")
+            return false
+        }
+        let width = renderedWidth(for: page)
+        let pageSize = CGSize(width: width, height: page.height(forWidth: width))
+        let canvas = canvasViewport.canvas(for: pageID)
+        guard AINotebookBridge.insertTextNote(
+            text,
+            on: pageID,
+            pageSize: pageSize,
+            model: model,
+            undoManager: canvas?.undoManager
+        ) != nil else {
+            showAIToast("无法插入 AI 回复")
+            return false
+        }
+        controller.canvas = canvas
+        controller.bump()
+        showAIToast("AI 回复已插入当前页")
+        return true
+    }
+
+    @MainActor
+    private func insertAIFlashcard(_ draft: AIFlashcardDraft) -> Bool {
+        guard let pageID = currentPageID, let page = currentPage else {
+            showAIToast("无法生成闪卡页")
+            return false
+        }
+        let width = renderedWidth(for: page)
+        let referenceSize = CGSize(width: width, height: page.height(forWidth: width))
+        guard let flashcard = AINotebookBridge.insertFlashcardPage(
+            draft,
+            after: pageID,
+            referencePageSize: referenceSize,
+            model: model
+        ) else {
+            showAIToast("无法生成闪卡页")
+            return false
+        }
+        withAnimation(.easeInOut(duration: 0.28)) { scrollPageID = flashcard.id }
+        showAIToast("已生成问答闪卡页")
+        return true
+    }
+
+    @MainActor
+    private func requestAIPageContext(includeScreenshot: Bool) async -> AIPageContextSnapshot? {
+        guard let pageID = currentPageID, let page = currentPage else { return nil }
+        let width = renderedWidth(for: page)
+        let pageSize = CGSize(width: width, height: page.height(forWidth: width))
+        return await AINotebookBridge.extractPageContext(
+            model: model,
+            pageID: pageID,
+            notebookName: notebook.name,
+            pageSize: pageSize,
+            includeScreenshot: includeScreenshot
+        )
+    }
+
+    @MainActor
+    private func handlePDFTextAIAction(_ action: AIQuickAction, _ text: String) {
+        let pageNumber = (currentPageID.flatMap(model.index(of:)) ?? 0) + 1
+        openAISidebar()
+        let quote = AIQuoteContext(
+            text: text,
+            notebookName: notebook.name,
+            pageNumber: pageNumber,
+            sourceKind: .pdfSelection
+        )
+        AIModuleHooks.dispatchQuickAction(
+            model.notebookID,
+            notebook.name,
+            model.loadFailed,
+            action,
+            quote,
+            nil
+        )
+    }
+
+    @MainActor
+    private func showAIToast(_ message: String) {
+        aiToastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) { aiToastMessage = message }
+        aiToastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.25)) {
+                if aiToastMessage == message { aiToastMessage = nil }
+            }
+        }
     }
 
     @ViewBuilder
@@ -1473,13 +1755,15 @@ struct EditorView: View {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
 
-            if isActive, isEditingCanvas, tools.mode == .pdfText, let source = page.pdfSource,
+            // 阅读模式下也允许用户主动开启 PDF 划词；是否落笔仍由 isEditingCanvas 控制。
+            if isActive, tools.mode == .pdfText, overlayTool == nil, let source = page.pdfSource,
                let pdfPage = PDFDocumentCache.shared.page(
                    at: model.pdfURL(assetID: source.assetID),
                    index: source.pageIndex
                ) {
                 PDFTextSelectionView(page: pdfPage, pageSize: pageSize,
-                                     extraRotation: page.rotationDegrees)
+                                     extraRotation: page.rotationDegrees,
+                                     onAIAction: handlePDFTextAIAction)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
 
