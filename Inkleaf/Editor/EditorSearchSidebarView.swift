@@ -243,6 +243,7 @@ struct EditorSearchSidebarView: View {
     let onSelectMatch: (Int) -> Void
     let onStep: (Int) -> Void
     let onSelectPage: (UUID) -> Void
+    var onSelectPDFOutlinePage: ((UUID) -> Void)? = nil
     let onClose: () -> Void
 
     @State private var tab: EditorSearchSidebarTab = .notes
@@ -552,7 +553,11 @@ struct EditorSearchSidebarView: View {
 
     private func outlineRow(_ item: EditorSearchOutlineResult, index: Int) -> some View {
         Button {
-            onSelectPage(item.pageID)
+            if item.source == .pdf, let onSelectPDFOutlinePage {
+                onSelectPDFOutlinePage(item.pageID)
+            } else {
+                onSelectPage(item.pageID)
+            }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: item.source == .pdf ? "doc.richtext" : "text.alignleft")

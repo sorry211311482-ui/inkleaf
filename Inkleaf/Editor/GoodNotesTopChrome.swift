@@ -27,11 +27,14 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     let insertEnabled: Bool
     let pencilTestTriggerEnabled: Bool
     var showsEditorActions = true
+    var canJumpBack: Bool = false
+    var jumpBackCount: Int = 0
     @Binding var showingSharePopover: Bool
     @Binding var showingMoreMenu: Bool
 
     var onRenameTab: (UUID, String) -> Void
     var onReadOnlyToggle: () -> Void
+    var onJumpBack: (() -> Void)? = nil
     var onSelectOverlayTool: (PageOverlayTool?) -> Void
     var onBackToLibrary: () -> Void
     var onSelectTab: (UUID) -> Void
@@ -202,7 +205,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     private var mainBar: some View {
         ViewThatFits(in: .horizontal) {
             centeredMainBar
-                .frame(minWidth: 640)
+                .frame(minWidth: canJumpBack ? 760 : 640)
             ScrollView(.horizontal, showsIndicators: false) { compactMainBar }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
@@ -258,6 +261,37 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                       label: isReadOnlyMode ? "恢复编辑" : "进入阅读模式",
                       identifier: "editor.readOnlyToggle", isSelected: isReadOnlyMode,
                       action: onReadOnlyToggle)
+
+            if canJumpBack, let onJumpBack {
+                Button(action: onJumpBack) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("返回跳转前")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(mainBarText)
+                    .padding(.horizontal, 8)
+                    .frame(height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(GoodNotesChromeMetrics.sky.opacity(0.22))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(GoodNotesChromeMetrics.sky.opacity(0.55), lineWidth: 0.8)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityLabel("返回跳转前")
+                .accessibilityValue("\(max(1, jumpBackCount)) 步")
+                .accessibilityHint("回到 PDF 链接或目录跳转前的位置")
+                .accessibilityIdentifier("editor.pdf.jumpBack")
+                .padding(.leading, 2)
+            }
         }
     }
 

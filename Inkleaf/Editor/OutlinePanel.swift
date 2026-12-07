@@ -5,6 +5,7 @@ struct OutlinePanel: View {
     @Bindable var model: EditorModel
     @Environment(\.dismiss) private var dismiss
     let onSelect: (UUID) -> Void
+    var onSelectPDFOutline: ((UUID) -> Void)? = nil
 
     private var entries: [Page] { model.outlineEntries() }
     private var pdfEntries: [PDFOutlineEntry] { model.pdfOutlineEntries() }
@@ -57,7 +58,7 @@ struct OutlinePanel: View {
                             Section("PDF 目录") {
                                 ForEach(Array(pdfEntries.enumerated()), id: \.element.id) { index, entry in
                                     Button {
-                                        onSelect(entry.pageID)
+                                        (onSelectPDFOutline ?? onSelect)(entry.pageID)
                                         dismiss()
                                     } label: {
                                         HStack(spacing: 12) {

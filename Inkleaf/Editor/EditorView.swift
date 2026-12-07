@@ -70,6 +70,8 @@ struct EditorView: View {
     @State private var outlineTitleDraft = ""
     @State private var scrollPageID: UUID?
     @State private var zoom: CGFloat = 1
+    @State private var positionBridge = EditorViewportPositionBridge()
+    @State private var restoreRequest: ViewportRestoreRequest?
     @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
     @State private var isReadOnlyMode = false
@@ -149,13 +151,24 @@ struct EditorView: View {
     }
 
     init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil,
+         initialReadingPosition: NotebookReadingPosition? = nil,
          onBackToLibrary: @escaping () -> Void = {}) {
         self.notebook = notebook
         self.initialSearchPageID = initialSearchQuery == nil ? nil : initialPageID
         self.onBackToLibrary = onBackToLibrary
         let model = EditorModel(notebook: notebook, loadDrawings: false)
+        let resolvedRestore: NotebookReadingPosition?
+        if initialPageID == nil,
+           initialSearchQuery == nil,
+           let position = initialReadingPosition,
+           model.index(of: position.pageID) != nil {
+            resolvedRestore = position
+        } else {
+            resolvedRestore = nil
+        }
         _model = State(initialValue: model)
-        _scrollPageID = State(initialValue: initialPageID ?? model.currentPageID)
+        _scrollPageID = State(initialValue: initialPageID ?? resolvedRestore?.pageID ?? model.currentPageID)
+        _restoreRequest = State(initialValue: resolvedRestore.map { ViewportRestoreRequest(position: $0) })
         _findQuery = State(initialValue: initialSearchQuery ?? "")
         _showingFind = State(initialValue: !model.loadFailed && initialSearchQuery != nil)
     }
@@ -178,6 +191,8 @@ struct EditorView: View {
                     insertEnabled: selectedPhoto == nil && capturedPhoto == nil,
                     pencilTestTriggerEnabled: pencilTestTriggerEnabled,
                     showsEditorActions: !model.loadFailed,
+                    canJumpBack: canJumpBack,
+                    jumpBackCount: jumpBackCount,
                     showingSharePopover: $showingSharePopover,
                     showingMoreMenu: $showingMoreMenu,
                     onRenameTab: { id, name in
@@ -185,10 +200,18 @@ struct EditorView: View {
                         openTabs.sync(with: library.notebooks)
                     },
                     onReadOnlyToggle: toggleReadOnlyMode,
+                    onJumpBack: jumpBackFromPDF,
                     onSelectOverlayTool: selectOverlayTool,
-                    onBackToLibrary: onBackToLibrary,
-                    onSelectTab: { openTabs.select($0) },
+                    onBackToLibrary: {
+                        saveReadingPosition()
+                        onBackToLibrary()
+                    },
+                    onSelectTab: { id in
+                        saveReadingPosition()
+                        openTabs.select(id)
+                    },
                     onCloseTab: { id in
+                        if id != notebook.id { saveReadingPosition() }
                         openTabs.close(id)
                         if openTabs.openNotebooks.isEmpty { onBackToLibrary() }
                     },
@@ -260,6 +283,9 @@ struct EditorView: View {
                                     scrollPageID = pageID
                                 }
                             },
+                            onSelectPDFOutlinePage: { pageID in
+                                performPDFJump(to: pageID)
+                            },
                             onClose: {
                                 withAnimation(.easeInOut(duration: 0.22)) {
                                     showingSidebar = false
@@ -296,6 +322,10 @@ struct EditorView: View {
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     scrollPageID = pageID
                                 }
+                            },
+                            onSelectPDFOutlinePage: { pageID in
+                                findHighlight = nil
+                                performPDFJump(to: pageID)
                             },
                             onClose: { closeFind() }
                         )
@@ -507,6 +537,7 @@ struct EditorView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, !model.loadFailed {
+                saveReadingPosition()
                 finishText()
                 model.saveNow()
             }
@@ -524,6 +555,7 @@ struct EditorView: View {
         }
         .onDisappear {
             guard !model.loadFailed else { return }
+            saveReadingPosition()
             imageDrop = nil
             pencilHUDTask?.cancel()
             showingSqueezePalette = false
@@ -1061,6 +1093,34 @@ struct EditorView: View {
         return CGSize(width: width, height: last.height(forWidth: width))
     }
 
+    /// 根据页面布局预计算每一页在视口文档坐标系中的精确矩形，避免 `LazyVStack`/`LazyHStack`
+    /// 暂未实例化远页或在侧栏开合/旋转重布局期间回收页时导致跳页与锚点失效。
+    private func expectedPageFrames(in size: CGSize) -> [UUID: CGRect] {
+        guard size.width > 1, size.height > 1 else { return [:] }
+        var frames: [UUID: CGRect] = [:]
+        frames.reserveCapacity(model.pages.count)
+        switch settings.scrollDirection {
+        case .vertical:
+            let paperWidth = max(1, size.width - 40)
+            var y: CGFloat = 16
+            for page in model.pages {
+                let height = page.height(forWidth: paperWidth)
+                frames[page.id] = CGRect(x: 0, y: y, width: size.width, height: height)
+                y += height + 18
+            }
+        case .horizontal:
+            for (index, page) in model.pages.enumerated() {
+                frames[page.id] = CGRect(
+                    x: CGFloat(index) * size.width,
+                    y: 0,
+                    width: size.width,
+                    height: size.height
+                )
+            }
+        }
+        return frames
+    }
+
     private var pagesScrollView: some View {
         GeometryReader { geometry in
             EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
@@ -1071,6 +1131,10 @@ struct EditorView: View {
                            lastPagePaperSize: lastHorizontalPaperSize(in: geometry.size),
                            pageCount: model.pages.count,
                            currentPageNumber: currentPageIndex + 1,
+                           positionBridge: positionBridge,
+                           expectedPageFrames: expectedPageFrames(in: geometry.size),
+                           restoreRequest: restoreRequest,
+                           onRestoreCompleted: completeRestoreRequest,
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
                            },
@@ -1085,6 +1149,7 @@ struct EditorView: View {
         }
         .onChange(of: scrollPageID) { _, pageID in
             if let pageID { model.setCurrentPage(pageID) }
+            if pageID != restoreRequest?.position.pageID { restoreRequest = nil }
             model.pinActivePages(activePageIDs)
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
             if pageID != mixedSelection?.pageID { mixedSelection = nil }
@@ -1137,6 +1202,9 @@ struct EditorView: View {
                         requiresTwoFingerPan: singleFingerOverlayActive,
                         fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                         canvasViewport: canvasViewport,
+                        positionBridge: positionBridge,
+                        restoreRequest: restoreRequest?.position.pageID == page.id ? restoreRequest : nil,
+                        onRestoreCompleted: completeRestoreRequest,
                         onZoomChanged: { scale in
                             if (scrollPageID ?? model.currentPageID) == page.id {
                                 zoom = scale
@@ -1348,7 +1416,7 @@ struct EditorView: View {
                             pageSize: pageSize,
                             isEnabled: pdfLinkClicksEnabled,
                             onJumpToPage: { target in
-                                withAnimation { scrollPageID = target }
+                                performPDFJump(to: target)
                             }
                         )
                     }
@@ -1893,6 +1961,64 @@ struct EditorView: View {
         model.fillShapes(selection.ids, on: selection.pageID, with: color, undoManager: canvas?.undoManager)
         controller.canvas = canvas
         controller.bump()
+    }
+
+    // MARK: 阅读位置恢复与 PDF 跳转返回
+
+    private var validPageIDs: Set<UUID> {
+        Set(model.pages.map(\.id))
+    }
+
+    private var canJumpBack: Bool {
+        openTabs.canJumpBack(for: notebook.id, validPageIDs: validPageIDs)
+    }
+
+    private var jumpBackCount: Int {
+        openTabs.jumpBackCount(for: notebook.id, validPageIDs: validPageIDs)
+    }
+
+    private func captureCurrentReadingPosition() -> NotebookReadingPosition? {
+        positionBridge.captureReadingPosition(
+            scrollDirection: settings.scrollDirection,
+            currentPageID: currentPageID,
+            pendingRestore: restoreRequest
+        )
+    }
+
+    private func saveReadingPosition() {
+        guard !model.loadFailed,
+              openTabs.openNotebooks.contains(where: { $0.id == notebook.id }),
+              let position = captureCurrentReadingPosition(),
+              model.index(of: position.pageID) != nil
+        else { return }
+        openTabs.saveReadingPosition(position, for: notebook.id)
+    }
+
+    private func performPDFJump(to targetPageID: UUID) {
+        guard model.index(of: targetPageID) != nil else { return }
+        if let origin = captureCurrentReadingPosition(),
+           origin.pageID != targetPageID || origin.zoomScale > 1.02 {
+            openTabs.pushJumpOrigin(origin, for: notebook.id)
+        }
+        scrollPageID = targetPageID
+        restoreRequest = ViewportRestoreRequest(
+            position: NotebookReadingPosition(pageID: targetPageID),
+            alignTopInVertical: true
+        )
+    }
+
+    private func jumpBackFromPDF() {
+        guard let target = openTabs.popJumpOrigin(for: notebook.id, validPageIDs: validPageIDs) else {
+            return
+        }
+        scrollPageID = target.pageID
+        restoreRequest = ViewportRestoreRequest(position: target)
+    }
+
+    private func completeRestoreRequest(_ id: UUID) {
+        if restoreRequest?.id == id {
+            restoreRequest = nil
+        }
     }
 }
 
