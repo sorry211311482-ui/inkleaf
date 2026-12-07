@@ -503,6 +503,22 @@ extension PKDrawing {
     }
 }
 
+enum PencilHoverPreviewPolicy {
+    static func isEraserTool(_ tool: any PKTool, highlightEraserActive: Bool) -> Bool {
+        tool is PKEraserTool || highlightEraserActive
+    }
+
+    static func shouldShow(
+        isEraserTool: Bool,
+        isUsingTool: Bool,
+        isDrawingGestureActive: Bool,
+        hoverState: UIGestureRecognizer.State
+    ) -> Bool {
+        isEraserTool && !isUsingTool && !isDrawingGestureActive
+            && (hoverState == .began || hoverState == .changed)
+    }
+}
+
 /// PencilKit 画布的 SwiftUI 封装。
 /// - 只接受 Apple Pencil 绘制，手指用于滚动与缩放（防误触）。
 /// - 手指绘图可在设置中开启。
@@ -523,7 +539,7 @@ struct DrawingCanvas: UIViewRepresentable {
     var onPencilTap: (() -> Void)? = nil
     /// Apple Pencil Pro 捏压回调（参数为笔尖在窗口坐标中的位置，可能为 nil）。
     var onPencilSqueeze: ((CGPoint?) -> Void)? = nil
-    /// 悬停预览圆点直径。
+    /// 橡皮擦悬停预览直径。
     var hoverPreviewWidth: CGFloat = 4
     var onRecognizedShape: ((ShapeElement) -> Void)? = nil
     var onLassoTrace: (([CGPoint]) -> Void)? = nil
@@ -607,13 +623,18 @@ struct DrawingCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ page: PageDrawingView, context: Context) {
-        context.coordinator.onDrawingChanged = onDrawingChanged
+        let coordinator = context.coordinator
+        coordinator.onDrawingChanged = onDrawingChanged
         let view = page.canvas
         if drawingLoaded, !page.appliedInitialDrawing {
             view.drawing = initialDrawing
             page.appliedInitialDrawing = true
         }
-        if !(tool is PKEraserTool), !highlightEraserActive { page.hideCursor() }
+        if !PencilHoverPreviewPolicy.isEraserTool(tool, highlightEraserActive: highlightEraserActive)
+            || coordinator.highlightEraser?.isEnabled != highlightEraserActive {
+            coordinator.hideHoverPreview()
+            page.hideCursor()
+        }
         applyToolIfChanged(tool, to: view)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
         page.setViewportZoom(viewportZoom)
@@ -621,20 +642,20 @@ struct DrawingCanvas: UIViewRepresentable {
         if view.drawingPolicy != policy {
             view.drawingPolicy = policy
         }
-        context.coordinator.onPencilChanged = onPencilTap
-        context.coordinator.onPencilSqueeze = onPencilSqueeze
-        context.coordinator.hoverPreviewWidth = hoverPreviewWidth
-        context.coordinator.eraserWidth = eraserWidth
-        context.coordinator.highlightEraser?.isEnabled = highlightEraserActive
-        context.coordinator.onPasteSelection = onPasteSelection
-        context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
+        coordinator.onPencilChanged = onPencilTap
+        coordinator.onPencilSqueeze = onPencilSqueeze
+        coordinator.hoverPreviewWidth = hoverPreviewWidth
+        coordinator.eraserWidth = eraserWidth
+        coordinator.highlightEraser?.isEnabled = highlightEraserActive
+        coordinator.onPasteSelection = onPasteSelection
+        coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         let usesNativeGesture = !highlightEraserActive && onLassoTrace == nil
         if view.drawingGestureRecognizer.isEnabled != usesNativeGesture {
             view.drawingGestureRecognizer.isEnabled = usesNativeGesture
         }
-        context.coordinator.activeStrokeStyle = activeStrokeStyle
-        context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
-                                                 tool: tool, fingerDrawingEnabled: fingerDrawingEnabled)
+        coordinator.activeStrokeStyle = activeStrokeStyle
+        coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
+                                         tool: tool, fingerDrawingEnabled: fingerDrawingEnabled)
     }
 
     // 选中笔迹时更新 SwiftUI 界面，应保留 PencilKit 正在处理的选区。
@@ -670,7 +691,7 @@ struct DrawingCanvas: UIViewRepresentable {
             eraserCursor.backgroundColor = UIColor.white.withAlphaComponent(0.36)
             eraserCursor.layer.borderColor = UIColor.systemBlue.withAlphaComponent(0.75).cgColor
             eraserCursor.layer.borderWidth = 1
-            eraserCursor.alpha = 0
+            eraserCursor.isHidden = true
             eraserCursor.accessibilityIdentifier = "canvas.eraserCursor"
             addSubview(eraserCursor)
         }
@@ -678,16 +699,14 @@ struct DrawingCanvas: UIViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         func showCursor(at point: CGPoint, width: CGFloat) {
-            eraserCursor.layer.removeAllAnimations()
             eraserCursor.bounds.size = CGSize(width: width, height: width)
             eraserCursor.center = point
             eraserCursor.layer.cornerRadius = width / 2
-            eraserCursor.alpha = 1
+            eraserCursor.isHidden = false
         }
 
         func hideCursor() {
-            guard eraserCursor.alpha > 0 else { return }
-            UIView.animate(withDuration: 0.14, animations: { self.eraserCursor.alpha = 0 })
+            eraserCursor.isHidden = true
         }
 
         func setViewportZoom(_ zoom: CGFloat) {
@@ -868,6 +887,7 @@ struct DrawingCanvas: UIViewRepresentable {
         var onPencilSqueeze: ((CGPoint?) -> Void)?
         var hoverPreviewWidth: CGFloat = 4
         private var hoverPreview: UIView?
+        private var isUsingTool = false
         private var markerBaseline: PKDrawing?
         private var markerLifted = false
         private var eraseStartDrawing: PKDrawing?
@@ -956,36 +976,54 @@ struct DrawingCanvas: UIViewRepresentable {
             onPencilSqueeze?(location)
         }
 
-        /// Pencil 悬停预览：在笔尖位置显示当前笔宽的圆点。
+        /// 橡皮擦悬停时预览擦除范围，贴屏后交给擦除光标。
         @objc func handleHover(_ gesture: UIHoverGestureRecognizer) {
             guard let page else { return }
-            if gesture.state == .began || gesture.state == .changed {
-                let point = gesture.location(in: page)
-                let size = max(hoverPreviewWidth, 4)
-                let preview = hoverPreview ?? {
-                    let view = UIView()
-                    view.isUserInteractionEnabled = false
-                    view.layer.borderWidth = 1.5
-                    view.layer.borderColor = UIColor.secondaryLabel.cgColor
-                    view.backgroundColor = UIColor.label.withAlphaComponent(0.08)
-                    page.addSubview(view)
-                    hoverPreview = view
-                    return view
-                }()
-                preview.frame = CGRect(
-                    x: point.x - size / 2,
-                    y: point.y - size / 2,
-                    width: size,
-                    height: size
-                )
-                preview.layer.cornerRadius = size / 2
-                preview.isHidden = false
-            } else {
-                hoverPreview?.isHidden = true
+            let drawingState = page.canvas.drawingGestureRecognizer.state
+            let highlightState = highlightEraser?.state
+            let isEraserTool = PencilHoverPreviewPolicy.isEraserTool(
+                page.canvas.tool, highlightEraserActive: highlightEraser?.isEnabled == true
+            )
+            guard PencilHoverPreviewPolicy.shouldShow(
+                isEraserTool: isEraserTool,
+                isUsingTool: isUsingTool || highlightState == .began || highlightState == .changed,
+                isDrawingGestureActive: drawingState == .began || drawingState == .changed,
+                hoverState: gesture.state
+            ) else {
+                hideHoverPreview()
+                return
             }
+
+            page.hideCursor()
+            let point = gesture.location(in: page)
+            let size = max(hoverPreviewWidth, 4)
+            let preview = hoverPreview ?? {
+                let view = UIView()
+                view.isUserInteractionEnabled = false
+                view.layer.borderWidth = 0.75
+                view.layer.borderColor = UIColor.secondaryLabel.withAlphaComponent(0.45).cgColor
+                view.backgroundColor = UIColor.label.withAlphaComponent(0.03)
+                page.addSubview(view)
+                hoverPreview = view
+                return view
+            }()
+            preview.frame = CGRect(
+                x: point.x - size / 2,
+                y: point.y - size / 2,
+                width: size,
+                height: size
+            )
+            preview.layer.cornerRadius = size / 2
+            preview.isHidden = false
+        }
+
+        func hideHoverPreview() {
+            hoverPreview?.isHidden = true
         }
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            isUsingTool = true
+            hideHoverPreview()
             let inking = canvasView.tool as? PKInkingTool
             markerBaseline = inking?.inkType == .marker && AppSettings.shared.highlighterStraightLine
                 ? canvasView.drawing : nil
@@ -997,6 +1035,8 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+            isUsingTool = false
+            page?.hideCursor()
             markerLifted = markerBaseline != nil
             strokeToolEnded = true
             fitFinishedMarker(in: canvasView)
@@ -1027,40 +1067,49 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         @objc func trackNativeErase(_ gesture: UIGestureRecognizer) {
-            guard page?.canvas.tool is PKEraserTool else { return }
-            trackErase(gesture)
+            guard let page, page.canvas.tool is PKEraserTool else { return }
+            updateEraseCursor(for: gesture, in: page)
+            restoreToolAfterEraseIfNeeded(gesture)
         }
 
-        private func trackErase(_ gesture: UIGestureRecognizer) {
-            guard let page else { return }
+        private func updateEraseCursor(for gesture: UIGestureRecognizer, in page: PageDrawingView) {
             switch gesture.state {
             case .began, .changed:
+                guard gesture.isEnabled else { return }
+                hideHoverPreview()
                 page.showCursor(at: gesture.location(in: page), width: eraserWidth)
             case .ended, .cancelled, .failed:
                 page.hideCursor()
-                if gesture.state == .ended && AppSettings.shared.eraserAutoDeselect {
-                    controller.toolState?.restoreAfterAutoErase()
-                }
             default: break
             }
         }
 
+        private func restoreToolAfterEraseIfNeeded(_ gesture: UIGestureRecognizer) {
+            if gesture.state == .ended && gesture.isEnabled && AppSettings.shared.eraserAutoDeselect {
+                controller.toolState?.restoreAfterAutoErase()
+            }
+        }
+
         @objc func eraseHighlighterStroke(_ gesture: UILongPressGestureRecognizer) {
-            guard let canvas = page?.canvas else { return }
-            if gesture.state == .began {
+            guard let page else { return }
+            let canvas = page.canvas
+            let state = gesture.state
+            updateEraseCursor(for: gesture, in: page)
+            if state == .began && gesture.isEnabled {
                 controller.canvas = canvas
                 eraseStartDrawing = canvas.drawing
             }
-            defer { trackErase(gesture) }
-            let point = gesture.location(in: page)
-            let radius = eraserWidth / 2
-            var drawing = canvas.drawing
-            let kept = HighlighterEraser.remainingStrokes(in: drawing, at: point, radius: radius)
-            if kept.count != drawing.strokes.count {
-                drawing.strokes = kept
-                canvas.drawing = drawing
+            if gesture.isEnabled && (state == .began || state == .changed || state == .ended) {
+                let point = gesture.location(in: page)
+                let radius = eraserWidth / 2
+                var drawing = canvas.drawing
+                let kept = HighlighterEraser.remainingStrokes(in: drawing, at: point, radius: radius)
+                if kept.count != drawing.strokes.count {
+                    drawing.strokes = kept
+                    canvas.drawing = drawing
+                }
             }
-            if gesture.state == .ended || gesture.state == .cancelled {
+            if state == .ended || state == .cancelled || state == .failed {
                 if let before = eraseStartDrawing,
                    before.strokes.count != canvas.drawing.strokes.count {
                     canvas.undoManager?.registerUndo(withTarget: canvas) { target in
@@ -1068,6 +1117,7 @@ struct DrawingCanvas: UIViewRepresentable {
                     }
                 }
                 eraseStartDrawing = nil
+                restoreToolAfterEraseIfNeeded(gesture)
             }
         }
 
