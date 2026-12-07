@@ -231,6 +231,35 @@ final class HandwritingSearchIndexTests: XCTestCase {
                        "旧 OCR 任务晚到也不能覆盖新结果")
     }
 
+    func testPendingOCRDoesNotRecreateDeletedNotebookDirectory() async throws {
+        let directory = try makeDirectory()
+        let store = NotebookStore(directory: directory)
+        let document = makeDocument(pageCount: 1)
+        let drawing = makeDrawing(seed: 24)
+        try store.save(document)
+
+        let gate = OCRGate()
+        let pending = Task {
+            await NotebookTextIndexUpdater.shared.update(
+                notebookID: document.id,
+                document: document,
+                drawings: [document.pages[0].id: drawing],
+                directory: directory,
+                recognize: { _ in
+                    await gate.waitForRelease()
+                    return "DELETED_HANDWRITING"
+                }
+            )
+        }
+        await gate.waitUntilEntered()
+        XCTAssertNotNil(NotebookTextIndexStore.load(document.id, directory: directory))
+        XCTAssertNoThrow(try store.delete())
+
+        await gate.release()
+        _ = await pending.value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
     // MARK: - 页面顺序与删除
 
     func testReorderAndDeleteRemapsPageNumbersAndDropsRemovedPage() async throws {
@@ -285,6 +314,31 @@ final class HandwritingSearchIndexTests: XCTestCase {
     }
 
     // MARK: - 旧索引与文字索引兼容
+
+    func testDuplicatePageIDsInDerivedIndexAreSafeToRebuild() throws {
+        let directory = try makeDirectory()
+        var document = makeDocument(pageCount: 1)
+        document.pages[0].elements = [textElement("CURRENT_TEXT")]
+        let current = NotebookTextIndexStore.buildTextOnly(document: document)
+        let entry = try XCTUnwrap(current.entries.first)
+        let state = try XCTUnwrap(current.pages?.first)
+        let duplicates = NotebookTextIndex(entries: [entry, entry], pages: [state, state])
+        let legacyDuplicates = NotebookTextIndex(entries: [entry, entry])
+
+        for oldIndex in [legacyDuplicates, duplicates] {
+            let rebuilt = NotebookTextIndexStore.reconcile(
+                document: document, drawings: [:], previous: oldIndex
+            )
+            XCTAssertEqual(rebuilt.index.entries, [entry])
+            XCTAssertEqual(rebuilt.index.pages?.map(\.pageID), [state.pageID])
+        }
+
+        NotebookTextIndexStore.save(duplicates, for: document.id, directory: directory)
+        NotebookTextIndexStore.buildTextOnlyAndSave(
+            notebookID: document.id, document: document, directory: directory
+        )
+        XCTAssertEqual(NotebookTextIndexStore.load(document.id, directory: directory)?.entries, [entry])
+    }
 
     func testLegacyIndexLoadsAndIsSearchableThenRebuilds() async throws {
         let directory = try makeDirectory()
@@ -430,29 +484,27 @@ final class HandwritingSearchIndexTests: XCTestCase {
     func testStaleHandwritingEntryIsHiddenButTextEntrySurvives() throws {
         let drawing = makeDrawing(seed: 4)
         let changed = makeDrawing(seed: 77)
-        let pageID = UUID()
         let signature = NotebookTextIndexStore.drawingSignature(for: drawing)
-        let index = NotebookTextIndex(
-            entries: [
-                .init(pageID: pageID, pageNumber: 1, text: "TEXT_WORD HAND_WORD")
-            ],
-            pages: [
-                .init(pageID: pageID, pageNumber: 1, text: "TEXT_WORD",
-                      handwriting: "HAND_WORD", textSignature: "t", modifiedAt: 1,
-                      drawingSignature: signature, ocrSignature: signature)
-            ]
+        let state = NotebookTextIndex.PageState(
+            pageID: UUID(), pageNumber: 1, text: "TEXT_WORD", handwriting: "HAND_WORD",
+            textSignature: "t", modifiedAt: 1, drawingSignature: signature, ocrSignature: signature
         )
-        let entry = try XCTUnwrap(index.entries.first)
-
         XCTAssertTrue(NotebookTextIndexStore.entryIsCurrent(
-            entry, query: "hand_word", index: index, drawing: drawing
+            state, query: "hand_word", loadDrawing: { drawing }
         ))
         XCTAssertFalse(NotebookTextIndexStore.entryIsCurrent(
-            entry, query: "hand_word", index: index, drawing: changed
+            state, query: "hand_word", loadDrawing: { changed }
         ), "笔迹变化后旧手写命中应立即失效")
         XCTAssertTrue(NotebookTextIndexStore.entryIsCurrent(
-            entry, query: "text_word", index: index, drawing: changed
+            state, query: "text_word", loadDrawing: {
+                XCTFail("文本框/PDF 文字命中不必读取笔迹文件")
+                return nil
+            }
         ), "文本框/PDF 文字命中不受笔迹变化影响")
+        XCTAssertTrue(NotebookTextIndexStore.entryIsCurrent(nil, query: "old_word", loadDrawing: {
+            XCTFail("旧版索引没有可用于比对的笔迹指纹")
+            return nil
+        }))
     }
 
     func testLoadFailureIsExposedSoEditorDoesNotWriteIndex() throws {
@@ -464,7 +516,7 @@ final class HandwritingSearchIndexTests: XCTestCase {
         let store = NotebookStore(directory: directory)
         let model = EditorModel(notebook: notebook, store: store, loadDrawings: false)
 
-        XCTAssertTrue(model.didFailToLoad, "#129 读取失败时必须阻止离开编辑器时写索引")
+        XCTAssertTrue(model.loadFailed, "#129 读取失败时必须阻止离开编辑器时写索引")
         XCTAssertNil(NotebookTextIndexStore.load(notebook.id, directory: directory))
     }
 

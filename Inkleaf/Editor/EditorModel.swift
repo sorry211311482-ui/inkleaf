@@ -86,9 +86,6 @@ final class EditorModel {
 
     var pages: [Page] { document.pages }
 
-    /// 初次读取笔记本失败；此时不能把回退文档写回索引或原文件。
-    var didFailToLoad: Bool { loadFailed }
-
     func drawing(for pageID: UUID) -> PKDrawing {
         drawings[pageID] ?? PKDrawing()
     }

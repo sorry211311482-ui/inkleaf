@@ -96,13 +96,15 @@ enum NotebookTextIndexStore {
     }
 
     static func save(_ index: NotebookTextIndex, for notebookID: UUID,
-                     directory: URL? = nil) {
+                     directory: URL? = nil, createDirectory: Bool = true) {
         guard let data = try? JSONEncoder.library.encode(index) else { return }
         let file = url(for: notebookID, directory: directory)
-        try? FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
+        if createDirectory {
+            try? FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+        }
         try? data.write(to: file, options: .atomic)
     }
 
@@ -184,7 +186,7 @@ enum NotebookTextIndexStore {
     ) -> NotebookTextIndex {
         guard let previousStates = previous?.pages, !previousStates.isEmpty,
               var states = fresh.pages else { return fresh }
-        let byID = Dictionary(uniqueKeysWithValues: previousStates.map { ($0.pageID, $0) })
+        let byID = Dictionary(previousStates.map { ($0.pageID, $0) }, uniquingKeysWith: { first, _ in first })
         for index in states.indices {
             guard let existing = byID[states[index].pageID] else { continue }
             states[index].handwriting = existing.handwriting
@@ -213,7 +215,7 @@ enum NotebookTextIndexStore {
             drawings: resolved,
             pdfURL: pdfURL ?? store.pdfURL(assetID:)
         )
-        save(index, for: notebookID, directory: directory)
+        save(index, for: notebookID, directory: directory, createDirectory: false)
     }
 
     // MARK: - 增量更新
@@ -231,12 +233,12 @@ enum NotebookTextIndexStore {
         pdfURL: ((UUID) -> URL?)? = nil,
         loadDrawing: ((UUID) -> PKDrawing)? = nil
     ) -> ReconcileResult {
-        let previousStates = Dictionary(
-            uniqueKeysWithValues: (previous?.pages ?? []).map { ($0.pageID, $0) }
-        )
+        let previousStates = Dictionary((previous?.pages ?? []).map { ($0.pageID, $0) },
+                                        uniquingKeysWith: { first, _ in first })
         let isLegacy = previous != nil && (previous?.pages == nil)
         let legacyText = isLegacy
-            ? Dictionary(uniqueKeysWithValues: (previous?.entries ?? []).map { ($0.pageID, $0.text) })
+            ? Dictionary((previous?.entries ?? []).map { ($0.pageID, $0.text) },
+                         uniquingKeysWith: { first, _ in first })
             : [:]
 
         var states: [NotebookTextIndex.PageState] = []
@@ -292,9 +294,7 @@ enum NotebookTextIndexStore {
                 if resolvedDrawing == nil {
                     resolvedDrawing = loadDrawing?(page.id) ?? PKDrawing()
                 }
-                if let drawing = resolvedDrawing,
-                   !drawing.bounds.isEmpty,
-                   inkImage(for: drawing) != nil {
+                if let drawing = resolvedDrawing, inkBounds(for: drawing) != nil {
                     requests.append(HandwritingRequest(
                         pageID: page.id,
                         signature: drawingSignatureValue,
@@ -346,15 +346,14 @@ enum NotebookTextIndexStore {
     /// 书架搜索时校验一条命中是否仍对应当前页面：文本命中始终有效；
     /// 仅手写命中时要求磁盘上的笔迹指纹仍与索引一致，避免擦除后继续显示旧词。
     static func entryIsCurrent(
-        _ entry: NotebookTextIndex.Entry,
+        _ state: NotebookTextIndex.PageState?,
         query: String,
-        index: NotebookTextIndex,
-        drawing: PKDrawing?
+        loadDrawing: () -> PKDrawing?
     ) -> Bool {
-        guard let state = index.pages?.first(where: { $0.pageID == entry.pageID }),
+        guard let state,
               !state.drawingSignature.isEmpty,
               !state.text.localizedCaseInsensitiveContains(query),
-              let drawing
+              let drawing = loadDrawing()
         else { return true }
         return state.drawingSignature == drawingSignature(for: drawing)
     }
@@ -487,15 +486,23 @@ enum NotebookTextIndexStore {
         return PageText(parts: parts)
     }
 
-    private static func inkImage(for drawing: PKDrawing) -> UIImage? {
-        let bounds = drawing.bounds.insetBy(dx: -8, dy: -8)
-        guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite
-        else { return nil }
+    private static func inkBounds(for drawing: PKDrawing) -> CGRect? {
+        let bounds = drawing.bounds
+        guard !bounds.isEmpty else { return nil }
+        let padded = bounds.insetBy(dx: -8, dy: -8)
+        guard padded.origin.x.isFinite, padded.origin.y.isFinite,
+              padded.width.isFinite, padded.height.isFinite else { return nil }
+        return padded
+    }
+
+    fileprivate static func inkImage(for drawing: PKDrawing) -> UIImage? {
+        guard let bounds = inkBounds(for: drawing) else { return nil }
         return drawing.literalImage(from: bounds, scale: 2)
     }
 
     private static func sameInstant(_ stored: Double?, _ current: Double?) -> Bool {
         guard let stored, let current else { return stored == nil && current == nil }
+        // notebook.json 的 ISO 8601 日期精度较低，重开时必要的补读优先于合并同秒内的修改。
         return abs(stored - current) < 0.001
     }
 }
@@ -517,6 +524,7 @@ actor NotebookTextIndexUpdater {
         let resolvedDirectory = directory ?? NotebookStore.directory(for: notebookID)
         let store = NotebookStore(directory: resolvedDirectory)
         let previous = NotebookTextIndexStore.load(notebookID, directory: resolvedDirectory)
+        guard !Task.isCancelled else { return previous ?? NotebookTextIndex(entries: []) }
         let reconcile = NotebookTextIndexStore.reconcile(
             document: document,
             drawings: drawings,
@@ -525,13 +533,14 @@ actor NotebookTextIndexUpdater {
             loadDrawing: { store.loadDrawing(pageID: $0) }
         )
         // 先落盘文字内容与页码；即使 OCR 尚未完成，书架搜索也不会打开已删除页。
-        NotebookTextIndexStore.save(reconcile.index, for: notebookID, directory: resolvedDirectory)
+        NotebookTextIndexStore.save(reconcile.index, for: notebookID,
+                                    directory: resolvedDirectory, createDirectory: false)
         guard !reconcile.ocrRequests.isEmpty else { return reconcile.index }
 
         var results: [NotebookTextIndexStore.OCRResult] = []
         for request in reconcile.ocrRequests {
             if Task.isCancelled { break }
-            guard let image = Self.inkImage(for: request.drawing) else { continue }
+            guard let image = NotebookTextIndexStore.inkImage(for: request.drawing) else { continue }
             let recognized = await recognize(image) ?? ""
             results.append(.init(
                 pageID: request.pageID,
@@ -540,17 +549,13 @@ actor NotebookTextIndexUpdater {
             ))
         }
 
-        let latest = NotebookTextIndexStore.load(notebookID, directory: resolvedDirectory)
-            ?? reconcile.index
+        // OCR 期间目录或缓存可能已被删除。没有最新索引时不可再保存旧快照。
+        guard let latest = NotebookTextIndexStore.load(notebookID, directory: resolvedDirectory)
+        else { return reconcile.index }
+        guard !Task.isCancelled, !results.isEmpty else { return latest }
         let merged = NotebookTextIndexStore.applyingOCRResults(results, to: latest)
-        NotebookTextIndexStore.save(merged, for: notebookID, directory: resolvedDirectory)
+        NotebookTextIndexStore.save(merged, for: notebookID,
+                                    directory: resolvedDirectory, createDirectory: false)
         return merged
-    }
-
-    private static func inkImage(for drawing: PKDrawing) -> UIImage? {
-        let bounds = drawing.bounds.insetBy(dx: -8, dy: -8)
-        guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite
-        else { return nil }
-        return drawing.literalImage(from: bounds, scale: 2)
     }
 }

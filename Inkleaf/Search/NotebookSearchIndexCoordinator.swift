@@ -1,5 +1,6 @@
 import Foundation
 import PencilKit
+import UIKit
 
 /// 编辑器搜索索引的防抖调度器。
 ///
@@ -23,21 +24,36 @@ final class NotebookSearchIndexCoordinator {
         task?.cancel()
         generation += 1
         let generation = generation
-        task = Task { @MainActor [weak self] in
+        // 离开编辑器时安排的最后一次索引也必须执行，即使标签视图已释放。
+        task = Task { @MainActor in
+            defer {
+                if generation == self.generation { self.task = nil }
+            }
             if delayNanoseconds > 0 {
                 try? await Task.sleep(nanoseconds: delayNanoseconds)
             }
-            guard !Task.isCancelled, let self, generation == self.generation else { return }
+            guard !Task.isCancelled, generation == self.generation else { return }
             _ = await NotebookTextIndexUpdater.shared.update(
                 notebookID: notebookID,
                 document: document,
                 drawings: drawings,
                 directory: directory,
-                pdfURL: pdfURL
+                pdfURL: pdfURL,
+                recognize: Self.recognize
             )
             guard !Task.isCancelled, generation == self.generation else { return }
             onCompleted?()
         }
+    }
+
+    nonisolated private static func recognize(_ image: UIImage) async -> String? {
+        #if DEBUG && targetEnvironment(simulator)
+        // UI 验收仍需实际落笔并经过索引更新，只固定 Vision 识别出的词。
+        if let text = ProcessInfo.processInfo.environment["INKLEAF_UI_TEST_HANDWRITING_TEXT"], !text.isEmpty {
+            return text
+        }
+        #endif
+        return await NotebookTextIndexStore.recognizeWithVision(image)
     }
 
     func cancel() {

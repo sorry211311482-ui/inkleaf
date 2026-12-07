@@ -26,6 +26,7 @@ import UniformTypeIdentifiers
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
     let notebook: Notebook
+    private let initialSearchPageID: UUID?
     var onBackToLibrary: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -45,7 +46,6 @@ struct EditorView: View {
     @State private var findMatches: [FindMatch] = []
     @State private var findIndex = 0
     @State private var findHighlight: FindMatch?
-    @State private var findRequestID = 0
     @State private var searchIndexCoordinator = NotebookSearchIndexCoordinator()
     @State private var paletteRequest = 0
     @State private var penPopoverRequest = 0
@@ -151,6 +151,7 @@ struct EditorView: View {
     init(notebook: Notebook, initialPageID: UUID? = nil, initialSearchQuery: String? = nil,
          onBackToLibrary: @escaping () -> Void = {}) {
         self.notebook = notebook
+        self.initialSearchPageID = initialSearchQuery == nil ? nil : initialPageID
         self.onBackToLibrary = onBackToLibrary
         let model = EditorModel(notebook: notebook, loadDrawings: false)
         _model = State(initialValue: model)
@@ -533,24 +534,20 @@ struct EditorView: View {
             Task.detached(priority: .utility) {
                 CloudSync.mirror(notebookDirectory: directory, to: CloudSync.ubiquityNotebooksURL())
             }
-            // 读取失败时禁止写索引，避免用回退空文档覆盖原有搜索索引。
-            if !model.didFailToLoad {
-                scheduleSearchIndexUpdate(delayNanoseconds: 0, refreshSearch: false)
-            }
+            scheduleSearchIndexUpdate(delayNanoseconds: 0, refreshSearch: false)
         }
         .onAppear {
             guard !model.loadFailed else { return }
             applyEraserSettings()
             if let pageID = scrollPageID { model.setCurrentPage(pageID) }
             model.pinActivePages(activePageIDs)
-            if showingFind && !findQuery.isEmpty { updateFind() }
-            if !model.didFailToLoad {
-                scheduleSearchIndexUpdate(delayNanoseconds: 400_000_000)
+            if showingFind && !findQuery.isEmpty {
+                updateFind(preferredPageID: initialSearchPageID)
             }
+            scheduleSearchIndexUpdate(delayNanoseconds: 400_000_000)
         }
         .onChange(of: model.pages) { _, _ in
             // 笔迹 / 文本框 / PDF 页或页面顺序变化：防抖后增量更新相关页。
-            guard !model.didFailToLoad else { return }
             scheduleSearchIndexUpdate(delayNanoseconds: 1_500_000_000)
         }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
@@ -596,44 +593,46 @@ struct EditorView: View {
 
     // MARK: 查找
 
-    private func updateFind() {
+    private func updateFind(preferredPageID: UUID? = nil, navigate: Bool = true) {
+        let previous = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
+        let visiblePageID = scrollPageID ?? model.currentPageID
         let textMatches = FindIndexer.matches(
             query: findQuery,
             pages: model.pages,
             pdfURL: model.pdfURL(assetID:),
             pageWidth: currentFindPageWidth
         )
-        findMatches = textMatches
-        findIndex = 0
-        jumpToFind()
-
-        findRequestID += 1
-        let requestID = findRequestID
-        let query = findQuery
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let pages = model.pages
-        let drawings = model.drawings
-        let notebookID = model.notebookID
-        let precisePageIDs = Set(textMatches.map(\.pageID))
-        Task { @MainActor in
-            let index = NotebookTextIndexStore.load(notebookID)
-            guard requestID == findRequestID, query == findQuery else { return }
-            let handwriting = FindIndexer.handwritingMatches(
-                query: query,
-                pages: pages,
-                index: index,
-                drawings: drawings,
-                excluding: precisePageIDs
+        let handwriting = findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? []
+            : FindIndexer.handwritingMatches(
+                query: findQuery,
+                pages: model.pages,
+                index: NotebookTextIndexStore.load(model.notebookID),
+                drawings: model.drawings,
+                excluding: Set(textMatches.map(\.pageID))
             )
-            guard !handwriting.isEmpty else { return }
-            findMatches = textMatches + handwriting
-            if textMatches.isEmpty {
-                findIndex = 0
+        findMatches = textMatches + handwriting
+
+        if let preferredPageID {
+            // 从书架点中的可能是同一本的第二条结果。未索引完成时也留在用户点的页。
+            if let picked = findMatches.firstIndex(where: { $0.pageID == preferredPageID }) {
+                findIndex = picked
                 jumpToFind()
-            } else if findIndex >= findMatches.count {
+            } else {
                 findIndex = 0
-                jumpToFind()
+                findHighlight = nil
             }
+        } else if navigate {
+            findIndex = 0
+            jumpToFind()
+        } else {
+            let retained = previous.flatMap { old in
+                findMatches.firstIndex { $0.pageID == old.pageID && $0.kind == old.kind && $0.rect == old.rect }
+            }
+            let onScreen = findMatches.firstIndex { $0.pageID == visiblePageID }
+            findIndex = retained ?? onScreen ?? 0
+            let match = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
+            findHighlight = match?.pageID == visiblePageID && match?.kind == .precise ? match : nil
         }
     }
 
@@ -642,7 +641,7 @@ struct EditorView: View {
         delayNanoseconds: UInt64,
         refreshSearch: Bool = true
     ) {
-        guard !model.didFailToLoad else { return }
+        guard !model.loadFailed else { return }
         let store = NotebookStore(notebookID: model.notebookID)
         searchIndexCoordinator.schedule(
             notebookID: model.notebookID,
@@ -652,7 +651,8 @@ struct EditorView: View {
             pdfURL: { store.pdfURL(assetID: $0) },
             delayNanoseconds: delayNanoseconds
         ) { [refreshSearch] in
-            if refreshSearch, showingFind, !findQuery.isEmpty { updateFind() }
+            library.contentIndexDidUpdate()
+            if refreshSearch, showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
         }
     }
 
@@ -663,7 +663,6 @@ struct EditorView: View {
         findMatches = []
         findIndex = 0
         findHighlight = nil
-        findRequestID += 1
     }
 
     /// 点击左侧结果条目：右侧画布跳页并高亮，边栏与结果列表保持展开。
@@ -1098,7 +1097,7 @@ struct EditorView: View {
     private func updateViewportSize(_ size: CGSize) {
         guard size.width > 1, size.height > 1, size != viewportSize else { return }
         viewportSize = size
-        if showingFind, !findQuery.isEmpty { updateFind() }
+        if showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
     }
 
     @ViewBuilder

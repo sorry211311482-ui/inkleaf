@@ -292,6 +292,7 @@ final class LibraryModel {
     private(set) var trash: [TrashedNotebook] = []
     private(set) var sort: LibrarySort = .modified
     private(set) var lastError: String?
+    private var contentSearchRevision = 0
 
     @ObservationIgnored private let store: LibraryStore
 
@@ -382,6 +383,7 @@ final class LibraryModel {
     func searchContent(matching query: String) -> [NotebookContentResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
+        _ = contentSearchRevision
         return Self.sorted(notebooks, by: sort).compactMap { notebook in
             guard let index = NotebookTextIndexStore.load(notebook.id) else { return nil }
             let hits = index.entries.filter {
@@ -403,6 +405,11 @@ final class LibraryModel {
         }
     }
 
+    /// 让已经打开的书架搜索及时读取后台更新后的索引。
+    func contentIndexDidUpdate() {
+        contentSearchRevision &+= 1
+    }
+
     /// 用当前页面顺序校正索引命中；页面已删除时丢弃该条，仅手写命中且笔迹
     /// 已变化（尚未完成重认）时也不再返回旧词。文字命中不受笔迹变化影响。
     private static func currentHits(
@@ -420,12 +427,16 @@ final class LibraryModel {
         for (pageIndex, page) in document.pages.enumerated() {
             pageNumberByID[page.id] = pageIndex + 1
         }
+        let statesByPage = Dictionary((index.pages ?? []).map { ($0.pageID, $0) },
+                                      uniquingKeysWith: { first, _ in first })
+        var seenPageIDs: Set<UUID> = []
         return hits.compactMap { hit in
-            guard let pageNumber = pageNumberByID[hit.pageID] else { return nil }
-            let drawing = store.loadDrawing(pageID: hit.pageID)
-            guard NotebookTextIndexStore.entryIsCurrent(
-                hit, query: query, index: index, drawing: drawing
-            ) else { return nil }
+            guard let pageNumber = pageNumberByID[hit.pageID],
+                  !seenPageIDs.contains(hit.pageID),
+                  NotebookTextIndexStore.entryIsCurrent(statesByPage[hit.pageID], query: query, loadDrawing: {
+                      store.loadDrawing(pageID: hit.pageID)
+                  }) else { return nil }
+            seenPageIDs.insert(hit.pageID)
             var updated = hit
             updated.pageNumber = pageNumber
             return updated
