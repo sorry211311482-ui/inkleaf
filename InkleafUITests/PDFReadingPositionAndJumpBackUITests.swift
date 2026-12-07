@@ -336,15 +336,17 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
 
     func testVerticalTabSwitchRestoresPDFZoomPanAndAllowsContinuedWriting() throws {
         let pdfURL = try writeTextbookFixturePDF(name: "tab-restore-vertical")
+        let reader = "PDF 性能测试 1 页"
+        let scratch = "性能测试 1 页"
         let app = launch([
             "-resetLibrary", "-resetSettings", "-perfProbe",
+            "-seedPerformancePDF", "1", "-seedPerformanceNotebook", "1",
             "-settings.fingerDrawing", "NO",
             "-settings.scrollDirection", "vertical",
             "-testImportPDFPath", pdfURL.path
         ])
 
-        createNotebook(named: "PDF-V", in: app)
-        openNotebook(named: "PDF-V", in: app)
+        openNotebook(named: reader, in: app)
         insertAllFixturePDFPages(in: app)
 
         let viewport = app.scrollViews["editor.viewport"]
@@ -364,12 +366,11 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled, "纵向放大后写一笔应可撤销")
 
         app.buttons["editor.backToLibrary"].tap()
-        createNotebook(named: "Calc-V", in: app)
-        openNotebook(named: "Calc-V", in: app)
+        openNotebook(named: scratch, in: app)
         drawStroke(in: viewport)
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled)
 
-        let pdfTab = app.buttons["editor.tab.PDF-V"]
+        let pdfTab = app.buttons["editor.tab.\(reader)"]
         XCTAssertTrue(pdfTab.waitForExistence(timeout: 5))
         pdfTab.tap()
 
@@ -404,22 +405,23 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
 
     func testHorizontalPDFLinkAndOutlineJumpBackMultiLevelAndDeletedPageSkip() throws {
         let pdfURL = try writeTextbookFixturePDF(name: "jump-back-horizontal")
+        let reader = "PDF 性能测试 1 页"
+        let scratch = "性能测试 1 页"
         let app = launch([
             "-resetLibrary", "-resetSettings",
+            "-seedPerformancePDF", "1", "-seedPerformanceNotebook", "1",
             "-settings.fingerDrawing", "NO",
             "-settings.scrollDirection", "horizontal",
             "-testImportPDFPath", pdfURL.path
         ])
 
-        createNotebook(named: "PDF-Jump", in: app)
-        openNotebook(named: "PDF-Jump", in: app)
+        openNotebook(named: reader, in: app)
         insertAllFixturePDFPages(in: app)
 
         // 先开一个演算标签，便于后面验证切标签后跳转历史仍独立保留。
         app.buttons["editor.backToLibrary"].tap()
-        createNotebook(named: "Calc-Aux", in: app)
-        openNotebook(named: "Calc-Aux", in: app)
-        app.buttons["editor.tab.PDF-Jump"].tap()
+        openNotebook(named: scratch, in: app)
+        app.buttons["editor.tab.\(reader)"].tap()
         waitForPageIndicator("第 2 页，共 4 页", in: app)
 
         let jumpBack = app.buttons["editor.pdf.jumpBack"]
@@ -529,11 +531,11 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         waitForPageIndicator("第 4 页，共 4 页", in: app)
 
         // 切到演算标签：不显示教材的跳转历史；切回教材：同一多级历史仍在。
-        app.buttons["editor.tab.Calc-Aux"].tap()
+        app.buttons["editor.tab.\(scratch)"].tap()
         waitForPageIndicator("第 1 页，共 1 页", in: app)
         XCTAssertFalse(jumpBack.exists, "其他标签不应显示教材的返回跳转前按钮")
 
-        app.buttons["editor.tab.PDF-Jump"].tap()
+        app.buttons["editor.tab.\(reader)"].tap()
         waitForPageIndicator("第 4 页，共 4 页", in: app)
         XCTAssertTrue(jumpBack.waitForExistence(timeout: 5) && jumpBack.isHittable)
 
@@ -580,13 +582,13 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         let pdfURL = try writeTextbookFixturePDF(name: "jump-back-vertical")
         let app = launch([
             "-resetLibrary", "-resetSettings",
+            "-seedPerformancePDF", "1",
             "-settings.fingerDrawing", "NO",
             "-settings.scrollDirection", "vertical",
             "-testImportPDFPath", pdfURL.path
         ])
 
-        createNotebook(named: "PDF-VJump", in: app)
-        openNotebook(named: "PDF-VJump", in: app)
+        openNotebook(named: "PDF 性能测试 1 页", in: app)
         insertAllFixturePDFPages(in: app)
 
         let viewport = app.scrollViews["editor.viewport"]
