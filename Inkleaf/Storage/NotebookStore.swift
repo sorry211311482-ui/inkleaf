@@ -149,13 +149,22 @@ struct NotebookStore {
     private var documentURL: URL { directory.appendingPathComponent("notebook.json") }
     private var pagesDirectory: URL { directory.appendingPathComponent("pages", isDirectory: true) }
 
-    /// 打开笔记本；文件不存在时按给定名称创建只有一页的新文档并写入。
+    /// 打开笔记本；尚无数据的笔记本才创建并写入新文档。
     func loadOrCreate(name: String, defaultTemplate: PaperTemplate,
                       paperFormat: PaperFormat = PaperFormat()) throws -> NotebookDocument {
-        let exists = FileManager.default.fileExists(atPath: documentURL.path)
-        if exists {
+        do {
             let data = try Data(contentsOf: documentURL)
             return try JSONDecoder.library.decode(NotebookDocument.self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // 有旧数据却找不到元数据时，不把它当作从未打开过的新笔记本。
+            let files: [String]
+            do {
+                files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            } catch let directoryError as CocoaError where directoryError.code == .fileReadNoSuchFile
+                || directoryError.code == .fileNoSuchFile {
+                files = []
+            }
+            guard files.isEmpty else { throw error }
         }
         let document = NotebookDocument(
             id: UUID(),

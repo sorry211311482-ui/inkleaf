@@ -26,6 +26,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     let isBookmarked: Bool
     let insertEnabled: Bool
     let pencilTestTriggerEnabled: Bool
+    var showsEditorActions = true
     @Binding var showingSharePopover: Bool
     @Binding var showingMoreMenu: Bool
 
@@ -60,7 +61,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             tabBar
-            mainBar
+            if showsEditorActions { mainBar }
         }
         .background(tabBarColor)
     }
@@ -97,8 +98,10 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
 
-            compatibilityUtilities
-                .padding(.horizontal, 7)
+            if showsEditorActions {
+                compatibilityUtilities
+                    .padding(.horizontal, 7)
+            }
         }
         .frame(height: GoodNotesChromeMetrics.tabBarHeight)
         .background { tabBarColor.ignoresSafeArea(edges: .top) }
@@ -120,7 +123,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("editor.tab.\(notebook.name)")
 
-            if active { tabInfoButton(notebook) }
+            if active && showsEditorActions { tabInfoButton(notebook) }
 
             Button {
                 onCloseTab(notebook.id)

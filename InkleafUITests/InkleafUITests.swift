@@ -1033,36 +1033,67 @@ final class InkleafUITests: XCTestCase {
     }
 
     func testCorruptedNotebookShowsErrorAndOtherStillOpens() throws {
-        var app = launchApp(resetLibrary: true)
-        createNotebook(named: "Good", in: app)
-        createNotebook(named: "Bad", in: app)
-
-        // 先各打开一次，让笔记本的数据文件真正落到磁盘上。
-        app.descendants(matching: .any)["library.notebook.Bad"].tap()
+        let goodName = "性能测试 1 页"
+        let badName = "PDF 性能测试 4 页"
+        let app = XCUIApplication()
+        // 两本都是真实落盘的隔离测试样本；损坏钩子仅作用于排在首位的 PDF。
+        app.launchArguments = ["-resetLibrary", "-seedPerformanceNotebook", "1", "-seedPerformancePDF", "4",
+                               "-settings.fingerDrawing", "YES"]
+        app.launch()
+        let bad = app.descendants(matching: .any)["library.notebook.\(badName)"]
+        XCTAssertTrue(bad.waitForExistence(timeout: 10))
+        bad.tap()
         XCTAssertTrue(app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5))
+        let position = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.70))
+        position.press(forDuration: 0.05, thenDragTo: position.withOffset(CGVector(dx: 60, dy: 10)))
         app.buttons["editor.backToLibrary"].tap()
+        XCTAssertTrue(bad.waitForExistence(timeout: 5))
         app.terminate()
 
-        app = XCUIApplication()
         app.launchArguments = ["-corruptFirstNotebookData"]
         app.launch()
 
-        let bad = app.descendants(matching: .any)["library.notebook.Bad"]
         XCTAssertTrue(bad.waitForExistence(timeout: 10))
         bad.tap()
         XCTAssertTrue(
             app.staticTexts["editor.error"].waitForExistence(timeout: 5),
             "数据损坏时应提示笔记本无法打开"
         )
+        XCTAssertTrue(app.staticTexts["editor.error"].label.contains("无法打开笔记本"))
+        XCTAssertFalse(app.descendants(matching: .any)["editor.page.1"].exists)
+        for identifier in ["tool.inkPrimary", "editor.addPage", "editor.pages", "editor.tab.info"] {
+            XCTAssertFalse(app.buttons[identifier].exists, "无法打开时不能提供 \(identifier)")
+        }
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5)
+                      || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["editor.error"].waitForExistence(timeout: 5))
         app.buttons["editor.backToLibrary"].tap()
 
-        let good = app.descendants(matching: .any)["library.notebook.Good"]
+        let good = app.descendants(matching: .any)["library.notebook.\(goodName)"]
         XCTAssertTrue(good.waitForExistence(timeout: 5))
         good.tap()
         XCTAssertTrue(
             app.descendants(matching: .any)["editor.page.1"].waitForExistence(timeout: 5),
             "其他笔记本应正常打开"
         )
+        app.buttons["editor.addPage"].tap()
+        app.buttons["newPage.add"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5),
+                      "健康笔记本仍可编辑")
+
+        app.buttons["editor.tab.\(badName)"].tap()
+        XCTAssertTrue(app.staticTexts["editor.error"].waitForExistence(timeout: 5),
+                      "后台与返回书架没有把损坏元数据改写成空白笔记本")
+        app.buttons["editor.tab.\(goodName)"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5))
+        app.buttons["editor.tab.\(badName)"].tap()
+        XCTAssertTrue(app.staticTexts["editor.error"].waitForExistence(timeout: 5),
+                      "离开损坏标签再回来时仍保留原始读取错误")
+        app.buttons["editor.tab.close.\(badName)"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editor.page.2"].waitForExistence(timeout: 5))
     }
 
     // MARK: - 设置

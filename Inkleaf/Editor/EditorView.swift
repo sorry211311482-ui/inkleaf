@@ -144,7 +144,7 @@ struct EditorView: View {
         _model = State(initialValue: model)
         _scrollPageID = State(initialValue: initialPageID ?? model.currentPageID)
         _findQuery = State(initialValue: initialSearchQuery ?? "")
-        _showingFind = State(initialValue: initialSearchQuery != nil)
+        _showingFind = State(initialValue: !model.loadFailed && initialSearchQuery != nil)
     }
 
     var body: some View {
@@ -164,6 +164,7 @@ struct EditorView: View {
                     isBookmarked: currentPageID.map(model.isBookmarked) ?? false,
                     insertEnabled: selectedPhoto == nil && capturedPhoto == nil,
                     pencilTestTriggerEnabled: pencilTestTriggerEnabled,
+                    showsEditorActions: !model.loadFailed,
                     showingSharePopover: $showingSharePopover,
                     showingMoreMenu: $showingMoreMenu,
                     onRenameTab: { id, name in
@@ -289,16 +290,31 @@ struct EditorView: View {
                         .transition(.move(edge: .leading))
                     }
 
-                    pagesScrollView
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            if !isFocusMode && !isReadOnlyMode { editorToolOptions }
+                    if model.loadFailed {
+                        VStack(spacing: 8) {
+                            Text(model.lastError ?? "无法打开笔记本")
+                                .font(.headline)
+                                .accessibilityIdentifier("editor.error")
+                            Text("原有文件未被修改。可以返回书架或切换标签，再重新打开。")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
-                        .overlay(alignment: .bottom) {
-                            if showsTextPreset && !isFocusMode && !textGuideDismissed {
-                                TextGuideCapsule { textGuideDismissed = true }
-                                    .padding(.bottom, 14)
+                        .multilineTextAlignment(.center)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(uiColor: .systemBackground))
+                    } else {
+                        pagesScrollView
+                            .safeAreaInset(edge: .top, spacing: 0) {
+                                if !isFocusMode && !isReadOnlyMode { editorToolOptions }
                             }
-                        }
+                            .overlay(alignment: .bottom) {
+                                if showsTextPreset && !isFocusMode && !textGuideDismissed {
+                                    TextGuideCapsule { textGuideDismissed = true }
+                                        .padding(.bottom, 14)
+                                }
+                            }
+                    }
                 }
                 .clipped()
                 .animation(.easeInOut(duration: 0.22), value: showingSidebar)
@@ -477,7 +493,7 @@ struct EditorView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active {
+            if phase != .active, !model.loadFailed {
                 finishText()
                 model.saveNow()
             }
@@ -494,6 +510,7 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            guard !model.loadFailed else { return }
             imageDrop = nil
             pencilHUDTask?.cancel()
             showingSqueezePalette = false
@@ -515,6 +532,7 @@ struct EditorView: View {
             }
         }
         .onAppear {
+            guard !model.loadFailed else { return }
             applyEraserSettings()
             if let pageID = scrollPageID { model.setCurrentPage(pageID) }
             model.pinActivePages(activePageIDs)
@@ -540,7 +558,7 @@ struct EditorView: View {
             }
         }
         .task {
-            guard PerformanceProbe.isEnabled else { return }
+            guard PerformanceProbe.isEnabled, !model.loadFailed else { return }
             while !Task.isCancelled {
                 let footprint = PerformanceProbe.footprintMB()
                 perfFootprintMB = footprint
@@ -549,7 +567,7 @@ struct EditorView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let error = model.lastError {
+            if !model.loadFailed, let error = model.lastError {
                 Text(error)
                     .font(.footnote)
                     .padding(.horizontal, 14)

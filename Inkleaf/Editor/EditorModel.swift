@@ -34,8 +34,8 @@ final class EditorModel {
     @ObservationIgnored private var drawingLRU: [UUID] = []
     @ObservationIgnored private var previewLRU: [UUID] = []
     @ObservationIgnored private var pinnedPages: Set<UUID> = []
-    /// 初次读取笔记本失败时保留错误提示，避免随后的自动保存把提示清掉。
-    @ObservationIgnored private var loadFailed = false
+    /// 回退页面只用于报告打开失败，不能编辑或持久化。
+    let loadFailed: Bool
 
     init(
         notebook: Notebook,
@@ -49,24 +49,13 @@ final class EditorModel {
         let resolvedStore = store ?? NotebookStore(notebookID: notebook.id)
         self.store = resolvedStore
 
+        let loadedDocument: NotebookDocument
         do {
-            let document = try resolvedStore.loadOrCreate(
+            loadedDocument = try resolvedStore.loadOrCreate(
                 name: notebook.name,
                 defaultTemplate: notebook.paper,
                 paperFormat: notebook.paperFormat
             )
-            self.document = document
-            self.currentPageID = document.lastOpenedPageID ?? document.pages.first?.id
-            if loadDrawings {
-                for page in document.pages {
-                    loadDrawing(page.id)
-                }
-            } else if let current = currentPageID, let index = index(of: current) {
-                // 只预读当前页及邻页，其余页面滚动到附近时再读。
-                for offset in -1...1 where document.pages.indices.contains(index + offset) {
-                    loadDrawing(document.pages[index + offset].id)
-                }
-            }
         } catch {
             let fallback = NotebookDocument(
                 id: notebook.id,
@@ -77,6 +66,21 @@ final class EditorModel {
             self.currentPageID = fallback.pages.first?.id
             self.lastError = "无法打开笔记本：\(error.localizedDescription)"
             self.loadFailed = true
+            return
+        }
+
+        self.document = loadedDocument
+        self.currentPageID = loadedDocument.lastOpenedPageID ?? loadedDocument.pages.first?.id
+        self.loadFailed = false
+        if loadDrawings {
+            for page in loadedDocument.pages {
+                loadDrawing(page.id)
+            }
+        } else if let current = currentPageID, let index = index(of: current) {
+            // 只预读当前页及邻页，其余页面滚动到附近时再读。
+            for offset in -1...1 where loadedDocument.pages.indices.contains(index + offset) {
+                loadDrawing(loadedDocument.pages[index + offset].id)
+            }
         }
     }
 
@@ -92,7 +96,7 @@ final class EditorModel {
 
     /// 按需读取页面笔迹；已加载时直接复用缓存。
     func ensureDrawingLoaded(_ pageID: UUID) {
-        guard drawings[pageID] == nil, index(of: pageID) != nil else { return }
+        guard !loadFailed, drawings[pageID] == nil, index(of: pageID) != nil else { return }
         loadDrawing(pageID)
     }
 
@@ -174,7 +178,7 @@ final class EditorModel {
     func pdfURL(assetID: UUID) -> URL { store.pdfURL(assetID: assetID) }
 
     func insertImage(_ data: Data, frame: CGRect, on pageID: UUID, undoManager: UndoManager?) throws -> ImageElement? {
-        guard index(of: pageID) != nil else { return nil }
+        guard !loadFailed, index(of: pageID) != nil else { return nil }
         let image = ImageElement(assetID: UUID(), frame: frame)
         try store.saveImage(data, assetID: image.assetID)
         addElement(.image(image), to: pageID, undoManager: undoManager)
@@ -204,7 +208,7 @@ final class EditorModel {
 
     func pasteElements(_ clipboard: PageSelectionClipboard, on pageID: UUID, by distance: CGSize,
                        undoManager: UndoManager?) throws {
-        guard let index = index(of: pageID), !clipboard.elements.isEmpty else { return }
+        guard !loadFailed, let index = index(of: pageID), !clipboard.elements.isEmpty else { return }
         var assetIDs: [UUID: UUID] = [:]
         do {
             let copied = try clipboard.elements.map { element -> PageElement in
@@ -253,7 +257,7 @@ final class EditorModel {
     }
 
     func replaceElements(_ elements: [PageElement], on pageID: UUID, undoManager: UndoManager?) {
-        guard let index = index(of: pageID) else { return }
+        guard !loadFailed, let index = index(of: pageID) else { return }
         let previous = document.pages[index].elements
         guard previous != elements else { return }
         undoManager?.registerUndo(withTarget: self) { [weak undoManager] editor in
@@ -267,6 +271,7 @@ final class EditorModel {
     // MARK: 编辑
 
     func updateDrawing(_ drawing: PKDrawing, pageID: UUID, pageWidth: CGFloat? = nil) {
+        guard !loadFailed else { return }
         drawings[pageID] = drawing
         drawingBytes[pageID] = max(1, drawing.dataRepresentation().count * 4)
         touchDrawing(pageID)
@@ -287,14 +292,14 @@ final class EditorModel {
 
     /// 清空指定页的全部笔迹，并持久化到 `pages/<id>.drawing`。
     func clearPageInk(_ pageID: UUID) {
-        guard index(of: pageID) != nil else { return }
+        guard !loadFailed, index(of: pageID) != nil else { return }
         previews[pageID] = nil
         previewLRU.removeAll { $0 == pageID }
         updateDrawing(PKDrawing(), pageID: pageID)
     }
 
     func setCurrentPage(_ pageID: UUID) {
-        guard currentPageID != pageID else { return }
+        guard !loadFailed, currentPageID != pageID else { return }
         currentPageID = pageID
         document.lastOpenedPageID = pageID
         scheduleSave()
@@ -309,7 +314,7 @@ final class EditorModel {
     /// 切换页面书签；返回切换后的状态。
     @discardableResult
     func toggleBookmark(_ pageID: UUID) -> Bool {
-        guard index(of: pageID) != nil else { return false }
+        guard !loadFailed, index(of: pageID) != nil else { return false }
         if let position = document.bookmarks.firstIndex(of: pageID) {
             document.bookmarks.remove(at: position)
         } else {
@@ -327,7 +332,7 @@ final class EditorModel {
 
     /// 设置页面大纲标题；空白字符串会移除标题。
     func setTitle(_ title: String?, for pageID: UUID) {
-        guard let index = index(of: pageID) else { return }
+        guard !loadFailed, let index = index(of: pageID) else { return }
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let value = (trimmed?.isEmpty ?? true) ? nil : trimmed
         guard document.pages[index].title != value else { return }
@@ -364,6 +369,7 @@ final class EditorModel {
         after pageID: UUID?,
         atEnd: Bool = false
     ) throws -> [Page] {
+        guard !loadFailed else { return [] }
         let requestedIndices = Array(Set(pageIndices)).sorted()
         guard !requestedIndices.isEmpty else { return [] }
 
@@ -438,6 +444,8 @@ final class EditorModel {
     }
 
     private func insertPaperPage(template: PaperTemplate, referenceIndex: Int?, at index: Int) -> Page {
+        // 读取失败的回退文档固定只有一页，调用加页也不改变它。
+        guard !loadFailed else { return document.pages[0] }
         var page = Page(template: template, paperFormat: paperFormat)
         let reference = referenceIndex.map { document.pages[$0] } ?? document.pages.last
         if let reference, reference.pdfSource != nil || reference.customAspectRatio != nil {
@@ -457,7 +465,7 @@ final class EditorModel {
 
     /// 删除页面；至少保留一页。
     func deletePage(_ pageID: UUID) {
-        guard document.pages.count > 1,
+        guard !loadFailed, document.pages.count > 1,
               let index = index(of: pageID)
         else { return }
         let resolvedStore = store
@@ -480,14 +488,16 @@ final class EditorModel {
     /// 复制页面（连同笔迹）。
     @discardableResult
     func duplicatePage(_ pageID: UUID) -> Page? {
-        guard let index = index(of: pageID) else { return nil }
+        guard !loadFailed, let index = index(of: pageID) else { return nil }
+        // 缓存包含尚未落盘的修改。冷页只补读原页，不加载整本或改动源页缓存。
+        let drawing = drawings[pageID] ?? store.loadDrawing(pageID: pageID)
         var copy = document.pages[index]
         copy.id = UUID()
         copy.createdAt = Date()
         copy.modifiedAt = copy.createdAt
         document.pages.insert(copy, at: index + 1)
-        drawings[copy.id] = drawing(for: pageID)
-        drawingBytes[copy.id] = drawingBytes[pageID] ?? 1
+        drawings[copy.id] = drawing
+        drawingBytes[copy.id] = drawingBytes[pageID] ?? max(1, drawing.dataRepresentation().count * 4)
         touchDrawing(copy.id)
         dirtyPages.insert(copy.id)
         currentPageID = copy.id
@@ -498,7 +508,7 @@ final class EditorModel {
 
     /// 调整页面顺序。
     func movePage(from source: UUID, toIndex targetIndex: Int) {
-        guard let from = index(of: source),
+        guard !loadFailed, let from = index(of: source),
               document.pages.indices.contains(targetIndex),
               from != targetIndex
         else { return }
@@ -508,7 +518,7 @@ final class EditorModel {
     }
 
     func setTemplate(_ template: PaperTemplate, for pageID: UUID) {
-        guard let index = index(of: pageID) else { return }
+        guard !loadFailed, let index = index(of: pageID) else { return }
         document.pages[index].template = template
         document.pages[index].modifiedAt = Date()
         markStructureChanged()
@@ -516,7 +526,7 @@ final class EditorModel {
 
     /// 顺时针或逆时针旋转当前页 90°，清理预览缓存并持久化。
     func rotatePage(_ pageID: UUID, clockwise: Bool = true) {
-        guard let index = index(of: pageID) else { return }
+        guard !loadFailed, let index = index(of: pageID) else { return }
         let delta = clockwise ? 90 : 270
         document.pages[index].rotationDegrees =
             (document.pages[index].rotationDegrees + delta) % 360
@@ -547,6 +557,7 @@ final class EditorModel {
     func saveNow() {
         saveTask?.cancel()
         saveTask = nil
+        guard !loadFailed else { return }
         do {
             try store.save(document)
             for pageID in dirtyPages {
@@ -554,9 +565,7 @@ final class EditorModel {
             }
             dirtyPages.removeAll()
             isDirty = false
-            if !loadFailed {
-                lastError = nil
-            }
+            lastError = nil
             evictDrawingsIfNeeded()
         } catch {
             lastError = "保存失败：\(error.localizedDescription)"

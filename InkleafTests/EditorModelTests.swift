@@ -143,9 +143,11 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(model.pages.count, 1, "笔记本至少保留一页")
     }
 
-    func testDuplicatePageCopiesTemplateAndDrawing() {
+    func testDuplicatePageCopiesTemplateAndDrawing() throws {
         let model = makeModel()
-        model.setTemplate(.dotted, for: model.pages[0].id)
+        let sourceID = model.pages[0].id
+        model.setTemplate(.dotted, for: sourceID)
+        try makeStore().saveDrawing(PKDrawing(), pageID: sourceID)
         let stroke = PKStroke(ink: PKInk(.pen, color: .red),
                               path: PKStrokePath(controlPoints: [PKStrokePoint(location: CGPoint(x: 10, y: 10),
                                                                                timeOffset: 0,
@@ -155,15 +157,97 @@ final class EditorModelTests: XCTestCase {
                                                                                azimuth: 0,
                                                                                altitude: .pi / 2)],
                                                  creationDate: Date()))
-        model.updateDrawing(PKDrawing(strokes: [stroke]), pageID: model.pages[0].id)
+        model.updateDrawing(PKDrawing(strokes: [stroke]), pageID: sourceID)
+        XCTAssertTrue(makeStore().loadDrawing(pageID: sourceID).strokes.isEmpty,
+                      "复制前磁盘版本还不包含刚画的笔迹")
 
-        let copy = model.duplicatePage(model.pages[0].id)
+        let copy = model.duplicatePage(sourceID)
 
         XCTAssertEqual(model.pages.count, 2)
         XCTAssertEqual(copy?.template, .dotted)
         XCTAssertNotEqual(copy?.id, model.pages[0].id)
         XCTAssertEqual(copy.map { model.drawing(for: $0.id).strokes.count }, 1, "复制页应保留笔迹")
-        XCTAssertEqual(model.drawing(for: model.pages[0].id).strokes.count, 1)
+        XCTAssertEqual(model.drawing(for: sourceID).strokes.count, 1)
+        model.saveNow()
+        let reloaded = makeModel()
+        XCTAssertEqual(reloaded.drawing(for: try XCTUnwrap(copy?.id)).strokes.count, 1)
+    }
+
+    func testDuplicateColdPDFPageKeepsInkBackgroundGeometryAndElementsAfterReopen() throws {
+        let store = makeStore()
+        let pdfData = PerformanceFixture.makePDFData(pageCount: 2)
+        let pdfAssetID = UUID()
+        try store.savePDF(pdfData, assetID: pdfAssetID)
+        let imageData = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let image = ImageElement(assetID: UUID(), frame: CGRect(x: 36, y: 24, width: 64, height: 64),
+                                 rotation: 0.25, crop: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
+        try store.saveImage(imageData, assetID: image.assetID)
+        let text = TextElement(origin: CGPoint(x: 20, y: 140), width: 140, text: "PDF 批注",
+                               color: ElementColor(Color.black.resolve(in: EnvironmentValues())))
+        var pages = (0..<13).map { _ in Page(template: .grid, paperFormat: notebook.paperFormat) }
+        let index = 8
+        pages[index].pdfSource = PDFPageSource(assetID: pdfAssetID, pageIndex: 1, pageWidth: 595, pageHeight: 842)
+        pages[index].rotationDegrees = 90
+        pages[index].elements = [.text(text), .image(image)]
+        let source = pages[index]
+        let drawing = PKDrawing(strokes: [makeStroke(), makeStroke()])
+        try store.saveDrawing(drawing, pageID: source.id)
+        let sourceBytes = try Data(contentsOf: store.drawingURL(pageID: source.id))
+        try store.save(NotebookDocument(id: notebook.id, name: notebook.name, pages: pages))
+
+        let model = makeModel(loadDrawings: false)
+        XCTAssertEqual(model.currentPageID, pages[0].id)
+        XCTAssertFalse(model.isDrawingLoaded(source.id))
+        let cachedPages = Set(model.drawings.keys)
+        let copy = try XCTUnwrap(model.duplicatePage(source.id))
+
+        var expectedOrder = pages.map(\.id)
+        expectedOrder.insert(copy.id, at: index + 1)
+        XCTAssertEqual(model.pages.map(\.id), expectedOrder)
+        XCTAssertEqual(model.currentPageID, copy.id)
+        XCTAssertEqual(Set(model.drawings.keys), cachedPages.union([copy.id]), "只解码复制所需的笔迹")
+        XCTAssertEqual(copy.pdfSource, source.pdfSource)
+        XCTAssertEqual(copy.rotationDegrees, source.rotationDegrees)
+        XCTAssertEqual(copy.effectiveAspectRatio, source.effectiveAspectRatio)
+        XCTAssertEqual(copy.elements, source.elements)
+        XCTAssertEqual(model.drawing(for: copy.id).strokes.count, 2)
+        XCTAssertEqual(model.drawing(for: copy.id).bounds, drawing.bounds)
+        model.saveNow()
+
+        let reloaded = makeModel(loadDrawings: false)
+        XCTAssertEqual(reloaded.pages.map(\.id), expectedOrder)
+        XCTAssertEqual(reloaded.pages[index + 1].pdfSource, source.pdfSource)
+        XCTAssertEqual(reloaded.pages[index + 1].rotationDegrees, 90)
+        XCTAssertEqual(reloaded.pages[index + 1].elements, source.elements)
+        XCTAssertEqual(reloaded.drawing(for: copy.id).strokes.count, 2)
+        reloaded.updateDrawing(PKDrawing(strokes: drawing.strokes + [makeStroke()]), pageID: copy.id)
+        reloaded.saveNow()
+
+        let finalModel = makeModel(loadDrawings: false)
+        XCTAssertEqual(finalModel.pages.map(\.id), expectedOrder)
+        XCTAssertEqual(finalModel.drawing(for: copy.id).strokes.count, 3)
+        XCTAssertEqual(finalModel.drawing(for: source.id).strokes.count, 2)
+        XCTAssertEqual(try Data(contentsOf: store.drawingURL(pageID: source.id)), sourceBytes)
+        XCTAssertEqual(try Data(contentsOf: store.pdfURL(assetID: pdfAssetID)), pdfData)
+        XCTAssertEqual(try Data(contentsOf: store.imageURL(assetID: image.assetID)), imageData)
+    }
+
+    func testDuplicateColdBlankPageWithoutDrawingFile() throws {
+        let pages = (0..<5).map { _ in Page(template: .lined) }
+        try makeStore().save(NotebookDocument(id: notebook.id, name: notebook.name, pages: pages))
+        let model = makeModel(loadDrawings: false)
+        let source = pages[3]
+        XCTAssertFalse(model.isDrawingLoaded(source.id))
+
+        let copy = try XCTUnwrap(model.duplicatePage(source.id))
+        XCTAssertEqual(model.pages.map(\.id), [pages[0].id, pages[1].id, pages[2].id, source.id, copy.id, pages[4].id])
+        XCTAssertEqual(copy.template, source.template)
+        model.saveNow()
+        XCTAssertTrue(makeModel().drawing(for: copy.id).strokes.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: makeStore().drawingURL(pageID: source.id).path))
     }
 
     func testBookmarkTogglePersistsAndDeleteClears() {
@@ -318,17 +402,91 @@ final class EditorModelTests: XCTestCase {
 
     func testCorruptedNotebookFileShowsErrorWithoutCrashing() throws {
         let store = makeStore()
-        _ = try store.loadOrCreate(name: "坏本", defaultTemplate: .lined)
-        try Data("not json".utf8).write(
-            to: store.directory.appendingPathComponent("notebook.json"),
-            options: .atomic
-        )
+        let pdfAssetID = UUID()
+        let pages = (0..<3).map { index -> Page in
+            var page = Page(template: .blank)
+            page.pdfSource = PDFPageSource(assetID: pdfAssetID, pageIndex: index, pageWidth: 595, pageHeight: 842)
+            return page
+        }
+        try store.save(NotebookDocument(id: notebook.id, name: notebook.name, pages: pages))
+        try store.savePDF(PerformanceFixture.makePDFData(pageCount: 3), assetID: pdfAssetID)
+        for page in pages {
+            try store.saveDrawing(PKDrawing(strokes: [makeStroke()]), pageID: page.id)
+        }
+        let index = NotebookTextIndex(entries: [.init(pageID: pages[0].id, pageNumber: 1, text: "已有索引")])
+        try JSONEncoder.library.encode(index).write(to: store.directory.appendingPathComponent("search-index.json"))
+        let validSnapshot = try snapshotFiles(in: store.directory)
+        let metadataURL = store.directory.appendingPathComponent("notebook.json")
+        try Data("not json".utf8).write(to: metadataURL, options: .atomic)
+        let corruptSnapshot = try snapshotFiles(in: store.directory)
 
         let model = EditorModel(notebook: notebook, store: store)
 
         XCTAssertNotNil(model.lastError, "应提示笔记本无法打开")
         XCTAssertEqual(model.pages.count, 1, "应回退到一页而不是崩溃")
         XCTAssertEqual(model.pages[0].template, notebook.paper)
+        XCTAssertTrue(model.loadFailed)
+        let fallback = model.pages[0]
+
+        // 未编辑直接离开或进入后台也会请求立即保存。
+        model.saveNow()
+        XCTAssertEqual(try snapshotFiles(in: store.directory), corruptSnapshot)
+
+        model.updateDrawing(PKDrawing(strokes: [makeStroke()]), pageID: fallback.id)
+        model.setTitle("不能编辑", for: fallback.id)
+        model.rotatePage(fallback.id)
+        model.setTemplate(.grid, for: fallback.id)
+        model.setCurrentPage(UUID())
+        model.addDefaultPage()
+        XCTAssertFalse(model.toggleBookmark(fallback.id))
+        XCTAssertNil(model.duplicatePage(fallback.id))
+        XCTAssertNil(try model.insertImage(Data([1]), frame: .zero, on: fallback.id, undoManager: nil))
+        XCTAssertTrue(try model.insertPDFPages(from: store.pdfURL(assetID: pdfAssetID), pageIndices: [0],
+                                               after: fallback.id).isEmpty)
+        model.saveNow()
+        XCTAssertNotNil(model.lastError)
+        XCTAssertEqual(model.pages, [fallback])
+        XCTAssertEqual(model.currentPageID, fallback.id)
+        XCTAssertTrue(model.drawings.isEmpty)
+        XCTAssertFalse(model.isDirty)
+        XCTAssertEqual(try snapshotFiles(in: store.directory), corruptSnapshot)
+
+        try XCTUnwrap(validSnapshot["notebook.json"]).write(to: metadataURL, options: .atomic)
+        let recovered = makeModel()
+        XCTAssertFalse(recovered.loadFailed)
+        XCTAssertNil(recovered.lastError)
+        XCTAssertEqual(recovered.pages.map(\.id), pages.map(\.id))
+        XCTAssertEqual(recovered.pages.map(\.pdfSource), pages.map(\.pdfSource))
+        XCTAssertEqual(try snapshotFiles(in: store.directory), validSnapshot)
+        let pageID = pages[1].id
+        let originalDrawing = recovered.drawing(for: pageID)
+        XCTAssertEqual(originalDrawing.strokes.count, 1)
+        recovered.updateDrawing(PKDrawing(strokes: originalDrawing.strokes + [makeStroke()]), pageID: pageID)
+        recovered.saveNow()
+        XCTAssertEqual(makeModel().drawing(for: pageID).strokes.count, 2)
+    }
+
+    func testMissingMetadataInExistingNotebookDoesNotCreateBlankDocument() throws {
+        let store = makeStore()
+        try store.saveDrawing(PKDrawing(strokes: [makeStroke()]), pageID: UUID())
+        let before = try snapshotFiles(in: store.directory)
+        let model = makeModel()
+
+        XCTAssertTrue(model.loadFailed)
+        model.saveNow()
+        XCTAssertEqual(try snapshotFiles(in: store.directory), before)
+    }
+
+    private func snapshotFiles(in directory: URL) throws -> [String: Data] {
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: directory,
+                                                                       includingPropertiesForKeys: [.isRegularFileKey]))
+        var files: [String: Data] = [:]
+        for case let url as URL in enumerator {
+            if try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                files[String(url.path.dropFirst(directory.path.count + 1))] = try Data(contentsOf: url)
+            }
+        }
+        return files
     }
 
     func testLastOpenedPagePersists() {
