@@ -96,22 +96,6 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         return app
     }
 
-    private func createNotebook(named name: String, in app: XCUIApplication) {
-        let createButton = app.buttons["library.emptyState.create"].exists
-            ? app.buttons["library.emptyState.create"]
-            : app.buttons["library.newNotebook"]
-        XCTAssertTrue(createButton.waitForExistence(timeout: 10), "书架应提供新建入口")
-        createButton.tap()
-        let nameField = app.textFields["newNotebook.name"]
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.tap()
-        nameField.typeText(name)
-        app.buttons["newNotebook.create"].tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any)["library.notebook.\(name)"].waitForExistence(timeout: 10)
-        )
-    }
-
     private func openNotebook(named name: String, in app: XCUIApplication) {
         let cell = app.descendants(matching: .any)["library.notebook.\(name)"].firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 10))
@@ -243,15 +227,17 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
 
     func testHorizontalTabSwitchRestoresPDFZoomPanAndAllowsContinuedWriting() throws {
         let pdfURL = try writeTextbookFixturePDF(name: "tab-restore-horizontal")
+        let reader = "PDF 性能测试 1 页"
+        let scratch = "性能测试 1 页"
         let app = launch([
             "-resetLibrary", "-resetSettings", "-perfProbe",
+            "-seedPerformancePDF", "1", "-seedPerformanceNotebook", "1",
             "-settings.fingerDrawing", "NO",
             "-settings.scrollDirection", "horizontal",
             "-testImportPDFPath", pdfURL.path
         ])
 
-        createNotebook(named: "PDF-H", in: app)
-        openNotebook(named: "PDF-H", in: app)
+        openNotebook(named: reader, in: app)
         insertAllFixturePDFPages(in: app)
 
         let viewport = app.scrollViews["editor.viewport"]
@@ -273,10 +259,9 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         drawStroke(in: viewport)
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled, "在放大教材上写一笔后应可撤销")
 
-        // 返回书架新建演算本并书写一笔。
+        // 返回书架打开演算本，在新纸张页写一笔。
         app.buttons["editor.backToLibrary"].tap()
-        createNotebook(named: "Calc-H", in: app)
-        openNotebook(named: "Calc-H", in: app)
+        openNotebook(named: scratch, in: app)
         app.buttons["editor.addPage"].tap()
         XCTAssertTrue(app.buttons["newPage.add"].waitForExistence(timeout: 5))
         app.buttons["newPage.add"].tap()
@@ -285,7 +270,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled, "在演算本写一笔后应可撤销")
 
         // 切回教材标签：恢复第 2 页、原缩放与原页内位置，且活动画布仍 <= 3。
-        let pdfTab = app.buttons["editor.tab.PDF-H"]
+        let pdfTab = app.buttons["editor.tab.\(reader)"]
         XCTAssertTrue(pdfTab.waitForExistence(timeout: 5))
         pdfTab.tap()
 
@@ -306,7 +291,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled, "切回放大位置后应可继续批注")
 
         // 两本笔记阅读位置独立：切回演算本仍是第 2 页 100%。
-        app.buttons["editor.tab.Calc-H"].tap()
+        app.buttons["editor.tab.\(scratch)"].tap()
         waitForPageIndicator("第 2 页，共 2 页", in: app)
         waitForZoom(near: 100, tolerance: 5, in: app)
         assertActiveCanvasBudget(in: app)
@@ -663,6 +648,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
     func testExplicitLibrarySearchRouteOverridesSavedPositionThenTabSwitchRestoresProgress() throws {
         let app = launch([
             "-resetLibrary", "-resetSettings", "-seedPerformancePDF", "5",
+            "-seedPerformanceNotebook", "1",
             "-settings.fingerDrawing", "NO",
             "-settings.scrollDirection", "horizontal"
         ])
@@ -679,9 +665,8 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         let zoomedPercent = pinchZoomIn(viewport: viewport, app: app, targetMinimum: 200)
         XCTAssertGreaterThanOrEqual(zoomedPercent, 200)
 
-        // 返回书架并创建一个演算本标签，再用书架内容搜索显式跳到第 3 页。
+        // 返回书架，再用书架内容搜索显式跳到第 3 页。
         app.buttons["editor.backToLibrary"].tap()
-        createNotebook(named: "SearchCalc", in: app)
 
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -712,7 +697,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         if clearButton.exists { clearButton.tap() }
         let cancelSearch = app.buttons["Cancel"].firstMatch
         if cancelSearch.exists { cancelSearch.tap() }
-        openNotebook(named: "SearchCalc", in: app)
+        openNotebook(named: "性能测试 1 页", in: app)
 
         let pdfTab = app.buttons["editor.tab.\(pdfName)"]
         XCTAssertTrue(pdfTab.waitForExistence(timeout: 5))
