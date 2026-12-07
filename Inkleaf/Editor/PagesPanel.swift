@@ -54,9 +54,17 @@ struct PagesPanel: View {
                 dismiss()
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(page.paperFormat.color.surface)
-                    PaperBackground(template: page.template, color: page.paperFormat.color)
+                    if page.isCoverPage {
+                        let customImg = page.customCoverAssetID.flatMap {
+                            UIImage(contentsOfFile: model.imageURL(assetID: $0).path)
+                        }
+                        CoverView(cover: page.coverStyle ?? .forest, customImage: customImg, showsBookPagesEdge: false)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                    } else {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(page.paperFormat.color.surface)
+                        PaperBackground(template: page.template, color: page.paperFormat.color, paperSize: page.paperFormat.size)
+                    }
                 }
                 .aspectRatio(page.paperFormat.size.aspectRatio, contentMode: .fit)
                 .overlay {

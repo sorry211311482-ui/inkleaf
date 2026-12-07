@@ -715,10 +715,15 @@ struct EditorSidebarView: View {
                     size: proxy.size,
                     extraRotation: page.rotationDegrees
                 )
+            } else if page.isCoverPage {
+                let customImg = page.customCoverAssetID.flatMap {
+                    UIImage(contentsOfFile: model.imageURL(assetID: $0).path)
+                }
+                CoverView(cover: page.coverStyle ?? .forest, customImage: customImg, showsBookPagesEdge: false)
             } else {
                 ZStack {
                     page.paperFormat.color.surface
-                    PaperBackground(template: page.template, color: page.paperFormat.color)
+                    PaperBackground(template: page.template, color: page.paperFormat.color, paperSize: page.paperFormat.size)
                 }
             }
         }

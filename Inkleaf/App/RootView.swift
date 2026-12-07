@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct OpenNotebookInEditorKey: EnvironmentKey {
+    static let defaultValue: (Notebook) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var openNotebookInEditor: (Notebook) -> Void {
+        get { self[OpenNotebookInEditorKey.self] }
+        set { self[OpenNotebookInEditorKey.self] = newValue }
+    }
+}
+
 /// 根视图：承载书架导航与编辑器多标签。
 struct RootView: View {
     @State private var library = LibraryModel(
@@ -10,6 +21,11 @@ struct RootView: View {
     @State private var settings = AppSettings.shared
     @State private var openTabs = OpenNotebookTabs()
     @State private var path = NavigationPath()
+
+    private func navigateToEditor(_ notebook: Notebook) {
+        openTabs.open(notebook)
+        path.append(EditorRoute(notebook: notebook))
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -25,6 +41,7 @@ struct RootView: View {
         }
         .environment(library)
         .environment(openTabs)
+        .environment(\.openNotebookInEditor, navigateToEditor)
         .preferredColorScheme(settings.appearance.colorScheme)
         .onChange(of: library.notebooks) { _, notebooks in
             openTabs.sync(with: notebooks)

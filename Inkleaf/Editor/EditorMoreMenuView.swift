@@ -447,8 +447,15 @@ private struct EditorMoreThumbnail: View {
                                  extraRotation: page.rotationDegrees)
             } else {
                 ZStack(alignment: .topLeading) {
-                    page.paperFormat.color.surface
-                    PaperBackground(template: page.template, color: page.paperFormat.color)
+                    if page.isCoverPage {
+                        let customImg = page.customCoverAssetID.flatMap {
+                            UIImage(contentsOfFile: model.imageURL(assetID: $0).path)
+                        }
+                        CoverView(cover: page.coverStyle ?? .forest, customImage: customImg, showsBookPagesEdge: false)
+                    } else {
+                        page.paperFormat.color.surface
+                        PaperBackground(template: page.template, color: page.paperFormat.color, paperSize: page.paperFormat.size)
+                    }
                     PageElementsView(elements: page.elements,
                                      imageURL: model.imageURL(assetID:))
                         .scaleEffect(baseContentSize.width / 600, anchor: .topLeading)

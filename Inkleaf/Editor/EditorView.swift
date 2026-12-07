@@ -100,6 +100,7 @@ struct EditorView: View {
     @State private var capturedPhoto: UIImage?
     @State private var imageError: String?
     @State private var imageDrop: ImageDropRequest?
+    @State private var showingFlashcardStudy = false
 
     private struct ImageInsertionTarget {
         let pageID: UUID
@@ -265,6 +266,10 @@ struct EditorView: View {
                     onAddPage: { showingNewPage = true },
                     onPencilTestTrigger: { handlePencilSqueeze(at: nil) },
                     onRepeatPenTap: { penPopoverRequest &+= 1 },
+                    onStudyFlashcards: notebook.kind == .flashcards ? {
+                        model.saveNow()
+                        showingFlashcardStudy = true
+                    } : nil,
                     sharePopoverContent: { sharePopoverContent },
                     moreMenuContent: { moreMenuContent }
                 )
@@ -508,6 +513,9 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showingSettings) {
             WritingSettingsSheet(settings: settings)
+        }
+        .fullScreenCover(isPresented: $showingFlashcardStudy) {
+            FlashcardStudySheet(notebookName: notebook.name, model: model)
         }
         .sheet(isPresented: $showingPalette) {
             ColorPalette(selected: tools.settings(for: tools.kind).color) { color in
@@ -1193,12 +1201,14 @@ struct EditorView: View {
             let activePageID = scrollPageID ?? model.currentPageID
             LazyHStack(spacing: 0) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                    let isBoard = page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard
                     let paperWidth = horizontalPageWidth(for: page, in: size)
                     let paperSize = CGSize(width: paperWidth, height: page.height(forWidth: paperWidth))
                     HorizontalPageZoomContainer(
                         pageID: page.id,
                         isCurrentPage: activePageID == page.id,
                         paperSize: paperSize,
+                        isWhiteboard: isBoard,
                         requiresTwoFingerPan: singleFingerOverlayActive,
                         fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                         canvasViewport: canvasViewport,
@@ -1220,8 +1230,11 @@ struct EditorView: View {
         }
     }
 
-    /// 横向翻页时按宽高比把整页放进槽位，四周留出边距。
+    /// 横向翻页时按宽高比把整页放进槽位，四周留出边距；无限白板提供宽幅自由二维画布。
     private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
+        if page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard {
+            return max(2200, size.width * 2.2)
+        }
         let maximumWidth = max(1, size.width - 40)
         let maximumHeight = max(1, size.height - 40)
         let aspectRatio = page.effectiveAspectRatio
@@ -1346,8 +1359,22 @@ struct EditorView: View {
                             .clipped()
                     }
                 }
+            } else if page.isCoverPage {
+                let customImg = page.customCoverAssetID.flatMap {
+                    UIImage(contentsOfFile: model.imageURL(assetID: $0).path)
+                }
+                CoverView(cover: page.coverStyle ?? notebook.cover, customImage: customImg, showsBookPagesEdge: false)
+                    .frame(width: pageSize.width, height: pageSize.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityIdentifier("editor.coverPage.\(index + 1)")
+                if !isActive, let preview = model.previewImage(for: page.id) {
+                    Image(uiImage: preview)
+                        .resizable()
+                        .frame(width: pageSize.width, height: pageSize.height)
+                        .clipped()
+                }
             } else if isActive {
-                PaperBackground(template: page.template, color: page.paperFormat.color)
+                PaperBackground(template: page.template, color: page.paperFormat.color, paperSize: page.paperFormat.size)
             } else if let preview = model.previewImage(for: page.id) {
                 Image(uiImage: preview)
                     .resizable()

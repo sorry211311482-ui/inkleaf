@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// 长按笔记本弹出的操作菜单。
@@ -150,40 +151,74 @@ struct MoveDestinationSheet: View {
     }
 }
 
-/// 更换封面。
+/// 更换封面（支持 4 大系列 21 款封面与相册自选图封面）。
 struct ChangeCoverSheet: View {
     let notebook: Notebook
     @Environment(LibraryModel.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedCategory: CoverCategory? = nil
+    @State private var photoItem: PhotosPickerItem? = nil
+
+    private var currentNotebook: Notebook {
+        library.notebooks.first(where: { $0.id == notebook.id }) ?? notebook
+    }
 
     private var currentCover: CoverStyle {
-        library.notebooks.first(where: { $0.id == notebook.id })?.cover ?? notebook.cover
+        currentNotebook.cover
+    }
+
+    private var visibleCovers: [CoverStyle] {
+        guard let selectedCategory else { return CoverStyle.allCases }
+        return CoverStyle.allCases.filter { $0.category == selectedCategory }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 16)], spacing: 20) {
-                    ForEach(CoverStyle.allCases) { style in
-                        Button {
-                            library.changeCover(id: notebook.id, to: style)
-                        } label: {
-                            VStack(spacing: 8) {
-                                CoverView(cover: style)
-                                    .frame(height: 132)
-                                    .overlay {
-                                        if currentCover == style {
-                                            RoundedRectangle(cornerRadius: 10)
-                                                .strokeBorder(.tint, lineWidth: 3)
-                                        }
-                                    }
-                                Text(style.title)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                categoryButton(title: "全部", category: nil)
+                                ForEach(CoverCategory.allCases) { cat in
+                                    categoryButton(title: cat.title, category: cat)
+                                }
                             }
                         }
+                        PhotosPicker(selection: $photoItem, matching: .images) {
+                            Label("相册选图", systemImage: "photo.badge.plus")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("changeCover.\(style.rawValue)")
+                        .accessibilityIdentifier("changeCover.customPhoto")
+                    }
+
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 16)], spacing: 20) {
+                        ForEach(visibleCovers) { style in
+                            let selected = currentNotebook.customCoverAssetID == nil && currentCover == style
+                            Button {
+                                library.changeCover(id: notebook.id, to: style)
+                            } label: {
+                                VStack(spacing: 8) {
+                                    CoverView(cover: style)
+                                        .frame(height: 138)
+                                        .overlay {
+                                            if selected {
+                                                RoundedRectangle(cornerRadius: 10)
+                                                    .strokeBorder(.tint, lineWidth: 3)
+                                            }
+                                        }
+                                    Text(style.title)
+                                        .font(.caption.weight(selected ? .semibold : .regular))
+                                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("changeCover.\(style.rawValue)")
+                        }
                     }
                 }
                 .padding(20)
@@ -197,5 +232,31 @@ struct ChangeCoverSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onChange(of: photoItem) { _, newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self) {
+                    await MainActor.run {
+                        library.changeCover(id: notebook.id, to: currentCover, customCoverData: data)
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func categoryButton(title: String, category: CoverCategory?) -> some View {
+        let active = selectedCategory == category
+        return Button {
+            withAnimation(.easeOut(duration: 0.15)) { selectedCategory = category }
+        } label: {
+            Text(title)
+                .font(.caption.weight(active ? .semibold : .medium))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(active ? Color.accentColor : Color.primary.opacity(0.06), in: Capsule())
+                .foregroundStyle(active ? Color.white : .primary)
+        }
+        .buttonStyle(.plain)
     }
 }

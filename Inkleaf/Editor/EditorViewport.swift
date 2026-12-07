@@ -42,6 +42,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
     let pageID: UUID
     let isCurrentPage: Bool
     let paperSize: CGSize
+    var isWhiteboard: Bool = false
     let requiresTwoFingerPan: Bool
     let fingerDrawingEnabled: Bool
     let canvasViewport: CanvasViewport
@@ -65,6 +66,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             content: content(),
             isCurrentPage: isCurrentPage,
             paperSize: paperSize,
+            isWhiteboard: isWhiteboard,
             requiresTwoFingerPan: requiresTwoFingerPan,
             fingerDrawingEnabled: fingerDrawingEnabled,
             restoreRequest: restoreRequest
@@ -82,6 +84,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         private let paperHost: UIHostingController<PageContent>
         private var pageID: UUID
         private var isCurrentPage = false
+        private var isWhiteboard = false
         private var targetPaperSize: CGSize = .zero
         private var appliedPaperSize: CGSize = .zero
         private var appliedBoundsSize: CGSize = .zero
@@ -173,7 +176,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         }
 
         func update(pageID: UUID, content: PageContent, isCurrentPage: Bool, paperSize: CGSize,
-                    requiresTwoFingerPan: Bool, fingerDrawingEnabled: Bool,
+                    isWhiteboard: Bool = false, requiresTwoFingerPan: Bool, fingerDrawingEnabled: Bool,
                     restoreRequest: ViewportRestoreRequest?) {
             loadViewIfNeeded()
             if self.pageID != pageID {
@@ -183,7 +186,13 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             let becameCurrent = isCurrentPage && !self.isCurrentPage
             let leftCurrent = !isCurrentPage && self.isCurrentPage
             self.isCurrentPage = isCurrentPage
+            self.isWhiteboard = isWhiteboard
             self.targetPaperSize = paperSize
+            let minScale: CGFloat = isWhiteboard ? 0.45 : 1.0
+            if abs(pageScroll.minimumZoomScale - minScale) > 0.001 {
+                pageScroll.minimumZoomScale = minScale
+            }
+            pageScroll.isWhiteboard = isWhiteboard
             pageScroll.requiresTwoFingerPan = requiresTwoFingerPan
             pageScroll.fingerDrawingEnabled = fingerDrawingEnabled
             paperHost.rootView = content
@@ -272,8 +281,14 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
                 pageScroll.setContentOffset(offset, animated: false)
             } else {
                 updateCenteringInsets()
-                pageScroll.contentOffset = CGPoint(x: -pageScroll.contentInset.left,
-                                                   y: -pageScroll.contentInset.top)
+                if isWhiteboard {
+                    let cx = max(-pageScroll.contentInset.left, (pageScroll.contentSize.width - boundsSize.width) * 0.5)
+                    let cy = max(-pageScroll.contentInset.top, (pageScroll.contentSize.height - boundsSize.height) * 0.5)
+                    pageScroll.contentOffset = CGPoint(x: cx, y: cy)
+                } else {
+                    pageScroll.contentOffset = CGPoint(x: -pageScroll.contentInset.left,
+                                                       y: -pageScroll.contentInset.top)
+                }
             }
         }
 
@@ -357,9 +372,9 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             if pageScroll.contentInset != target {
                 pageScroll.contentInset = target
             }
-            let zoomed = pageScroll.zoomScale > 1.01 || pageScroll.isZooming || pageScroll.isZoomBouncing
+            let zoomed = isWhiteboard || pageScroll.zoomScale > 1.01 || pageScroll.isZooming || pageScroll.isZoomBouncing
             pageScroll.bounces = zoomed
-            pageScroll.alwaysBounceVertical = pageScroll.zoomScale > 1.01
+            pageScroll.alwaysBounceVertical = isWhiteboard ? contentSize.height > boundsSize.height : pageScroll.zoomScale > 1.01
             pageScroll.alwaysBounceHorizontal = contentSize.width > boundsSize.width
         }
 
@@ -432,13 +447,18 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
     }
 
     private final class PageZoomScrollView: UIScrollView {
+        var isWhiteboard = false
         var requiresTwoFingerPan = false
         var fingerDrawingEnabled = false
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             if gestureRecognizer === panGestureRecognizer {
-                // 100% 整页适配状态下，将滑动手势直接交给外层横向翻页器以顺滑翻页与拉出末页虚影。
-                if zoomScale <= 1.01 && !isZooming && !isZoomBouncing {
+                let exceedsBounds = contentSize.width > bounds.width + 2 || contentSize.height > bounds.height + 2
+                // 100% 整页适配状态下，将滑动手势直接交给外层横向翻页器以顺滑翻页与拉出末页虚影；无限白板则保持二维自由漫游。
+                if !isWhiteboard && zoomScale <= 1.01 && !isZooming && !isZoomBouncing {
+                    return false
+                }
+                if isWhiteboard && !exceedsBounds && !isZooming && !isZoomBouncing {
                     return false
                 }
                 if requiresTwoFingerPan && panGestureRecognizer.numberOfTouches < 2 {

@@ -52,6 +52,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     var onAddPage: () -> Void
     var onPencilTestTrigger: () -> Void
     var onRepeatPenTap: (() -> Void)? = nil
+    var onStudyFlashcards: (() -> Void)? = nil
     @ViewBuilder var sharePopoverContent: () -> ShareContent
     @ViewBuilder var moreMenuContent: () -> MoreContent
 
@@ -290,6 +291,33 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 .accessibilityValue("\(max(1, jumpBackCount)) 步")
                 .accessibilityHint("回到 PDF 链接或目录跳转前的位置")
                 .accessibilityIdentifier("editor.pdf.jumpBack")
+                .padding(.leading, 2)
+            }
+
+            if let onStudyFlashcards {
+                Button(action: onStudyFlashcards) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "rectangle.stack.fill")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("练习闪卡")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(mainBarText)
+                    .padding(.horizontal, 9)
+                    .frame(height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(GoodNotesChromeMetrics.sky.opacity(0.24))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(GoodNotesChromeMetrics.sky.opacity(0.55), lineWidth: 0.8)
+                    )
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityIdentifier("editor.studyFlashcards")
                 .padding(.leading, 2)
             }
         }

@@ -67,15 +67,34 @@ final class LibraryCoverSnapshotCache {
     }
 }
 
-/// 把首页快照离屏渲染成封面图：PDF 第 1 页 + 预览笔迹，或手写首页预览。
+/// 把首页快照离屏渲染成封面图：PDF 第 1 页 + 笔迹、真封面页 + 封面题字笔迹、或无封面手写首页预览。
 enum LibraryCoverRenderer {
-    static func render(snapshot: LibraryCoverSnapshot, notebookID: UUID,
-                       size: CGSize, scale: CGFloat) -> UIImage? {
+    static func render(
+        snapshot: LibraryCoverSnapshot,
+        notebookID: UUID,
+        size: CGSize,
+        scale: CGFloat
+    ) -> UIImage? {
+        var placeholder = Notebook(name: "Cover", cover: snapshot.page.coverStyle ?? .slate, paper: snapshot.page.template, paperFormat: snapshot.page.paperFormat)
+        placeholder.id = notebookID
+        placeholder.hasCoverPage = snapshot.page.isCoverPage
+        placeholder.customCoverAssetID = snapshot.page.customCoverAssetID
+        return render(snapshot: snapshot, notebook: placeholder, size: size, scale: scale)
+    }
+
+    static func render(
+        snapshot: LibraryCoverSnapshot,
+        notebook: Notebook,
+        size: CGSize,
+        scale: CGFloat
+    ) -> UIImage? {
         guard size.width > 0, size.height > 0, scale > 0 else { return nil }
+        let notebookID = notebook.id
         let page = snapshot.page
+        let store = NotebookStore(notebookID: notebookID)
+
         var pdfImage: UIImage?
         if let source = page.pdfSource {
-            let store = NotebookStore(notebookID: notebookID)
             guard let base = PDFDocumentCache.shared.thumbnail(
                 for: store.pdfURL(assetID: source.assetID),
                 pageIndex: source.pageIndex,
@@ -85,32 +104,63 @@ enum LibraryCoverRenderer {
             ) else { return nil }
             pdfImage = base
         }
-        guard let drawing = snapshot.drawing else { return pdfImage }
+
+        let isTrueCoverPage = page.isCoverPage
+        let customCoverImage: UIImage? = {
+            let assetID = page.customCoverAssetID ?? notebook.customCoverAssetID
+            guard let assetID else { return nil }
+            return UIImage(contentsOfFile: store.imageURL(assetID: assetID).path)
+        }()
+
+        // 普通无笔迹且非真封面页、非 PDF、非速记/白板/闪卡时，交由矢量 CoverView 实时渲染。
+        if pdfImage == nil, !isTrueCoverPage, snapshot.drawing == nil,
+           customCoverImage == nil, notebook.kind == .notebook {
+            return nil
+        }
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
         let bounds = CGRect(origin: .zero, size: size)
-        let aspectRatio = page.effectiveAspectRatio
+        let aspectRatio = max(0.2, page.effectiveAspectRatio)
         let sourceWidth = page.rotationDegrees % 180 == 0
             ? page.pdfSource?.pageWidth : page.pdfSource?.pageHeight
-        // 存量笔迹只有绝对坐标；按纸张比例估算足以容纳笔迹的画布尺寸。
-        let pageWidth = max(sourceWidth ?? 1000, drawing.bounds.maxX, drawing.bounds.maxY * aspectRatio)
+        let drawingMaxX = snapshot.drawing?.bounds.maxX ?? 0
+        let drawingMaxY = snapshot.drawing?.bounds.maxY ?? 0
+        let pageWidth = max(sourceWidth ?? 760, drawingMaxX, drawingMaxY * aspectRatio)
         let pageSize = CGSize(width: pageWidth, height: page.height(forWidth: pageWidth))
         let fitted = aspectFit(size: pageSize, in: bounds)
 
         return UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
+            let cg = rendererContext.cgContext
             if let pdfImage {
                 pdfImage.draw(in: bounds)
+            } else if isTrueCoverPage || customCoverImage != nil {
+                CoverArtworkRenderer.draw(
+                    style: page.coverStyle ?? notebook.cover,
+                    in: cg,
+                    size: size,
+                    customImage: customCoverImage
+                )
             } else {
-                rendererContext.cgContext.setFillColor(paperColor(for: page.paperFormat.color).cgColor)
-                rendererContext.cgContext.fill(bounds)
+                cg.setFillColor(page.paperFormat.color.uiColor.cgColor)
+                cg.fill(bounds)
+                PaperPatternRenderer.draw(
+                    in: cg,
+                    template: page.template,
+                    color: page.paperFormat.color,
+                    paperSize: page.paperFormat.size,
+                    pageSize: size,
+                    isThumbnail: true
+                )
             }
 
-            drawing.image(
-                from: CGRect(origin: .zero, size: pageSize),
-                scale: fitted.width / pageWidth * scale
-            ).draw(in: fitted)
+            if let drawing = snapshot.drawing, !drawing.strokes.isEmpty {
+                drawing.literalImage(
+                    from: CGRect(origin: .zero, size: pageSize),
+                    scale: max(0.1, fitted.width / pageWidth * scale)
+                ).draw(in: fitted)
+            }
         }
     }
 
@@ -125,19 +175,9 @@ enum LibraryCoverRenderer {
             height: fitted.height
         )
     }
-
-    private static func paperColor(for color: PaperColor) -> UIColor {
-        switch color {
-        case .white: return .white
-        case .cream: return UIColor(red: 0.98, green: 0.94, blue: 0.85, alpha: 1)
-        case .dark: return UIColor(red: 0.12, green: 0.13, blue: 0.16, alpha: 1)
-        }
-    }
 }
 
-/// 书架笔记本封面：优先显示 PDF 第 1 页真实缩略图，并包进带书脊压痕的立体书卡。
-///
-/// 首页没有 PDF、也没有保存笔迹时回退到 `CoverView` 的渐变封皮，保持原有观感。
+/// 书架笔记本封面：支持 PDF 第 1 页、真封面页（含封面手写题字）、自选照片封面与各品类纸张预览。
 struct PDFCoverThumbnailView: View {
     let notebook: Notebook
 
@@ -148,7 +188,11 @@ struct PDFCoverThumbnailView: View {
         let isPDF: Bool
     }
 
-    private static let renderSize = CGSize(width: 240, height: 320)
+    private var renderSize: CGSize {
+        notebook.paperFormat.size.isLandscape
+            ? CGSize(width: 320, height: 232)
+            : CGSize(width: 240, height: 320)
+    }
 
     var body: some View {
         Group {
@@ -167,18 +211,29 @@ struct PDFCoverThumbnailView: View {
     }
 
     private var taskKey: String {
-        "\(notebook.id.uuidString)#\(notebook.pageCount)#\(notebook.modifiedAt.timeIntervalSince1970)"
+        "\(notebook.id.uuidString)#\(notebook.cover.rawValue)#\(notebook.customCoverAssetID?.uuidString ?? "")#\(notebook.pageCount)#\(notebook.modifiedAt.timeIntervalSince1970)"
     }
 
     private func loadCover() async {
-        let notebookID = notebook.id
-        let size = Self.renderSize
+        let targetNotebook = notebook
+        let size = renderSize
         let cover = await Task.detached(priority: .utility) { () -> RenderedCover? in
-            guard let snapshot = LibraryCoverSnapshotCache.shared.snapshot(for: notebookID),
-                  let image = LibraryCoverRenderer.render(
-                      snapshot: snapshot, notebookID: notebookID, size: size, scale: 2
-                  ) else { return nil }
-            return RenderedCover(image: image, isPDF: snapshot.page.pdfSource != nil)
+            if let snapshot = LibraryCoverSnapshotCache.shared.snapshot(for: targetNotebook.id),
+               let image = LibraryCoverRenderer.render(
+                   snapshot: snapshot, notebook: targetNotebook, size: size, scale: 2
+               ) {
+                return RenderedCover(image: image, isPDF: snapshot.page.pdfSource != nil)
+            }
+            if let customID = targetNotebook.customCoverAssetID {
+                let store = NotebookStore(notebookID: targetNotebook.id)
+                if let customImg = UIImage(contentsOfFile: store.imageURL(assetID: customID).path) {
+                    let img = CoverArtworkRenderer.renderImage(
+                        style: targetNotebook.cover, size: size, scale: 2, customImage: customImg
+                    )
+                    return RenderedCover(image: img, isPDF: false)
+                }
+            }
+            return nil
         }.value
         guard !Task.isCancelled else { return }
         rendered = cover
