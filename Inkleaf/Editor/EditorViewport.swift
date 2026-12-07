@@ -391,6 +391,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            guard !isApplyingProgrammaticPosition else { return }
             let settledScale = max(1.0, scale)
             updateCenteringInsets()
             if settledScale <= 1.005 {
@@ -911,6 +912,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private func recordVerticalUserPosition() {
             guard scrollDirection == .vertical,
                   !isApplyingProgrammaticPosition,
+                  !pendingVerticalReanchor,
                   pendingRestoreRequest == nil,
                   requestedPageID == nil,
                   let pos = currentReadingPosition()
@@ -947,6 +949,27 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.setContentOffset(offset, animated: false)
             pendingVerticalReanchor = false
             canvasViewport?.updateDrawingRegions()
+        }
+
+        private func finishVerticalUserInteraction() {
+            guard scrollDirection == .vertical, !isApplyingProgrammaticPosition else { return }
+            guard pendingVerticalReanchor else {
+                reportVisiblePage()
+                recordVerticalUserPosition()
+                return
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.scrollDirection == .vertical,
+                      !self.scroll.isDragging, !self.scroll.isDecelerating, !self.scroll.isZooming
+                else { return }
+                if self.pendingVerticalReanchor {
+                    self.reanchorVerticalPositionIfPossible()
+                    // If the geometry is still unsettled, keep following the user's final scroll position.
+                    self.pendingVerticalReanchor = false
+                }
+                self.reportVisiblePage()
+                self.recordVerticalUserPosition()
+            }
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -1007,13 +1030,13 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate {
                 scheduleHideFloatingPageBadge()
-                recordVerticalUserPosition()
+                finishVerticalUserInteraction()
             }
         }
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             scheduleHideFloatingPageBadge()
-            recordVerticalUserPosition()
+            finishVerticalUserInteraction()
         }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
@@ -1161,19 +1184,21 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            guard !isApplyingProgrammaticPosition else { return }
             pendingVerticalReanchor = false
             canvasViewport?.isPinching = true
             canvasViewport?.updateDrawingRegions()
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            guard !isApplyingProgrammaticPosition else { return }
             canvasViewport?.isPinching = false
             let settledScale = max(1.0, scale)
             centerDocument()
             updatePagingEnabled()
             canvasViewport?.updateDrawingRegions()
             onZoomChanged?(settledScale <= 1.005 ? 1.0 : settledScale)
-            recordVerticalUserPosition()
+            finishVerticalUserInteraction()
         }
 
         private func centerDocument() {
@@ -1191,6 +1216,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         private func applyRequestedPage() {
+            guard !isApplyingProgrammaticPosition else { return }
             if let request = pendingRestoreRequest, request.id != appliedRestoreRequestID {
                 applyPendingRestore(request)
                 return
@@ -1330,7 +1356,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             let id = ViewportPositionMath.visiblePageID(
                 for: reading,
                 in: frames,
-                scrollDirection: scrollDirection
+                scrollDirection: scrollDirection,
+                preferredPageID: visiblePageID
             )
             guard let id, id != visiblePageID else { return }
             visiblePageID = id

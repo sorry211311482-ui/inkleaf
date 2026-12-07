@@ -236,9 +236,9 @@ enum ViewportPositionMath {
     static func visiblePageID(
         for readingPoint: CGPoint,
         in pageFrames: [UUID: CGRect],
-        scrollDirection: ScrollDirection
+        scrollDirection: ScrollDirection,
+        preferredPageID: UUID? = nil
     ) -> UUID? {
-        guard !pageFrames.isEmpty else { return nil }
         let pointCoord = scrollDirection == .vertical ? readingPoint.y : readingPoint.x
 
         func span(_ rect: CGRect) -> (min: CGFloat, max: CGFloat, mid: CGFloat) {
@@ -250,26 +250,25 @@ enum ViewportPositionMath {
             }
         }
 
-        let containing = pageFrames.filter { _, rect in
-            let s = span(rect)
-            return pointCoord >= s.min && pointCoord <= s.max
-        }
-        if let match = containing.min(by: { lhs, rhs in
-            abs(span(lhs.value).mid - pointCoord) < abs(span(rhs.value).mid - pointCoord)
-        }) {
-            return match.key
+        // Typical scroll updates stay within the same page.
+        if let preferredPageID, let frame = pageFrames[preferredPageID] {
+            let preferred = span(frame)
+            if pointCoord >= preferred.min && pointCoord <= preferred.max { return preferredPageID }
         }
 
-        return pageFrames.min(by: { lhs, rhs in
-            let ls = span(lhs.value)
-            let rs = span(rhs.value)
-            let lDist = pointCoord < ls.min ? (ls.min - pointCoord) : (pointCoord - ls.max)
-            let rDist = pointCoord < rs.min ? (rs.min - pointCoord) : (pointCoord - rs.max)
-            if abs(lDist - rDist) > 0.001 {
-                return lDist < rDist
+        var closest: (id: UUID, edgeDistance: CGFloat, midpointDistance: CGFloat)?
+        for (id, frame) in pageFrames {
+            let interval = span(frame)
+            let edgeDistance = max(0, interval.min - pointCoord, pointCoord - interval.max)
+            let midpointDistance = abs(interval.mid - pointCoord)
+            if let current = closest,
+               edgeDistance > current.edgeDistance ||
+               (edgeDistance == current.edgeDistance && midpointDistance >= current.midpointDistance) {
+                continue
             }
-            return abs(ls.mid - pointCoord) < abs(rs.mid - pointCoord)
-        })?.key
+            closest = (id, edgeDistance, midpointDistance)
+        }
+        return closest?.id
     }
 }
 
