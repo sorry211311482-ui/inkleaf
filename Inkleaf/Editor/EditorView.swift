@@ -23,6 +23,32 @@ import ImageIO
 import AVFoundation
 import UniformTypeIdentifiers
 
+/// 单指手势归属策略：`requiresTwoFingerPan` 为 true 时，`UIScrollView` 只响应双指
+/// 拖动/捏合，把单指留给选区、手柄或画布元素。
+///
+/// 这里是纯函数，方便单元测试覆盖「阅读模式 + `A|`」「画笔模式 + 活跃选区」
+/// 与「普通阅读无选区」等关键组合。
+enum PDFTextPointerPolicy {
+    static func requiresTwoFingerPan(isReadOnlyMode: Bool,
+                                     hasOverlayTool: Bool,
+                                     toolMode: DrawingToolState.Mode,
+                                     hasActivePDFTextSelection: Bool,
+                                     hasTextSelection: Bool = false,
+                                     hasSelectedImage: Bool = false,
+                                     hasMixedSelection: Bool = false) -> Bool {
+        // 活跃的 PDF 文字选区（含起止手柄拖动）始终优先，保证 UIScrollView 绝不抢手势。
+        if hasActivePDFTextSelection { return true }
+        // 顶部页工具（激光笔 / 胶带）需要单指绘制。
+        if hasOverlayTool { return true }
+        // 关键修复：阅读模式下的 `A|`（tool.pdfText）也必须让单指拖动用于选字，
+        // 不能被 `isReadOnlyMode` 提前短路。
+        if toolMode == .pdfText { return true }
+        guard !isReadOnlyMode else { return false }
+        return toolMode == .transform || toolMode == .shape
+            || hasTextSelection || hasSelectedImage || hasMixedSelection
+    }
+}
+
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
     let notebook: Notebook
@@ -75,6 +101,9 @@ struct EditorView: View {
     @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
     @State private var isReadOnlyMode = false
+    /// 当前是否有活跃的 PDF 文字选区（直接拖选或长按划选）。
+    /// 有选区时单指手势留给选区/手柄，视口滚动改为双指，清除后立即恢复单指滚动。
+    @State private var hasActivePDFTextSelection = false
     @State private var overlayTool: PageOverlayTool?
     @State private var laserStyle: LaserStyle = .trail
     @State private var laserHue: LaserHue = .red
@@ -600,6 +629,7 @@ struct EditorView: View {
             clearPageSelection()
         }
         .onChange(of: tools.mode) { _, mode in
+            hasActivePDFTextSelection = false
             if mode != .lasso { clearPageSelection() }
             if mode != .image { imageSelection = nil }
             if mode != .text {
@@ -1087,10 +1117,12 @@ struct EditorView: View {
     private func selectOverlayTool(_ tool: PageOverlayTool?) {
         guard tool != overlayTool else { return }
         clearEditingIntermediates()
+        hasActivePDFTextSelection = false
         overlayTool = tool
     }
 
     private func toggleReadOnlyMode() {
+        hasActivePDFTextSelection = false
         if !isReadOnlyMode {
             clearEditingIntermediates()
             selectOverlayTool(nil)
@@ -1371,10 +1403,15 @@ struct EditorView: View {
     /// 单指手势用于画布元素（如套索选区拖拽、几何形状、胶带、激光笔、PDF 选字、已选中文本/图片）时，
     /// 页面平移改为要求双指，同时始终保留双指捏合缩放与双指滚动（对齐 GoodNotes 全工具模式体验）。
     private var singleFingerOverlayActive: Bool {
-        guard !isReadOnlyMode else { return false }
-        return overlayTool != nil || tools.mode == .transform || tools.mode == .shape
-            || tools.mode == .pdfText || textSelection != nil
-            || selectedImage != nil || activeMixedSelection != nil
+        PDFTextPointerPolicy.requiresTwoFingerPan(
+            isReadOnlyMode: isReadOnlyMode,
+            hasOverlayTool: overlayTool != nil,
+            toolMode: tools.mode,
+            hasActivePDFTextSelection: hasActivePDFTextSelection,
+            hasTextSelection: textSelection != nil,
+            hasSelectedImage: selectedImage != nil,
+            hasMixedSelection: activeMixedSelection != nil
+        )
     }
 
     private func lastHorizontalPaperSize(in size: CGSize) -> CGSize? {
@@ -1438,6 +1475,7 @@ struct EditorView: View {
             .onChange(of: geometry.size) { _, size in updateViewportSize(size) }
         }
         .onChange(of: scrollPageID) { _, pageID in
+            hasActivePDFTextSelection = false
             if let pageID { model.setCurrentPage(pageID) }
             if pageID != restoreRequest?.position.pageID { restoreRequest = nil }
             model.pinActivePages(activePageIDs)
@@ -1610,6 +1648,17 @@ struct EditorView: View {
             if case .text = $0 { return true }
             return false
         }
+        // 活跃页的 PDF 内链只提取一次：既用于链接覆盖层，也让长按划词组避开链接矩形。
+        let pdfLinks: [PDFLinkTarget] = {
+            guard isActive, page.pdfSource != nil else { return [] }
+            return PDFLinkExtractor.links(
+                for: page,
+                in: model.pages,
+                pageSize: pageSize,
+                extraRotation: page.rotationDegrees,
+                pdfURL: { model.pdfURL(assetID: $0) }
+            )
+        }()
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(page.paperFormat.color.surface)
@@ -1703,7 +1752,9 @@ struct EditorView: View {
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .allowsHitTesting(isEditingCanvas)
+                // `A|` 划词模式下关闭画布命中测试，避免 PKCanvasView 拦截或干扰
+                // Apple Pencil / 手指在 PDF 文字上的划选；其余编辑模式保持原行为。
+                .allowsHitTesting(isEditingCanvas && tools.mode != .pdfText)
                 .onAppear { model.ensureDrawingLoaded(page.id) }
                 .onDisappear {
                     model.capturePreview(for: page.id, pageSize: pageSize)
@@ -1711,24 +1762,15 @@ struct EditorView: View {
 
                 // PDF 自带的内部 / 外部链接覆盖在页面之上；空白区域不参与命中，
                 // 因此不影响书写与滚动。
-                if page.pdfSource != nil {
-                    let links = PDFLinkExtractor.links(
-                        for: page,
-                        in: model.pages,
+                if !pdfLinks.isEmpty {
+                    PDFLinkOverlayView(
+                        links: pdfLinks,
                         pageSize: pageSize,
-                        extraRotation: page.rotationDegrees,
-                        pdfURL: { model.pdfURL(assetID: $0) }
+                        isEnabled: pdfLinkClicksEnabled,
+                        onJumpToPage: { target in
+                            performPDFJump(to: target)
+                        }
                     )
-                    if !links.isEmpty {
-                        PDFLinkOverlayView(
-                            links: links,
-                            pageSize: pageSize,
-                            isEnabled: pdfLinkClicksEnabled,
-                            onJumpToPage: { target in
-                                performPDFJump(to: target)
-                            }
-                        )
-                    }
                 }
             }
 
@@ -1755,17 +1797,9 @@ struct EditorView: View {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
 
-            // 阅读模式下也允许用户主动开启 PDF 划词；是否落笔仍由 isEditingCanvas 控制。
-            if isActive, tools.mode == .pdfText, overlayTool == nil, let source = page.pdfSource,
-               let pdfPage = PDFDocumentCache.shared.page(
-                   at: model.pdfURL(assetID: source.assetID),
-                   index: source.pageIndex
-               ) {
-                PDFTextSelectionView(page: pdfPage, pageSize: pageSize,
-                                     extraRotation: page.rotationDegrees,
-                                     onAIAction: handlePDFTextAIAction)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
+            // `A|` 模式：直接拖选；画笔/阅读模式：常驻手指长按划选（Pencil 书写与翻页滚动零干扰）。
+            pdfTextSelectionLayer(on: page, isActive: isActive, pageSize: pageSize,
+                                  renderingZoom: renderingZoom, pdfLinks: pdfLinks)
 
             if let findHighlight, findHighlight.kind == .precise,
                findHighlight.pageID == page.id,
@@ -1804,6 +1838,63 @@ struct EditorView: View {
             return receiveImageDrop(providers, on: page.id, at: location, pageBounds: bounds)
         }
         .frame(maxWidth: settings.scrollDirection == .vertical ? .infinity : nil)
+    }
+
+    /// PDF 文字选择层：`A|` 模式直接拖选；画笔/阅读模式常驻手指长按划选。
+    @ViewBuilder
+    private func pdfTextSelectionLayer(on page: Page, isActive: Bool, pageSize: CGSize,
+                                       renderingZoom: CGFloat,
+                                       pdfLinks: [PDFLinkTarget]) -> some View {
+        if isActive, overlayTool == nil, let source = page.pdfSource,
+           let pdfPage = PDFDocumentCache.shared.page(
+               at: model.pdfURL(assetID: source.assetID),
+               index: source.pageIndex
+           ) {
+            let visibleRegion = canvasViewport.visibleRegion(for: page.id)
+            if tools.mode == .pdfText {
+                PDFTextSelectionView(
+                    page: pdfPage,
+                    pageSize: pageSize,
+                    extraRotation: page.rotationDegrees,
+                    interactionMode: .directDrag,
+                    viewportZoom: renderingZoom,
+                    visibleRegion: visibleRegion,
+                    onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
+                    onAIAction: handlePDFTextAIAction
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else if pdfPassiveTextSelectionEnabled(on: page) {
+                PDFTextSelectionView(
+                    page: pdfPage,
+                    pageSize: pageSize,
+                    extraRotation: page.rotationDegrees,
+                    interactionMode: .longPressToSelect,
+                    viewportZoom: renderingZoom,
+                    visibleRegion: visibleRegion,
+                    interactiveExclusionRects: pdfLinks.map(\.rect),
+                    onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
+                    onAIAction: handlePDFTextAIAction
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+
+    /// 画笔 / 阅读模式下是否启用「手指长按划选」：Pencil 落笔、链接单击与单指翻页都不受影响。
+    private func pdfPassiveTextSelectionEnabled(on page: Page) -> Bool {
+        guard overlayTool == nil, page.pdfSource != nil else { return false }
+        guard tools.mode != .pdfText else { return false }
+        guard isReadOnlyMode || tools.mode == .ink else { return false }
+        // 文本框编辑、套索、图片选区进行中时不抢手势。
+        if textDraft != nil || textSelection != nil || mixedSelection != nil
+            || imageSelection != nil || selectedImage != nil {
+            return false
+        }
+        // 开启手指绘图时，单指属于画布；仅阅读模式（画布不落笔）仍可长按划选。
+        if isEditingCanvas && settings.fingerDrawingEnabled {
+            return false
+        }
+        return true
     }
 
     private func pageOverlay(on page: Page, elements: [PageElement], isActive: Bool) -> some View {
