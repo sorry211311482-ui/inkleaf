@@ -2,6 +2,8 @@
 
 本文件是后续各会话的共同约定；修改时同步更新。
 
+> **快速定位入口**：新会话与分支 Agent 优先阅读 [`docs/CODEBASE_INDEX.md`](docs/CODEBASE_INDEX.md)（含模块入口、高频符号行号与测试命令）及 [`AGENTS.md`](AGENTS.md)；源码结构变化后运行 `./init.sh index` 刷新。
+
 ## 分层
 
 ```

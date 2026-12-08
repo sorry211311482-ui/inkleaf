@@ -1,0 +1,4205 @@
+{
+  "schemaVersion": 1,
+  "codeBaselineCommit": "cd7840d4ac71f81b2d2ce9f3412756998cedbfd6",
+  "codeBaselineShort": "cd7840d",
+  "branch": "sorry211311482-ui/指挥分支",
+  "indexedPaths": [
+    "Inkleaf",
+    "InkleafTests",
+    "InkleafUITests",
+    "project.yml"
+  ],
+  "stats": {
+    "sourceFiles": 80,
+    "sourceLines": 32103,
+    "unitTestFiles": 32,
+    "unitTestMethods": 268,
+    "uiTestFiles": 25,
+    "uiTestMethods": 124
+  },
+  "hotPaths": [
+    {
+      "title": "PDF 拖选文字（高缩放 / 阅读模式 / 长按 / AI 浮条）",
+      "files": [
+        {
+          "file": "Inkleaf/PDF/PDFTextSelectionView.swift",
+          "symbols": [
+            {
+              "label": "PDFTextSelectionInteractionMode",
+              "line": 6
+            },
+            {
+              "label": "PDFSelectionOverlayLayout",
+              "line": 22
+            },
+            {
+              "label": "PDFSelectionHandleLogic",
+              "line": 131
+            },
+            {
+              "label": "PDFSelectionDragLogic",
+              "line": 157
+            },
+            {
+              "label": "PDFTextSelectionView",
+              "line": 207
+            },
+            {
+              "label": "PDFTextSelectionGestureView",
+              "line": 733
+            },
+            {
+              "label": "hitTest(_:with:)",
+              "line": 848
+            },
+            {
+              "label": "detachSecondaryRecognizers",
+              "line": 904
+            },
+            {
+              "label": "PDFTextSelectionDragRecognizer",
+              "line": 927
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/EditorView.swift",
+          "symbols": [
+            {
+              "label": "PDFTextPointerPolicy.requiresTwoFingerPan",
+              "line": 32
+            },
+            {
+              "label": "pdfTextSelectionLayer",
+              "line": 1900
+            },
+            {
+              "label": "pdfPassiveTextSelectionEnabled",
+              "line": 1939
+            },
+            {
+              "label": "handlePDFTextAIAction",
+              "line": 1347
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/GoodNotesTopChrome.swift",
+          "symbols": [
+            {
+              "label": "primaryToolGroup (tool.pdfText)",
+              "line": 416
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "PDF 满幅放大渲染、翻页缓存预渲染与 120Hz 横向翻页",
+      "files": [
+        {
+          "file": "Inkleaf/PDF/PDFPageView.swift",
+          "symbols": [
+            {
+              "label": "PDFPageRenderer.drawingTransform",
+              "line": 39
+            },
+            {
+              "label": "PDFPageRenderer.draw",
+              "line": 90
+            },
+            {
+              "label": "PDFPageView / TiledPDFView",
+              "line": 161
+            },
+            {
+              "label": "PDFTiledLayer",
+              "line": 396
+            },
+            {
+              "label": "PDFThumbnailView",
+              "line": 435
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/PDF/PDFDocumentCache.swift",
+          "symbols": [
+            {
+              "label": "PDFDocumentCache",
+              "line": 23
+            },
+            {
+              "label": "effectivePageRenderScale",
+              "line": 140
+            },
+            {
+              "label": "cachedPageImage / loadPageImage",
+              "line": 273
+            },
+            {
+              "label": "prefetchPages",
+              "line": 355
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/PDF/PDFOutlineAndLinks.swift",
+          "symbols": [
+            {
+              "label": "PDFLinkExtractor.links",
+              "line": 166
+            },
+            {
+              "label": "PDFLinkExtractor.annotationRect",
+              "line": 300
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/EditorViewport.swift",
+          "symbols": [
+            {
+              "label": "HorizontalPageZoomContainer",
+              "line": 41
+            },
+            {
+              "label": "EditorViewport.Controller",
+              "line": 542
+            },
+            {
+              "label": "handleHorizontalUserScroll",
+              "line": 1029
+            },
+            {
+              "label": "scrollViewDidEndDecelerating",
+              "line": 1107
+            },
+            {
+              "label": "reportVisiblePage",
+              "line": 1423
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/EditorModel.swift",
+          "symbols": [
+            {
+              "label": "ensureDrawingLoadedAsync",
+              "line": 113
+            },
+            {
+              "label": "capturePreviewAsync",
+              "line": 195
+            },
+            {
+              "label": "setCurrentPage",
+              "line": 379
+            },
+            {
+              "label": "saveNow",
+              "line": 638
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/EditorView.swift",
+          "symbols": [
+            {
+              "label": "horizontalPageWidth",
+              "line": 1599
+            },
+            {
+              "label": "prefetchNeighborPDFPages",
+              "line": 1513
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Storage/NotebookStore.swift",
+          "symbols": [
+            {
+              "label": "hasDrawingFile / loadDrawingWithByteCount",
+              "line": 232
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "原生 AI 侧边栏、流式对话引擎与笔记/闪卡回写",
+      "files": [
+        {
+          "file": "Inkleaf/AI/AIContracts.swift",
+          "symbols": [
+            {
+              "label": "AIQuickAction / AIQuoteContext",
+              "line": 213
+            },
+            {
+              "label": "AIModuleHooks",
+              "line": 499
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/AI/AIModuleBootstrap.swift",
+          "symbols": [
+            {
+              "label": "AIModuleBootstrap.install",
+              "line": 9
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/AI/AIStreamingClient.swift",
+          "symbols": [
+            {
+              "label": "AISSEParser",
+              "line": 4
+            },
+            {
+              "label": "AIStreamingClient",
+              "line": 90
+            },
+            {
+              "label": "streamChat",
+              "line": 139
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/AI/AIChatController.swift",
+          "symbols": [
+            {
+              "label": "AIChatController",
+              "line": 5
+            },
+            {
+              "label": "triggerQuickAction",
+              "line": 193
+            },
+            {
+              "label": "send",
+              "line": 286
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/AI/AINotebookBridge.swift",
+          "symbols": [
+            {
+              "label": "extractPageContext",
+              "line": 22
+            },
+            {
+              "label": "insertTextNote",
+              "line": 91
+            },
+            {
+              "label": "insertFlashcardPage",
+              "line": 138
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/AI/EditorAISidebarView.swift",
+          "symbols": [
+            {
+              "label": "EditorAISidebarView",
+              "line": 5
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/AI/AIMarkdownMathView.swift",
+          "symbols": [
+            {
+              "label": "AIMarkdownMathView",
+              "line": 1943
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/EditorView.swift",
+          "symbols": [
+            {
+              "label": "aiNotebookCallbacks",
+              "line": 1268
+            },
+            {
+              "label": "insertAINote / insertAIFlashcard",
+              "line": 1286
+            },
+            {
+              "label": "requestAIPageContext",
+              "line": 1333
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单",
+      "files": [
+        {
+          "file": "Inkleaf/Canvas/DrawingCanvas.swift",
+          "symbols": [
+            {
+              "label": "DrawingToolState",
+              "line": 145
+            },
+            {
+              "label": "PencilHoverPreviewPolicy",
+              "line": 506
+            },
+            {
+              "label": "DrawingCanvas",
+              "line": 525
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/GoodNotesTopChrome.swift",
+          "symbols": [
+            {
+              "label": "GoodNotesChromeMetrics",
+              "line": 3
+            },
+            {
+              "label": "GoodNotesTopChrome",
+              "line": 16
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/FloatingToolBar.swift",
+          "symbols": [
+            {
+              "label": "FloatingToolBar",
+              "line": 8
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/EditorMoreMenuView.swift",
+          "symbols": [
+            {
+              "label": "EditorMoreMenuView",
+              "line": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "全文查找、手写 OCR 增量索引与书架持久化",
+      "files": [
+        {
+          "file": "Inkleaf/Search/FindIndexer.swift",
+          "symbols": [
+            {
+              "label": "FindIndexer",
+              "line": 7
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Search/NotebookSearchIndexCoordinator.swift",
+          "symbols": [
+            {
+              "label": "NotebookSearchIndexCoordinator",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Search/NotebookTextIndex.swift",
+          "symbols": [
+            {
+              "label": "NotebookTextIndexStore",
+              "line": 67
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Library/LibraryModel.swift",
+          "symbols": [
+            {
+              "label": "LibraryModel",
+              "line": 559
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "modules": {
+    "AI": [
+      {
+        "file": "Inkleaf/AI/AIChatController.swift",
+        "lines": 417,
+        "types": [
+          {
+            "kind": "class",
+            "name": "AIChatController",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIConfigurationStore.swift",
+        "lines": 70,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "AIConfigurationStore",
+            "line": 3
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIContracts.swift",
+        "lines": 555,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "AIAPIFormat",
+            "line": 7
+          },
+          {
+            "kind": "enum",
+            "name": "AIProviderPreset",
+            "line": 24
+          },
+          {
+            "kind": "struct",
+            "name": "AIConfiguration",
+            "line": 152
+          },
+          {
+            "kind": "enum",
+            "name": "AIQuickAction",
+            "line": 213
+          },
+          {
+            "kind": "struct",
+            "name": "AIQuoteContext",
+            "line": 247
+          },
+          {
+            "kind": "enum",
+            "name": "SourceKind",
+            "line": 248
+          },
+          {
+            "kind": "struct",
+            "name": "AIImageAttachment",
+            "line": 282
+          },
+          {
+            "kind": "enum",
+            "name": "AIMessageRole",
+            "line": 296
+          },
+          {
+            "kind": "struct",
+            "name": "AIMessage",
+            "line": 303
+          },
+          {
+            "kind": "struct",
+            "name": "AIConversation",
+            "line": 335
+          },
+          {
+            "kind": "struct",
+            "name": "AIPageContextSnapshot",
+            "line": 358
+          },
+          {
+            "kind": "struct",
+            "name": "AIFlashcardDraft",
+            "line": 367
+          },
+          {
+            "kind": "enum",
+            "name": "AIConnectionTestResult",
+            "line": 373
+          },
+          {
+            "kind": "enum",
+            "name": "AIError",
+            "line": 379
+          },
+          {
+            "kind": "enum",
+            "name": "AISidebarMetrics",
+            "line": 419
+          },
+          {
+            "kind": "protocol",
+            "name": "AIKeychainStoring",
+            "line": 428
+          },
+          {
+            "kind": "struct",
+            "name": "AINotebookActionCallbacks",
+            "line": 435
+          },
+          {
+            "kind": "protocol",
+            "name": "AIChatSessionProviding",
+            "line": 457
+          },
+          {
+            "kind": "enum",
+            "name": "AIModuleHooks",
+            "line": 499
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIConversationStore.swift",
+        "lines": 32,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "AIConversationStore",
+            "line": 3
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIKeychainStore.swift",
+        "lines": 70,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "KeychainAIKeyStore",
+            "line": 4
+          },
+          {
+            "kind": "class",
+            "name": "InMemoryAIKeychainStore",
+            "line": 55
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIMarkdownMathView.swift",
+        "lines": 2513,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "AITableAlignment",
+            "line": 7
+          },
+          {
+            "kind": "struct",
+            "name": "AIMarkdownListItem",
+            "line": 30
+          },
+          {
+            "kind": "enum",
+            "name": "AIMarkdownBlock",
+            "line": 36
+          },
+          {
+            "kind": "enum",
+            "name": "AIMarkdownInline",
+            "line": 53
+          },
+          {
+            "kind": "enum",
+            "name": "AILaTeXNode",
+            "line": 67
+          },
+          {
+            "kind": "enum",
+            "name": "TextStyle",
+            "line": 68
+          },
+          {
+            "kind": "enum",
+            "name": "AILaTeXFormatter",
+            "line": 89
+          },
+          {
+            "kind": "enum",
+            "name": "AIMarkdownMathParser",
+            "line": 982
+          },
+          {
+            "kind": "struct",
+            "name": "AIMarkdownMathView",
+            "line": 1943
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIModuleBootstrap.swift",
+        "lines": 185,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "AIModuleBootstrap",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AINotebookBridge.swift",
+        "lines": 280,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "AINotebookBridge",
+            "line": 10
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AISettingsSheet.swift",
+        "lines": 569,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "AISettingsSheet",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIStreamingClient.swift",
+        "lines": 314,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "AISSEParser",
+            "line": 4
+          },
+          {
+            "kind": "enum",
+            "name": "Event",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "AIStreamingClient",
+            "line": 90
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/EditorAISidebarView.swift",
+        "lines": 1431,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "EditorAISidebarView",
+            "line": 5
+          }
+        ]
+      }
+    ],
+    "App": [
+      {
+        "file": "Inkleaf/App/InkleafApp.swift",
+        "lines": 32,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "InkleafApp",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/App/OpenNotebookTabs.swift",
+        "lines": 180,
+        "types": [
+          {
+            "kind": "class",
+            "name": "OpenNotebookTabs",
+            "line": 6
+          },
+          {
+            "kind": "struct",
+            "name": "EditorRoute",
+            "line": 114
+          },
+          {
+            "kind": "struct",
+            "name": "EditorHostView",
+            "line": 138
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/App/PerformanceFixture.swift",
+        "lines": 231,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PerformanceProbe",
+            "line": 8
+          },
+          {
+            "kind": "enum",
+            "name": "PerformanceFixture",
+            "line": 71
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/App/RootView.swift",
+        "lines": 73,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "RootView",
+            "line": 15
+          }
+        ]
+      }
+    ],
+    "Canvas": [
+      {
+        "file": "Inkleaf/Canvas/CanvasController.swift",
+        "lines": 395,
+        "types": [
+          {
+            "kind": "class",
+            "name": "CanvasController",
+            "line": 9
+          },
+          {
+            "kind": "enum",
+            "name": "PencilDoubleTapAction",
+            "line": 32
+          },
+          {
+            "kind": "enum",
+            "name": "PencilSqueezeAction",
+            "line": 51
+          },
+          {
+            "kind": "enum",
+            "name": "AppAppearance",
+            "line": 75
+          },
+          {
+            "kind": "enum",
+            "name": "ScrollDirection",
+            "line": 100
+          },
+          {
+            "kind": "struct",
+            "name": "RecentInkColor",
+            "line": 115
+          },
+          {
+            "kind": "enum",
+            "name": "InkStrokeStyle",
+            "line": 145
+          },
+          {
+            "kind": "enum",
+            "name": "EraserMode",
+            "line": 162
+          },
+          {
+            "kind": "enum",
+            "name": "EraserSize",
+            "line": 177
+          },
+          {
+            "kind": "class",
+            "name": "AppSettings",
+            "line": 203
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Canvas/CanvasTouchObserver.swift",
+        "lines": 210,
+        "types": [
+          {
+            "kind": "class",
+            "name": "CanvasTouchObserver",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Canvas/DrawingCanvas.swift",
+        "lines": 1290,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PenKind",
+            "line": 8
+          },
+          {
+            "kind": "struct",
+            "name": "PenSettings",
+            "line": 62
+          },
+          {
+            "kind": "struct",
+            "name": "FavoritePen",
+            "line": 92
+          },
+          {
+            "kind": "enum",
+            "name": "InkPalette",
+            "line": 123
+          },
+          {
+            "kind": "enum",
+            "name": "RuntimeEnvironment",
+            "line": 133
+          },
+          {
+            "kind": "class",
+            "name": "DrawingToolState",
+            "line": 145
+          },
+          {
+            "kind": "enum",
+            "name": "Mode",
+            "line": 146
+          },
+          {
+            "kind": "class",
+            "name": "CanvasViewport",
+            "line": 285
+          },
+          {
+            "kind": "enum",
+            "name": "HighlighterEraser",
+            "line": 324
+          },
+          {
+            "kind": "enum",
+            "name": "StraightInkStroke",
+            "line": 334
+          },
+          {
+            "kind": "enum",
+            "name": "HighlighterLine",
+            "line": 413
+          },
+          {
+            "kind": "enum",
+            "name": "DashedInkStroke",
+            "line": 434
+          },
+          {
+            "kind": "enum",
+            "name": "PencilHoverPreviewPolicy",
+            "line": 506
+          },
+          {
+            "kind": "struct",
+            "name": "DrawingCanvas",
+            "line": 525
+          },
+          {
+            "kind": "class",
+            "name": "PageCanvasView",
+            "line": 668
+          },
+          {
+            "kind": "class",
+            "name": "PageDrawingView",
+            "line": 673
+          },
+          {
+            "kind": "class",
+            "name": "Coordinator",
+            "line": 878
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Canvas/LassoTransformOverlay.swift",
+        "lines": 343,
+        "types": [
+          {
+            "kind": "class",
+            "name": "LassoTransformOverlay",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Canvas/PaperBackground.swift",
+        "lines": 506,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PaperPatternRenderer",
+            "line": 27
+          },
+          {
+            "kind": "struct",
+            "name": "PaperBackground",
+            "line": 384
+          },
+          {
+            "kind": "class",
+            "name": "SurfaceView",
+            "line": 404
+          },
+          {
+            "kind": "struct",
+            "name": "PaperTemplateThumbnailView",
+            "line": 473
+          }
+        ]
+      }
+    ],
+    "Editor": [
+      {
+        "file": "Inkleaf/Editor/BookmarksPanel.swift",
+        "lines": 67,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "BookmarksPanel",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorLayoutSettings.swift",
+        "lines": 50,
+        "types": [
+          {
+            "kind": "class",
+            "name": "EditorLayoutSettings",
+            "line": 6
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorModel.swift",
+        "lines": 657,
+        "types": [
+          {
+            "kind": "class",
+            "name": "EditorModel",
+            "line": 9
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorMoreMenuView.swift",
+        "lines": 536,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "EditorMoreMenuView",
+            "line": 6
+          },
+          {
+            "kind": "struct",
+            "name": "GotoPageSheet",
+            "line": 486
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorSearchSidebarView.swift",
+        "lines": 627,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "EditorSearchSidebarTab",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "EditorSearchResult",
+            "line": 20
+          },
+          {
+            "kind": "struct",
+            "name": "EditorSearchOutlineResult",
+            "line": 30
+          },
+          {
+            "kind": "enum",
+            "name": "Source",
+            "line": 31
+          },
+          {
+            "kind": "enum",
+            "name": "SearchSnippet",
+            "line": 47
+          },
+          {
+            "kind": "enum",
+            "name": "SearchResultBuilder",
+            "line": 113
+          },
+          {
+            "kind": "enum",
+            "name": "SearchOutlineFilter",
+            "line": 185
+          },
+          {
+            "kind": "struct",
+            "name": "EditorSearchSidebarView",
+            "line": 236
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorSharePopoverView.swift",
+        "lines": 183,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "EditorSharePopoverView",
+            "line": 8
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorSidebarView.swift",
+        "lines": 891,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "EditorSidebarTab",
+            "line": 4
+          },
+          {
+            "kind": "enum",
+            "name": "SidebarPageFilter",
+            "line": 26
+          },
+          {
+            "kind": "enum",
+            "name": "SidebarBatchActions",
+            "line": 42
+          },
+          {
+            "kind": "struct",
+            "name": "EditorSidebarView",
+            "line": 65
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorView.swift",
+        "lines": 2980,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "FindMatch",
+            "line": 6
+          },
+          {
+            "kind": "enum",
+            "name": "Kind",
+            "line": 7
+          },
+          {
+            "kind": "enum",
+            "name": "PDFTextPointerPolicy",
+            "line": 31
+          },
+          {
+            "kind": "struct",
+            "name": "EditorView",
+            "line": 53
+          },
+          {
+            "kind": "struct",
+            "name": "ToolBar",
+            "line": 2491
+          },
+          {
+            "kind": "struct",
+            "name": "ColorPalette",
+            "line": 2846
+          },
+          {
+            "kind": "struct",
+            "name": "NewPageSheet",
+            "line": 2901
+          },
+          {
+            "kind": "enum",
+            "name": "NewPagePosition",
+            "line": 2911
+          },
+          {
+            "kind": "struct",
+            "name": "WritingSettingsSheet",
+            "line": 2928
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/EditorViewport.swift",
+        "lines": 1612,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PullToAddPageMetrics",
+            "line": 8
+          },
+          {
+            "kind": "struct",
+            "name": "HorizontalPageZoomContainer",
+            "line": 41
+          },
+          {
+            "kind": "class",
+            "name": "Controller",
+            "line": 76
+          },
+          {
+            "kind": "struct",
+            "name": "EditorViewport",
+            "line": 481
+          },
+          {
+            "kind": "class",
+            "name": "Controller",
+            "line": 542
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/FlashcardStudySheet.swift",
+        "lines": 266,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "FlashcardStudySheet",
+            "line": 5
+          },
+          {
+            "kind": "enum",
+            "name": "Rating",
+            "line": 6
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/FloatingToolBar.swift",
+        "lines": 1053,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "FloatingToolBar",
+            "line": 8
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/GoodNotesTopChrome.swift",
+        "lines": 540,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "GoodNotesChromeMetrics",
+            "line": 3
+          },
+          {
+            "kind": "struct",
+            "name": "GoodNotesTopChrome",
+            "line": 16
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/LaserAndTapeOverlayView.swift",
+        "lines": 361,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PageOverlayTool",
+            "line": 3
+          },
+          {
+            "kind": "enum",
+            "name": "LaserStyle",
+            "line": 7
+          },
+          {
+            "kind": "enum",
+            "name": "LaserHue",
+            "line": 13
+          },
+          {
+            "kind": "enum",
+            "name": "TapeHue",
+            "line": 33
+          },
+          {
+            "kind": "struct",
+            "name": "PageToolCapsules",
+            "line": 54
+          },
+          {
+            "kind": "struct",
+            "name": "LaserToolOptions",
+            "line": 138
+          },
+          {
+            "kind": "struct",
+            "name": "TapeToolOptions",
+            "line": 167
+          },
+          {
+            "kind": "struct",
+            "name": "LaserDrawingSurface",
+            "line": 219
+          },
+          {
+            "kind": "struct",
+            "name": "TapeDrawingSurface",
+            "line": 308
+          },
+          {
+            "kind": "struct",
+            "name": "TapeStripView",
+            "line": 347
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/NewPagePopoverView.swift",
+        "lines": 216,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "NewPagePopoverView",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/OutlinePanel.swift",
+        "lines": 149,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "OutlinePanel",
+            "line": 4
+          },
+          {
+            "kind": "struct",
+            "name": "OutlineTitleSheet",
+            "line": 109
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/PagesPanel.swift",
+        "lines": 151,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PagesPanel",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/PencilSqueezePalette.swift",
+        "lines": 203,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PencilSqueezePaletteView",
+            "line": 6
+          },
+          {
+            "kind": "struct",
+            "name": "PencilActionHUD",
+            "line": 181
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/ReadingNavigationState.swift",
+        "lines": 351,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "NotebookReadingPosition",
+            "line": 9
+          },
+          {
+            "kind": "struct",
+            "name": "ViewportRestoreRequest",
+            "line": 44
+          },
+          {
+            "kind": "struct",
+            "name": "PDFJumpHistory",
+            "line": 65
+          },
+          {
+            "kind": "enum",
+            "name": "ViewportPositionMath",
+            "line": 120
+          },
+          {
+            "kind": "protocol",
+            "name": "ReadingPositionReadable",
+            "line": 276
+          },
+          {
+            "kind": "class",
+            "name": "EditorViewportPositionBridge",
+            "line": 288
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/TextPresetBarView.swift",
+        "lines": 212,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "TextStylePreset",
+            "line": 4
+          },
+          {
+            "kind": "enum",
+            "name": "Alignment",
+            "line": 12
+          },
+          {
+            "kind": "struct",
+            "name": "TextPresetBarView",
+            "line": 69
+          },
+          {
+            "kind": "struct",
+            "name": "PresetTextDraftEditor",
+            "line": 166
+          },
+          {
+            "kind": "struct",
+            "name": "TextGuideCapsule",
+            "line": 189
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/ToolSlotPopoverView.swift",
+        "lines": 411,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PenNibIllustration",
+            "line": 4
+          },
+          {
+            "kind": "struct",
+            "name": "ToolSlotPopoverView",
+            "line": 171
+          },
+          {
+            "kind": "enum",
+            "name": "Content",
+            "line": 172
+          },
+          {
+            "kind": "struct",
+            "name": "StrokeStylePreviewGlyph",
+            "line": 366
+          }
+        ]
+      }
+    ],
+    "Elements": [
+      {
+        "file": "Inkleaf/Elements/CameraPhotoPicker.swift",
+        "lines": 39,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "CameraPhotoPicker",
+            "line": 4
+          },
+          {
+            "kind": "class",
+            "name": "Coordinator",
+            "line": 21
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/DroppedImageData.swift",
+        "lines": 36,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "DroppedImageData",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/ImageCropView.swift",
+        "lines": 114,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "ImageCropView",
+            "line": 3
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/ImageElement.swift",
+        "lines": 107,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "ImageElement",
+            "line": 4
+          },
+          {
+            "kind": "enum",
+            "name": "ImageCorner",
+            "line": 50
+          },
+          {
+            "kind": "struct",
+            "name": "PageImageView",
+            "line": 66
+          },
+          {
+            "kind": "struct",
+            "name": "ImageAssetView",
+            "line": 86
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/ImageSelectionView.swift",
+        "lines": 139,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "ImageTransformPreview",
+            "line": 3
+          },
+          {
+            "kind": "struct",
+            "name": "ImageSelectionView",
+            "line": 8
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/PageElement.swift",
+        "lines": 146,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PageElement",
+            "line": 3
+          },
+          {
+            "kind": "struct",
+            "name": "TapeElement",
+            "line": 19
+          },
+          {
+            "kind": "struct",
+            "name": "TextElement",
+            "line": 37
+          },
+          {
+            "kind": "struct",
+            "name": "ElementColor",
+            "line": 48
+          },
+          {
+            "kind": "enum",
+            "name": "ShapeKind",
+            "line": 66
+          },
+          {
+            "kind": "struct",
+            "name": "ShapeElement",
+            "line": 124
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/PageElementsView.swift",
+        "lines": 230,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PageElementsView",
+            "line": 3
+          },
+          {
+            "kind": "struct",
+            "name": "TapeElementsView",
+            "line": 49
+          },
+          {
+            "kind": "struct",
+            "name": "ShapeDrawingSurface",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/PageLassoSelection.swift",
+        "lines": 248,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PageLassoSelection",
+            "line": 4
+          },
+          {
+            "kind": "struct",
+            "name": "LassoTransformPreview",
+            "line": 133
+          },
+          {
+            "kind": "struct",
+            "name": "PageLassoMoveSurface",
+            "line": 138
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/PageSelectionClipboard.swift",
+        "lines": 36,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PageSelectionClipboard",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/ShapeFitter.swift",
+        "lines": 88,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "ShapeFitter",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/TextBoxEditor.swift",
+        "lines": 179,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "TextBoxLabel",
+            "line": 22
+          },
+          {
+            "kind": "struct",
+            "name": "TextBoxSelection",
+            "line": 62
+          },
+          {
+            "kind": "struct",
+            "name": "TextBoxEditor",
+            "line": 116
+          },
+          {
+            "kind": "class",
+            "name": "Coordinator",
+            "line": 151
+          },
+          {
+            "kind": "class",
+            "name": "FocusedTextView",
+            "line": 171
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Elements/TextFormattingController.swift",
+        "lines": 93,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "TextFont",
+            "line": 4
+          },
+          {
+            "kind": "enum",
+            "name": "TextFormat",
+            "line": 26
+          },
+          {
+            "kind": "class",
+            "name": "TextFormattingController",
+            "line": 35
+          }
+        ]
+      }
+    ],
+    "Export": [
+      {
+        "file": "Inkleaf/Export/PageExporter.swift",
+        "lines": 226,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PageExporter",
+            "line": 7
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Export/ShareSheet.swift",
+        "lines": 19,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "ExportedFile",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "ShareSheet",
+            "line": 11
+          }
+        ]
+      }
+    ],
+    "Library": [
+      {
+        "file": "Inkleaf/Library/CoverArtworkView.swift",
+        "lines": 441,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "CoverArtworkRenderer",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "CoverView",
+            "line": 386
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/LibraryModel.swift",
+        "lines": 1256,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PaperTemplateCategory",
+            "line": 8
+          },
+          {
+            "kind": "enum",
+            "name": "PaperTemplate",
+            "line": 27
+          },
+          {
+            "kind": "enum",
+            "name": "CoverCategory",
+            "line": 97
+          },
+          {
+            "kind": "enum",
+            "name": "CoverStyle",
+            "line": 116
+          },
+          {
+            "kind": "enum",
+            "name": "NotebookKind",
+            "line": 186
+          },
+          {
+            "kind": "enum",
+            "name": "FolderColor",
+            "line": 214
+          },
+          {
+            "kind": "enum",
+            "name": "FolderIcon",
+            "line": 245
+          },
+          {
+            "kind": "enum",
+            "name": "LibrarySort",
+            "line": 297
+          },
+          {
+            "kind": "struct",
+            "name": "Notebook",
+            "line": 325
+          },
+          {
+            "kind": "struct",
+            "name": "Folder",
+            "line": 392
+          },
+          {
+            "kind": "struct",
+            "name": "LibrarySnapshot",
+            "line": 436
+          },
+          {
+            "kind": "struct",
+            "name": "TrashedNotebook",
+            "line": 473
+          },
+          {
+            "kind": "struct",
+            "name": "NotebookContentResult",
+            "line": 481
+          },
+          {
+            "kind": "struct",
+            "name": "NotebookSearchResult",
+            "line": 494
+          },
+          {
+            "kind": "struct",
+            "name": "LibraryStore",
+            "line": 507
+          },
+          {
+            "kind": "class",
+            "name": "LibraryModel",
+            "line": 559
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/LibraryNewMenuPopover.swift",
+        "lines": 230,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "LibraryNewMenuPopover",
+            "line": 7
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/LibrarySidebarView.swift",
+        "lines": 148,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "LibrarySidebarSection",
+            "line": 4
+          },
+          {
+            "kind": "struct",
+            "name": "LibrarySidebarView",
+            "line": 41
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/LibraryView.swift",
+        "lines": 889,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "LibraryView",
+            "line": 7
+          },
+          {
+            "kind": "class",
+            "name": "Coordinator",
+            "line": 797
+          },
+          {
+            "kind": "struct",
+            "name": "FavoriteStarButton",
+            "line": 813
+          },
+          {
+            "kind": "struct",
+            "name": "NotebookCell",
+            "line": 844
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/NewFolderSheet.swift",
+        "lines": 194,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "FolderGlyphView",
+            "line": 21
+          },
+          {
+            "kind": "struct",
+            "name": "NewFolderSheet",
+            "line": 45
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/NewNotebookSheet.swift",
+        "lines": 627,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "NotebookCreationRequest",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "NewNotebookSheet",
+            "line": 15
+          },
+          {
+            "kind": "enum",
+            "name": "GalleryFocus",
+            "line": 16
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/NotebookMenu.swift",
+        "lines": 262,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "NotebookMenu",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "MoveDestinationSheet",
+            "line": 105
+          },
+          {
+            "kind": "struct",
+            "name": "ChangeCoverSheet",
+            "line": 155
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/PDFCoverThumbnailView.swift",
+        "lines": 279,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "LibraryCoverSnapshot",
+            "line": 6
+          },
+          {
+            "kind": "class",
+            "name": "LibraryCoverSnapshotCache",
+            "line": 15
+          },
+          {
+            "kind": "enum",
+            "name": "LibraryCoverRenderer",
+            "line": 71
+          },
+          {
+            "kind": "struct",
+            "name": "PDFCoverThumbnailView",
+            "line": 181
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/QuickCreateSheets.swift",
+        "lines": 459,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "NewWhiteboardSheet",
+            "line": 8
+          },
+          {
+            "kind": "struct",
+            "name": "NewStudySetSheet",
+            "line": 150
+          },
+          {
+            "kind": "struct",
+            "name": "DocumentScannerSheet",
+            "line": 296
+          },
+          {
+            "kind": "class",
+            "name": "Coordinator",
+            "line": 433
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Library/TrashView.swift",
+        "lines": 110,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "TrashView",
+            "line": 4
+          }
+        ]
+      }
+    ],
+    "PDF": [
+      {
+        "file": "Inkleaf/PDF/PDFDocumentCache.swift",
+        "lines": 670,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PDFPageRenderRequest",
+            "line": 6
+          },
+          {
+            "kind": "class",
+            "name": "PDFDocumentCache",
+            "line": 23
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFImporter.swift",
+        "lines": 109,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PDFImportError",
+            "line": 6
+          },
+          {
+            "kind": "enum",
+            "name": "PDFImporter",
+            "line": 25
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFOutlineAndLinks.swift",
+        "lines": 377,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PDFOutlineEntry",
+            "line": 8
+          },
+          {
+            "kind": "enum",
+            "name": "PDFOutlineExtractor",
+            "line": 24
+          },
+          {
+            "kind": "struct",
+            "name": "PDFLinkTarget",
+            "line": 105
+          },
+          {
+            "kind": "enum",
+            "name": "Destination",
+            "line": 106
+          },
+          {
+            "kind": "enum",
+            "name": "PDFLinkExtractor",
+            "line": 122
+          },
+          {
+            "kind": "struct",
+            "name": "PDFLinkOverlayView",
+            "line": 334
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFPagePickerSheet.swift",
+        "lines": 181,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PDFPagePickerSheet",
+            "line": 7
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFPageSource.swift",
+        "lines": 29,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PDFPageSource",
+            "line": 7
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFPageView.swift",
+        "lines": 517,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PDFPageRenderer",
+            "line": 8
+          },
+          {
+            "kind": "struct",
+            "name": "PDFPageView",
+            "line": 134
+          },
+          {
+            "kind": "class",
+            "name": "TiledPDFView",
+            "line": 161
+          },
+          {
+            "kind": "class",
+            "name": "PDFTiledLayer",
+            "line": 396
+          },
+          {
+            "kind": "struct",
+            "name": "PDFThumbnailView",
+            "line": 435
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFTextSelectionView.swift",
+        "lines": 1075,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PDFTextSelectionInteractionMode",
+            "line": 6
+          },
+          {
+            "kind": "enum",
+            "name": "PDFSelectionHandleKind",
+            "line": 14
+          },
+          {
+            "kind": "enum",
+            "name": "PDFSelectionOverlayLayout",
+            "line": 22
+          },
+          {
+            "kind": "enum",
+            "name": "PDFSelectionOrder",
+            "line": 114
+          },
+          {
+            "kind": "enum",
+            "name": "PDFSelectionHandleLogic",
+            "line": 131
+          },
+          {
+            "kind": "struct",
+            "name": "Result",
+            "line": 132
+          },
+          {
+            "kind": "enum",
+            "name": "PDFSelectionDragLogic",
+            "line": 157
+          },
+          {
+            "kind": "struct",
+            "name": "PDFTextSelectionView",
+            "line": 207
+          },
+          {
+            "kind": "enum",
+            "name": "Mode",
+            "line": 928
+          }
+        ]
+      }
+    ],
+    "Search": [
+      {
+        "file": "Inkleaf/Search/FindIndexer.swift",
+        "lines": 142,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "FindIndexer",
+            "line": 7
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Search/HandwritingRecognizer.swift",
+        "lines": 29,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "HandwritingRecognizer",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Search/NotebookSearchIndexCoordinator.swift",
+        "lines": 64,
+        "types": [
+          {
+            "kind": "class",
+            "name": "NotebookSearchIndexCoordinator",
+            "line": 11
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Search/NotebookTextIndex.swift",
+        "lines": 561,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "NotebookTextIndex",
+            "line": 13
+          },
+          {
+            "kind": "struct",
+            "name": "Entry",
+            "line": 14
+          },
+          {
+            "kind": "struct",
+            "name": "PageState",
+            "line": 21
+          },
+          {
+            "kind": "enum",
+            "name": "NotebookTextIndexStore",
+            "line": 67
+          },
+          {
+            "kind": "struct",
+            "name": "HandwritingRequest",
+            "line": 69
+          },
+          {
+            "kind": "struct",
+            "name": "OCRResult",
+            "line": 75
+          },
+          {
+            "kind": "struct",
+            "name": "ReconcileResult",
+            "line": 81
+          },
+          {
+            "kind": "actor",
+            "name": "NotebookTextIndexUpdater",
+            "line": 512
+          }
+        ]
+      }
+    ],
+    "Settings": [
+      {
+        "file": "Inkleaf/Settings/SettingsView.swift",
+        "lines": 101,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "SettingsView",
+            "line": 4
+          }
+        ]
+      }
+    ],
+    "Storage": [
+      {
+        "file": "Inkleaf/Storage/CloudSync.swift",
+        "lines": 35,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "CloudSync",
+            "line": 6
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Storage/NotebookStore.swift",
+        "lines": 295,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Page",
+            "line": 7
+          },
+          {
+            "kind": "struct",
+            "name": "NotebookDocument",
+            "line": 109
+          },
+          {
+            "kind": "struct",
+            "name": "NotebookStore",
+            "line": 149
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Storage/PaperFormat.swift",
+        "lines": 111,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PaperSize",
+            "line": 4
+          },
+          {
+            "kind": "enum",
+            "name": "PaperColor",
+            "line": 88
+          },
+          {
+            "kind": "struct",
+            "name": "PaperFormat",
+            "line": 108
+          }
+        ]
+      }
+    ]
+  },
+  "unitTests": [
+    {
+      "file": "InkleafTests/AICoreEngineTests.swift",
+      "class": "AICoreEngineTests",
+      "methods": [
+        {
+          "name": "testSettingsNormalizeAndStoreKeysSeparatelyPerProvider",
+          "line": 7
+        },
+        {
+          "name": "testBaseURLValidationAndDefaultFallback",
+          "line": 55
+        },
+        {
+          "name": "testOpenAISSEHandlesFragmentedUTF8CRLFCommentsAndDone",
+          "line": 76
+        },
+        {
+          "name": "testAnthropicSSEIgnoresNonTextAndMapsInStreamErrors",
+          "line": 95
+        },
+        {
+          "name": "testOpenRouterMultimodalRequestAndStream",
+          "line": 113
+        },
+        {
+          "name": "testAnthropicMultimodalRequestAndStream",
+          "line": 148
+        },
+        {
+          "name": "testProbeSuccessIsLightweightForBothFormatsAndAllowsKeylessCustom",
+          "line": 182
+        },
+        {
+          "name": "testProbeAndStreamClassifyHTTPAndTransportFailures",
+          "line": 212
+        },
+        {
+          "name": "testConversationStoreAndControllerNeverWriteReadOnlyNotebook",
+          "line": 253
+        },
+        {
+          "name": "testControllerStopsAndPersistsPartialThenRetriesAndRegeneratesInPlace",
+          "line": 304
+        },
+        {
+          "name": "testControllerNetworkFailureRetriesWithoutDuplicatingUserAndSwitchStopsStream",
+          "line": 363
+        },
+        {
+          "name": "testMarkingActiveNotebookReadOnlyStopsStreamBeforeWritingPartial",
+          "line": 394
+        },
+        {
+          "name": "testControllerUpdatesConnectionTestAndClearsItOnModelChange",
+          "line": 413
+        },
+        {
+          "name": "testQuickActionsTemplatesPageContextAndFlashcardDrafts",
+          "line": 428
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/AIMarkdownMathTests.swift",
+      "class": "AIMarkdownMathTests",
+      "methods": [
+        {
+          "name": "testParsesHeadingsLevelsOneThroughFour",
+          "line": 10
+        },
+        {
+          "name": "testParsesUnorderedAndOrderedLists",
+          "line": 38
+        },
+        {
+          "name": "testParsesBlockquoteAndCodeBlock",
+          "line": 66
+        },
+        {
+          "name": "testParsesUnclosedCodeBlockSafelyDuringStreaming",
+          "line": 92
+        },
+        {
+          "name": "testParsesMarkdownTableWithAlignmentsAndInlineMath",
+          "line": 108
+        },
+        {
+          "name": "testParsesRichInlineFormattingWithoutBreakingSnakeCase",
+          "line": 133
+        },
+        {
+          "name": "testInlineMathDelimitersDollarAndParentheses",
+          "line": 152
+        },
+        {
+          "name": "testCurrencyAmountsAreNotMisclassifiedAsInlineMath",
+          "line": 162
+        },
+        {
+          "name": "testMixedCurrencyAndRealInlineMathInSameSentence",
+          "line": 182
+        },
+        {
+          "name": "testParsesDollarAndBracketMathBlocks",
+          "line": 195
+        },
+        {
+          "name": "testMidParagraphDisplayMathSplitsCleanlyExceptInsideInlineCode",
+          "line": 219
+        },
+        {
+          "name": "testLaTeXSuperscriptsAndSubscripts",
+          "line": 238
+        },
+        {
+          "name": "testLaTeXFractionsAndSquareRoots",
+          "line": 246
+        },
+        {
+          "name": "testLaTeXGreekOperatorsAndTextShells",
+          "line": 269
+        },
+        {
+          "name": "testLaTeXAttributedStringAppliesBaselineOffsetForScripts",
+          "line": 293
+        },
+        {
+          "name": "testMalformedAndUnclosedInputsDegradeSafelyWithoutCrashing",
+          "line": 311
+        },
+        {
+          "name": "testCompactModelNameAndViewsRenderCleanlyWithExistentialController",
+          "line": 363
+        },
+        {
+          "name": "testConnection",
+          "line": 411
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/AINotebookBridgeTests.swift",
+      "class": "AINotebookBridgeTests",
+      "methods": [
+        {
+          "name": "testExtractPageContextIncludesPDFTextTextBoxAndCompressedScreenshot",
+          "line": 81
+        },
+        {
+          "name": "testExtractPageContextWithoutScreenshotOnlyReturnsText",
+          "line": 114
+        },
+        {
+          "name": "testInsertTextNoteKeepsInsidePageAndOffsetsRepeatedNotes",
+          "line": 130
+        },
+        {
+          "name": "testInsertTextNoteSupportsUndoAndRedo",
+          "line": 169
+        },
+        {
+          "name": "testInsertFlashcardPagePlacesQuestionAndAnswerOnCorrectHalves",
+          "line": 193
+        },
+        {
+          "name": "testBridgeRefusesToWriteToCorruptedNotebook",
+          "line": 235
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/ChromeLaserTapeTests.swift",
+      "class": "ChromeLaserTapeTests",
+      "methods": [
+        {
+          "name": "testLegacyElementsAndTapeRoundTrip",
+          "line": 9
+        },
+        {
+          "name": "testTapeRevealPersistsAndDeletionCanBeUndone",
+          "line": 29
+        },
+        {
+          "name": "testTextPresetAppliesDefaultAndCustomizedStyleToRichText",
+          "line": 59
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/CloudSyncTests.swift",
+      "class": "CloudSyncTests",
+      "methods": [
+        {
+          "name": "testMirrorCopiesNotebookDirectoryToContainer",
+          "line": 5
+        },
+        {
+          "name": "testMirrorWithoutContainerFallsBackSilently",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/CreationSuiteAndCoverTests.swift",
+      "class": "CreationSuiteAndCoverTests",
+      "methods": [
+        {
+          "name": "testTrueCoverPageModeCreatesCoverFirstAndOpensFirstInnerPaper",
+          "line": 28
+        },
+        {
+          "name": "testAllCoverStylesAndPaperTemplatesRenderNonEmptyArtwork",
+          "line": 73
+        },
+        {
+          "name": "testQuickNoteWhiteboardStudySetImageScanAndCustomFolderCreation",
+          "line": 98
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/EditorModelTests.swift",
+      "class": "EditorModelTests",
+      "methods": [
+        {
+          "name": "testLoadOrCreateMakesOnePage",
+          "line": 33
+        },
+        {
+          "name": "testLoadOrCreateIsIdempotent",
+          "line": 45
+        },
+        {
+          "name": "testDrawingRoundTrip",
+          "line": 55
+        },
+        {
+          "name": "testMissingDrawingLoadsEmpty",
+          "line": 67
+        },
+        {
+          "name": "testDocumentDecodingFromVersion1WithoutLastOpenedPage",
+          "line": 72
+        },
+        {
+          "name": "testInitialModelHasOnePageAndSelectsIt",
+          "line": 97
+        },
+        {
+          "name": "testAddPageAfterCurrent",
+          "line": 105
+        },
+        {
+          "name": "testAddPageAtEnd",
+          "line": 118
+        },
+        {
+          "name": "testDeletePageRemovesDrawingFile",
+          "line": 128
+        },
+        {
+          "name": "testCannotDeleteLastPage",
+          "line": 139
+        },
+        {
+          "name": "testDuplicatePageCopiesTemplateAndDrawing",
+          "line": 146
+        },
+        {
+          "name": "testDuplicateColdPDFPageKeepsInkBackgroundGeometryAndElementsAfterReopen",
+          "line": 176
+        },
+        {
+          "name": "testDuplicateColdBlankPageWithoutDrawingFile",
+          "line": 238
+        },
+        {
+          "name": "testBookmarkTogglePersistsAndDeleteClears",
+          "line": 253
+        },
+        {
+          "name": "testOutlineTitlePersistsAndClears",
+          "line": 277
+        },
+        {
+          "name": "testLazyLoadingLimitsDecodedDrawings",
+          "line": 294
+        },
+        {
+          "name": "testDirtyDrawingIsPinnedUntilSaved",
+          "line": 315
+        },
+        {
+          "name": "testCapturePreviewCachesOffscreenPage",
+          "line": 339
+        },
+        {
+          "name": "testMovePageReorders",
+          "line": 375
+        },
+        {
+          "name": "testSaveNowWritesDocumentAndDrawings",
+          "line": 388
+        },
+        {
+          "name": "testCorruptedNotebookFileShowsErrorWithoutCrashing",
+          "line": 403
+        },
+        {
+          "name": "testMissingMetadataInExistingNotebookDoesNotCreateBlankDocument",
+          "line": 469
+        },
+        {
+          "name": "testLastOpenedPagePersists",
+          "line": 492
+        },
+        {
+          "name": "testPageOrderPersists",
+          "line": 502
+        },
+        {
+          "name": "testToggleEraserReturnsToLasso",
+          "line": 515
+        },
+        {
+          "name": "testToolbarEraserRemembersLassoAndPenHistory",
+          "line": 524
+        },
+        {
+          "name": "testSettingsDefaultsPerEnvironment",
+          "line": 545
+        },
+        {
+          "name": "testSettingsPersist",
+          "line": 557
+        },
+        {
+          "name": "testAppearanceAndEraserSizePersist",
+          "line": 570
+        },
+        {
+          "name": "testPerToolPenSettingsPersistAcrossInstances",
+          "line": 591
+        },
+        {
+          "name": "testRecentColorsDedupeAndPersist",
+          "line": 611
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/EditorMoreMenuTests.swift",
+      "class": "EditorMoreMenuTests",
+      "methods": [
+        {
+          "name": "testTemplateChangeOnlyAffectsCurrentPageAndPersists",
+          "line": 50
+        },
+        {
+          "name": "testDuplicatePageAddsOnePageAndCopiesContent",
+          "line": 67
+        },
+        {
+          "name": "testDeletePageRemovesOnePageAndLastPageCannotBeDeleted",
+          "line": 88
+        },
+        {
+          "name": "testClearCurrentPageInkLeavesOtherPagesUntouchedAndPersists",
+          "line": 110
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/ExportTests.swift",
+      "class": "ExportTests",
+      "methods": [
+        {
+          "name": "testPNGExportContainsInkAndCorrectWidth",
+          "line": 37
+        },
+        {
+          "name": "testPDFExportHasOnePagePerNotebookPage",
+          "line": 53
+        },
+        {
+          "name": "testPDFSinglePageExport",
+          "line": 70
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/GhostPullAndPDFSizeTests.swift",
+      "class": "GhostPullAndPDFSizeTests",
+      "methods": [
+        {
+          "name": "testAddDefaultPageInheritsPDFAspectRatioAndPersists",
+          "line": 58
+        },
+        {
+          "name": "testAddPageAfterPDFInheritsAspectRatio",
+          "line": 78
+        },
+        {
+          "name": "testCustomAspectRatioSwapsForQuarterTurns",
+          "line": 103
+        },
+        {
+          "name": "testPageDecodesLegacyJSONWithoutCustomAspectRatio",
+          "line": 115
+        },
+        {
+          "name": "testInsertBeforeFirstPageKeepsOrder",
+          "line": 128
+        },
+        {
+          "name": "testLayoutSettingsPersistToUserDefaults",
+          "line": 145
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/HandwritingSearchIndexTests.swift",
+      "class": "HandwritingSearchIndexTests",
+      "methods": [
+        {
+          "name": "testDrawingSignatureIsStableAcrossDiskRoundTrip",
+          "line": 105
+        },
+        {
+          "name": "testSecondUpdateWithoutChangesSkipsOCRAndOnlyChangedPageIsReprocessed",
+          "line": 118
+        },
+        {
+          "name": "testOverlappingOCRResultsCannotOverwriteNewerDrawing",
+          "line": 186
+        },
+        {
+          "name": "testPendingOCRDoesNotRecreateDeletedNotebookDirectory",
+          "line": 234
+        },
+        {
+          "name": "testReorderAndDeleteRemapsPageNumbersAndDropsRemovedPage",
+          "line": 265
+        },
+        {
+          "name": "testDuplicatePageIDsInDerivedIndexAreSafeToRebuild",
+          "line": 318
+        },
+        {
+          "name": "testLegacyIndexLoadsAndIsSearchableThenRebuilds",
+          "line": 343
+        },
+        {
+          "name": "testTextOnlySavePreservesExistingHandwriting",
+          "line": 396
+        },
+        {
+          "name": "testFindIndexerHandwritingIsPageOnlyAndStaleDrawingIsSkipped",
+          "line": 426
+        },
+        {
+          "name": "testStaleHandwritingEntryIsHiddenButTextEntrySurvives",
+          "line": 484
+        },
+        {
+          "name": "testLoadFailureIsExposedSoEditorDoesNotWriteIndex",
+          "line": 510
+        },
+        {
+          "name": "testLibraryEntriesContainHandwritingForSameQuery",
+          "line": 523
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/HardwareAndIntegrationTests.swift",
+      "class": "HardwareAndIntegrationTests",
+      "methods": [
+        {
+          "name": "testCorruptedNotebookJSONKeepsFallbackAndReportsError",
+          "line": 167
+        },
+        {
+          "name": "testDrawingToolEraserAndPreviousPenRoundTrip",
+          "line": 185
+        },
+        {
+          "name": "testPencilDoubleTapSettingPersists",
+          "line": 214
+        },
+        {
+          "name": "testMixedPaperAndPDFPagesExportWithCorrectSizesAndContent",
+          "line": 235
+        },
+        {
+          "name": "testHorizontalPagingPDFMetricsAndOutlineJumpTargets",
+          "line": 328
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/HighlighterEraserTests.swift",
+      "class": "HighlighterEraserTests",
+      "methods": [
+        {
+          "name": "testOnlyHighlighterStrokeIsRemoved",
+          "line": 18
+        },
+        {
+          "name": "testStrokeFarFromPointIsKept",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/InkleafTests.swift",
+      "class": "InkleafTests",
+      "methods": [
+        {
+          "name": "testAppModuleLoads",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/LibraryModelTests.swift",
+      "class": "LibraryModelTests",
+      "methods": [
+        {
+          "name": "testNewLibraryIsEmpty",
+          "line": 29
+        },
+        {
+          "name": "testCreateNotebookAddsToFront",
+          "line": 35
+        },
+        {
+          "name": "testCreateNotebookTrimsNameAndFallsBackForEmptyName",
+          "line": 49
+        },
+        {
+          "name": "testNotebooksPersistAcrossReload",
+          "line": 58
+        },
+        {
+          "name": "testCorruptedFileReportsErrorWithoutCrashing",
+          "line": 78
+        },
+        {
+          "name": "testSnapshotRoundTrip",
+          "line": 88
+        },
+        {
+          "name": "testRenameUpdatesNameAndModifiedDate",
+          "line": 103
+        },
+        {
+          "name": "testRenameIgnoresBlankName",
+          "line": 114
+        },
+        {
+          "name": "testDeleteMovesNotebookToTrash",
+          "line": 123
+        },
+        {
+          "name": "testRestorePutsNotebookBackOnShelf",
+          "line": 134
+        },
+        {
+          "name": "testPermanentlyDeleteRemovesFromTrash",
+          "line": 146
+        },
+        {
+          "name": "testTrashAndRemainingNotebooksPersist",
+          "line": 157
+        },
+        {
+          "name": "testExpiredTrashIsPurgedOnLoad",
+          "line": 170
+        },
+        {
+          "name": "testRecentTrashIsKept",
+          "line": 184
+        },
+        {
+          "name": "testDeleteOfUnknownIDIsIgnored",
+          "line": 197
+        },
+        {
+          "name": "testCreateFolderAtRootAndNested",
+          "line": 209
+        },
+        {
+          "name": "testCreateFolderIgnoresBlankName",
+          "line": 220
+        },
+        {
+          "name": "testPathToFolderIsOrderedFromRoot",
+          "line": 226
+        },
+        {
+          "name": "testNotebookCreatedInsideFolderIsNotShownAtRoot",
+          "line": 235
+        },
+        {
+          "name": "testMoveNotebookBetweenFolders",
+          "line": 244
+        },
+        {
+          "name": "testSortByNameAndCreated",
+          "line": 257
+        },
+        {
+          "name": "testSortPersistsAcrossReload",
+          "line": 289
+        },
+        {
+          "name": "testToggleFavoriteAndFavoritesList",
+          "line": 302
+        },
+        {
+          "name": "testCopyNotebookCreatesIndependentCopy",
+          "line": 314
+        },
+        {
+          "name": "testCopyKeepsFolderOfOriginal",
+          "line": 331
+        },
+        {
+          "name": "testCopyUnknownNotebookReturnsNil",
+          "line": 342
+        },
+        {
+          "name": "testFoldersPersistAcrossReload",
+          "line": 347
+        },
+        {
+          "name": "testDecodingSnapshotFromVersion1WithoutFolders",
+          "line": 359
+        },
+        {
+          "name": "testChangeCoverUpdatesNotebook",
+          "line": 388
+        },
+        {
+          "name": "testChangeCoverPersists",
+          "line": 397
+        },
+        {
+          "name": "testChangeCoverOfUnknownIDIsIgnored",
+          "line": 408
+        },
+        {
+          "name": "testImportNotebookCopiesDataAndAssignsNewID",
+          "line": 419
+        },
+        {
+          "name": "testImportInvalidDirectoryReturnsNil",
+          "line": 442
+        },
+        {
+          "name": "testSearchMatchesNameSubstring",
+          "line": 451
+        },
+        {
+          "name": "testSearchIgnoresCaseAndWidth",
+          "line": 462
+        },
+        {
+          "name": "testSearchFindsNotebooksInsideNestedFolders",
+          "line": 471
+        },
+        {
+          "name": "testSearchResultAtRootShowsShelfPath",
+          "line": 484
+        },
+        {
+          "name": "testSearchResultsFollowCurrentSort",
+          "line": 493
+        },
+        {
+          "name": "testSearchWithoutMatchReturnsEmpty",
+          "line": 514
+        },
+        {
+          "name": "testSearchWithBlankQueryReturnsEmpty",
+          "line": 521
+        },
+        {
+          "name": "testSearchExcludesTrashedNotebooks",
+          "line": 529
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/OpenNotebookTabsTests.swift",
+      "class": "OpenNotebookTabsTests",
+      "methods": [
+        {
+          "name": "testOpenDoesNotDuplicateAndActivatesNotebook",
+          "line": 10
+        },
+        {
+          "name": "testSelectChangesActiveTab",
+          "line": 26
+        },
+        {
+          "name": "testCloseNonActiveKeepsActiveAndCloseActiveChoosesAdjacent",
+          "line": 40
+        },
+        {
+          "name": "testCloseLastInRowFallsBackToLeftNeighbor",
+          "line": 63
+        },
+        {
+          "name": "testSyncUpdatesRenameAndRemovesDeletedNotebooks",
+          "line": 76
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PDFCoreTests.swift",
+      "class": "PDFCoreTests",
+      "methods": [
+        {
+          "name": "testImportPDFCreatesNotebookWithMatchingPagesAndRatio",
+          "line": 219
+        },
+        {
+          "name": "testImportedPDFPersistsAcrossLibraryReload",
+          "line": 252
+        },
+        {
+          "name": "testInvalidPDFFailsGracefully",
+          "line": 269
+        },
+        {
+          "name": "testLegacyPageWithoutPDFSourceStillDecodes",
+          "line": 279
+        },
+        {
+          "name": "testInfoPlistDeclaresPDFDocumentType",
+          "line": 295
+        },
+        {
+          "name": "testExternalSharedPDFURLRoutesToPDFImport",
+          "line": 308
+        },
+        {
+          "name": "testAnnotationsOnPDFPersistAndExportBothLayers",
+          "line": 325
+        },
+        {
+          "name": "testLargePDFImportAndBoundedCaches",
+          "line": 387
+        },
+        {
+          "name": "testPDFBackgroundUsesVectorTiledLayerConfiguration",
+          "line": 446
+        },
+        {
+          "name": "testVectorRenderAt400PercentIsSharperThanUpscaledBitmap",
+          "line": 463
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PDFInsertAndLinksTests.swift",
+      "class": "PDFInsertAndLinksTests",
+      "methods": [
+        {
+          "name": "testInsertSelectedPDFPagesAfterCurrentPageAndPersist",
+          "line": 161
+        },
+        {
+          "name": "testInsertPDFPagesAtEndAppendsAllSelectedPages",
+          "line": 212
+        },
+        {
+          "name": "testPDFOutlineEntriesParseHierarchyAndMapPageIDs",
+          "line": 234
+        },
+        {
+          "name": "testPDFOutlineEntriesSurviveInsertionAndReordering",
+          "line": 248
+        },
+        {
+          "name": "testPDFLinkTargetsConvertRectsAndResolveDestinations",
+          "line": 270
+        },
+        {
+          "name": "testPDFLinkTargetStaysOnSameNotebookPageAfterReordering",
+          "line": 319
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PDFReadingAndJumpHistoryTests.swift",
+      "class": "PDFReadingAndJumpHistoryTests",
+      "methods": [
+        {
+          "name": "testReadingPositionClampsZoomAndNormalizedCenter",
+          "line": 11
+        },
+        {
+          "name": "testHorizontalPositionMathRoundTripAndBoundaryClamping",
+          "line": 44
+        },
+        {
+          "name": "testVerticalPositionMathMultiPageRoundTripAndRotationClamping",
+          "line": 108
+        },
+        {
+          "name": "testOpenNotebookTabsStoresIndependentReadingPositionsAndCleansUpOnCloseAndSync",
+          "line": 162
+        },
+        {
+          "name": "testEditorRouteExplicitTargetAppliesOnlyBeforeFirstTabSwitch",
+          "line": 204
+        },
+        {
+          "name": "testPDFJumpHistoryMultiLevelLIFOAndPerTabIsolation",
+          "line": 229
+        },
+        {
+          "name": "testPDFJumpHistorySkipsDeletedPagesSafelyAndCapsSize",
+          "line": 258
+        },
+        {
+          "name": "testViewportPositionBridgePrefersPendingRestoreAndSurvivesDetachedTeardown",
+          "line": 297
+        },
+        {
+          "name": "testHorizontalZoomedPageHitTestFindsPKCanvasViewAfterPanAndRestore",
+          "line": 338
+        },
+        {
+          "name": "testVerticalViewportSidebarResizeAndLastPageJumpKeepTargetPage",
+          "line": 433
+        },
+        {
+          "name": "testVerticalSamePagePDFJumpRecordsOriginWhenViewportWillScroll",
+          "line": 533
+        },
+        {
+          "name": "testVisiblePagePrefersContainingTallPageOverCloserShortNeighborMidpoint",
+          "line": 589
+        },
+        {
+          "name": "testClearedRestoreRequestIsNotAppliedAfterSwitchingTargetPage",
+          "line": 627
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PDFRenderingAndPerformanceTests.swift",
+      "class": "PDFRenderingAndPerformanceTests",
+      "methods": [
+        {
+          "name": "testDrawingTransformScalesUpBeyondOneToOneAcrossAll16Rotations",
+          "line": 29
+        },
+        {
+          "name": "testDrawingTransformRespectsNonZeroCropBoxAndFillsEdges",
+          "line": 71
+        },
+        {
+          "name": "testRenderedUpscaledA4PDFFillsCardEdgesWithoutFakeWhiteMargins",
+          "line": 107
+        },
+        {
+          "name": "testLinkAndSelectionTransformsAlignWithPageRendererOnUpscaledPage",
+          "line": 128
+        },
+        {
+          "name": "testHorizontalPageWidthUsesCompactGoodNotesMargins",
+          "line": 173
+        },
+        {
+          "name": "testPageImageCacheRespectsPixelCapCountAndByteBudget",
+          "line": 199
+        },
+        {
+          "name": "testPrefetchPagesWarmsNeighborCacheForInstantHits",
+          "line": 243
+        },
+        {
+          "name": "testPDFLinkExtractorCachesAndInvalidatesOnRevisionOrClear",
+          "line": 276
+        },
+        {
+          "name": "testSetCurrentPageDecouplesDocumentMutationAndPersistsOnSaveNow",
+          "line": 326
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PDFTextAndSearchTests.swift",
+      "class": "PDFTextAndSearchTests",
+      "methods": [
+        {
+          "name": "testPDFCoordinateConversionRoundTripsAndAlignsWithRenderer",
+          "line": 140
+        },
+        {
+          "name": "testPerformanceFixtureKeywordIsSelectableUsingViewCoordinates",
+          "line": 181
+        },
+        {
+          "name": "testPDFSelectionFromPointsSelectsExpectedText",
+          "line": 210
+        },
+        {
+          "name": "testIndexIncludesTextBoxAndPDFText",
+          "line": 237
+        },
+        {
+          "name": "testImportPDFImmediatelyBuildsTextOnlyIndex",
+          "line": 267
+        },
+        {
+          "name": "testLibraryContentSearchFindsTextBoxAndPDFWords",
+          "line": 286
+        },
+        {
+          "name": "testFindIndexerReturnsAccuratePDFHighlightRect",
+          "line": 326
+        },
+        {
+          "name": "test200PageFixtureContainsTextAndEmbeddedImage",
+          "line": 369
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PDFTextSelectionInteractionTests.swift",
+      "class": "PDFTextSelectionInteractionTests",
+      "methods": [
+        {
+          "name": "testActionBarPrefersAboveSelectionAtNaturalZoom",
+          "line": 68
+        },
+        {
+          "name": "testActionBarFlipsBelowWhenSelectionNearVisibleTop",
+          "line": 81
+        },
+        {
+          "name": "testActionBarClampsHorizontallyNearPageEdges",
+          "line": 92
+        },
+        {
+          "name": "testActionBarAt277PercentStaysInsideVisibleRegionAndScalesDown",
+          "line": 107
+        },
+        {
+          "name": "testActionBarCentersWhenSelectionSpansVisibleRegion",
+          "line": 135
+        },
+        {
+          "name": "testSelectionHandleCentersFollowFirstAndLastLine",
+          "line": 149
+        },
+        {
+          "name": "testSelectionHandleInverseScaleKeepsConstantScreenSize",
+          "line": 162
+        },
+        {
+          "name": "testHandleDragPastOppositeEndSwapsAnchors",
+          "line": 175
+        },
+        {
+          "name": "testSelectionOrderComparesLinesThenColumns",
+          "line": 203
+        },
+        {
+          "name": "testWordSelectionFindsVectorTextAtViewPoint",
+          "line": 215
+        },
+        {
+          "name": "testDragSelectionAcrossLinesSelectsBothLines",
+          "line": 228
+        },
+        {
+          "name": "testHandleAdjustmentExtendsSelectionUsingRealPDF",
+          "line": 249
+        },
+        {
+          "name": "testLongPressExtensionRangeKeepsOriginalWord",
+          "line": 280
+        },
+        {
+          "name": "testRequiresTwoFingerPanInReadingModeWithPDFTextTool",
+          "line": 314
+        },
+        {
+          "name": "testRequiresTwoFingerPanWithActiveSelectionInPenMode",
+          "line": 326
+        },
+        {
+          "name": "testRequiresTwoFingerPanDefaultsForOrdinaryReadingAndDrawing",
+          "line": 347
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PageRotationTests.swift",
+      "class": "PageRotationTests",
+      "methods": [
+        {
+          "name": "testPaperPageRotationSwapsAspectAndPersists",
+          "line": 28
+        },
+        {
+          "name": "testLegacyPageWithoutRotationDecodesToZero",
+          "line": 61
+        },
+        {
+          "name": "testRollPageKeepsAspectWhenRotated",
+          "line": 77
+        },
+        {
+          "name": "testPDFRendererRotatesClockwiseAsymmetricContent",
+          "line": 90
+        },
+        {
+          "name": "testPDFThumbnailCacheHonorsRotation",
+          "line": 106
+        },
+        {
+          "name": "testPageExporterRotatesPDFClockwiseAndUsesLandscapeSize",
+          "line": 126
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PenSlotsAndEraserTests.swift",
+      "class": "PenSlotsAndEraserTests",
+      "methods": [
+        {
+          "name": "testLegacyPenSettingsAndInkTypes",
+          "line": 7
+        },
+        {
+          "name": "testSlotsPersistIndependently",
+          "line": 27
+        },
+        {
+          "name": "testMarkerFitsHorizontalAndDiagonalInEitherDirection",
+          "line": 48
+        },
+        {
+          "name": "testEraseRestoresPreviousToolAndPersistsPreference",
+          "line": 65
+        },
+        {
+          "name": "testBlackInkStaysBlackInDarkModeLiteralImage",
+          "line": 85
+        },
+        {
+          "name": "testHoldToStraightenAndDashedDottedStrokeSlicing",
+          "line": 111
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PencilHoverAndTouchTests.swift",
+      "class": "PencilHoverAndTouchTests",
+      "methods": [
+        {
+          "name": "testPensAndLassoNeverShowHoverPreview",
+          "line": 7
+        },
+        {
+          "name": "testNativeErasersShowPreviewOnlyDuringIdleHover",
+          "line": 15
+        },
+        {
+          "name": "testHighlighterEraserShowsPreviewOnlyDuringIdleHover",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PencilSqueezeTests.swift",
+      "class": "PencilSqueezeTests",
+      "methods": [
+        {
+          "name": "testPencilSqueezeDefaultsToToggleEraser",
+          "line": 25
+        },
+        {
+          "name": "testPencilSqueezePersistsAllCases",
+          "line": 31
+        },
+        {
+          "name": "testPencilSqueezeTitlesMatchFeatureList",
+          "line": 43
+        },
+        {
+          "name": "testToggleEraserRoundTripsBetweenPenAndEraser",
+          "line": 55
+        },
+        {
+          "name": "testToggleLastToolReturnsToPreviousPen",
+          "line": 69
+        },
+        {
+          "name": "testUndoActionUndoesLastChange",
+          "line": 80
+        },
+        {
+          "name": "testNoneActionKeepsToolStateUnchanged",
+          "line": 96
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PullToAddPageTests.swift",
+      "class": "PullToAddPageTests",
+      "methods": [
+        {
+          "name": "testAddDefaultPageUsesNotebookDefaultsInsteadOfModifiedOrPDFPage",
+          "line": 71
+        },
+        {
+          "name": "testAddDefaultPageAtEndIgnoresCurrentPagePosition",
+          "line": 111
+        },
+        {
+          "name": "testClearPageInkPersistsAndLeavesOtherPagesUntouched",
+          "line": 127
+        },
+        {
+          "name": "testPullToAddPageMetricsAreStable",
+          "line": 153
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/ScrollDirectionTests.swift",
+      "class": "ScrollDirectionTests",
+      "methods": [
+        {
+          "name": "testScrollDirectionDefaultsToHorizontal",
+          "line": 23
+        },
+        {
+          "name": "testScrollDirectionPersistsBetweenInstances",
+          "line": 31
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/SearchSidebarTests.swift",
+      "class": "SearchSidebarTests",
+      "methods": [
+        {
+          "name": "testSnippetTruncatesBothSidesWithEllipses",
+          "line": 10
+        },
+        {
+          "name": "testSnippetKeepsStartWithoutLeadingEllipsis",
+          "line": 21
+        },
+        {
+          "name": "testSnippetKeepsEndWithoutTrailingEllipsis",
+          "line": 31
+        },
+        {
+          "name": "testSnippetUsesRequestedOccurrence",
+          "line": 41
+        },
+        {
+          "name": "testSnippetFoldsWhitespaceInPDFText",
+          "line": 55
+        },
+        {
+          "name": "testSnippetFallsBackWhenKeywordMissing",
+          "line": 65
+        },
+        {
+          "name": "testNoteResultsCarryPageNumberAndSnippet",
+          "line": 76
+        },
+        {
+          "name": "testOutlineFilterMatchesUserEntriesCaseInsensitively",
+          "line": 114
+        },
+        {
+          "name": "testOutlineFilterMatchesPDFEntries",
+          "line": 125
+        },
+        {
+          "name": "testOutlineFilterCombinesUserAndPDFEntriesAndShowsAllWhenEmpty",
+          "line": 143
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/SearchTests.swift",
+      "class": "SearchTests",
+      "methods": [
+        {
+          "name": "testFindIndexerMatchesTextElementsCaseInsensitively",
+          "line": 20
+        },
+        {
+          "name": "testFindIndexerIgnoresBlankQuery",
+          "line": 31
+        },
+        {
+          "name": "testIndexBuilderIncludesTextAndOCR",
+          "line": 36
+        },
+        {
+          "name": "testLibrarySearchContentFindsIndexedText",
+          "line": 66
+        },
+        {
+          "name": "testHandwritingRecognizerReadsRenderedText",
+          "line": 89
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/SidebarBatchAndPDFCoverTests.swift",
+      "class": "SidebarBatchAndPDFCoverTests",
+      "methods": [
+        {
+          "name": "testPDFFirstPageCoverIsDetectedAndRendersNonEmptyImage",
+          "line": 45
+        },
+        {
+          "name": "testBatchRotationOnlyRotatesSelectedPages",
+          "line": 109
+        },
+        {
+          "name": "testBatchDeleteNeverEmptiesNotebook",
+          "line": 124
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/SmartShapeAndLassoTests.swift",
+      "class": "SmartShapeAndLassoTests",
+      "methods": [
+        {
+          "name": "testSmartFitAndAutomaticFill",
+          "line": 9
+        },
+        {
+          "name": "testUpdatedEndpointPersistsAndUndoes",
+          "line": 44
+        },
+        {
+          "name": "testImageFilterLeavesOnlyInk",
+          "line": 66
+        },
+        {
+          "name": "testImageCornerResizeKeepsFixedCenterAndAspectRatioAndPageBounds",
+          "line": 89
+        }
+      ]
+    }
+  ],
+  "uiTests": [
+    {
+      "file": "InkleafUITests/AISidebarUITests.swift",
+      "class": "AISidebarUITests",
+      "methods": [
+        {
+          "name": "testAISettingsOnboardingAndConnectionTest",
+          "line": 68
+        },
+        {
+          "name": "testReadOnlyPDFSelectionTranslateInsertNoteAndFlashcard",
+          "line": 111
+        },
+        {
+          "name": "testLibrarySettingsAIEntryAndPortraitSidebarToggle",
+          "line": 180
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/ChromeLaserTapeUITests.swift",
+      "class": "ChromeLaserTapeUITests",
+      "methods": [
+        {
+          "name": "testReadOnlyHidesOptionsAndSingleFingerTurnsPageWithoutDrawing",
+          "line": 52
+        },
+        {
+          "name": "testActiveTabInfoRenamesLibraryAndTab",
+          "line": 76
+        },
+        {
+          "name": "testTextPresetAndDismissibleGuideBeforeTyping",
+          "line": 92
+        },
+        {
+          "name": "testLaserDoesNotAddUndoAndTapeCanRevealUndoDeleteAndReopen",
+          "line": 127
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/CreationSuiteUITests.swift",
+      "class": "CreationSuiteUITests",
+      "methods": [
+        {
+          "name": "testExpandedNewMenuCreatesQuickNoteWhiteboardStudySetAndCustomFolder",
+          "line": 19
+        },
+        {
+          "name": "testNewNotebookDualPreviewWithTrueCoverPageMode",
+          "line": 76
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/EditorMoreMenuUITests.swift",
+      "class": "EditorMoreMenuUITests",
+      "methods": [
+        {
+          "name": "testMoreMenuShowsPDFPageHeaderAndDisablesTemplate",
+          "line": 114
+        },
+        {
+          "name": "testMoreMenuHeaderBookmarkAndDuplicate",
+          "line": 141
+        },
+        {
+          "name": "testMoreMenuChangesTemplateAndJumpsToPage",
+          "line": 172
+        },
+        {
+          "name": "testMoreMenuClearsInkAndDeletesPage",
+          "line": 228
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/EditorSidebarUITests.swift",
+      "class": "EditorSidebarUITests",
+      "methods": [
+        {
+          "name": "testSidebarDocksFiltersBookmarksAndSwitchesOutline",
+          "line": 55
+        },
+        {
+          "name": "testSidebarOutlineAddsCurrentPageAndJumps",
+          "line": 117
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/FloatingToolBarUITests.swift",
+      "class": "FloatingToolBarUITests",
+      "methods": [
+        {
+          "name": "testFloatingCapsulesStayOnTopInPortraitAndLandscape",
+          "line": 134
+        },
+        {
+          "name": "testFocusModeHidesBothFloatingCapsulesAndRestoresThem",
+          "line": 157
+        },
+        {
+          "name": "testInlineQuickWidthsAndQuickRedColorWithoutPalette",
+          "line": 179
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/GhostPullAndNewPageUITests.swift",
+      "class": "GhostPullAndNewPageUITests",
+      "methods": [
+        {
+          "name": "testPullShowsGhostPageAndAddsPageUntilDisabled",
+          "line": 113
+        },
+        {
+          "name": "testNewPagePopoverInsertsBeforeCurrentPage",
+          "line": 169
+        },
+        {
+          "name": "testHorizontalPinchNeverShrinksBelowHundredPercentAndKeepsPageCentered",
+          "line": 200
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/GoodNotesLibraryUITests.swift",
+      "class": "GoodNotesLibraryUITests",
+      "methods": [
+        {
+          "name": "testSidebarShowsCategoriesLeftOfContent",
+          "line": 51
+        },
+        {
+          "name": "testNewMenuPopoverShowsGroupedActionsAndCreatesNotebook",
+          "line": 81
+        },
+        {
+          "name": "testQuickFavoriteToggleAcrossSidebarScopes",
+          "line": 116
+        },
+        {
+          "name": "testSidebarTrashRestoresNotebook",
+          "line": 159
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/GoodNotesThreeTierBarUITests.swift",
+      "class": "GoodNotesThreeTierBarUITests",
+      "methods": [
+        {
+          "name": "testThreeTiersStackVerticallyAndLeaveBottomEmpty",
+          "line": 60
+        },
+        {
+          "name": "testPrimaryToolsDoNotDuplicateInAttributeCapsule",
+          "line": 122
+        },
+        {
+          "name": "testEraserRowTwoShowsEraserAttributesInRowThree",
+          "line": 163
+        },
+        {
+          "name": "testPenInRowThreeRestoresInkAttributes",
+          "line": 212
+        },
+        {
+          "name": "testLandscapePortraitAndFocusModeKeepAllTiersIntact",
+          "line": 242
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/HandwritingSearchUITests.swift",
+      "class": "HandwritingSearchUITests",
+      "methods": [
+        {
+          "name": "testHandwritingSearchAcrossEditorAndShelfOpensTheChosenPDFPage",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/InkleafUITests.swift",
+      "class": "InkleafUITests",
+      "methods": [
+        {
+          "name": "testAppLaunchesToLibrary",
+          "line": 17
+        },
+        {
+          "name": "testEmptyLibraryShowsGuide",
+          "line": 25
+        },
+        {
+          "name": "testCreateNotebookFromEmptyState",
+          "line": 33
+        },
+        {
+          "name": "testOpenNotebookFromShelf",
+          "line": 60
+        },
+        {
+          "name": "testNotebookSurvivesRelaunch",
+          "line": 87
+        },
+        {
+          "name": "testRenameNotebook",
+          "line": 150
+        },
+        {
+          "name": "testDeleteAndRestoreNotebook",
+          "line": 173
+        },
+        {
+          "name": "testPermanentlyDeleteFromTrash",
+          "line": 195
+        },
+        {
+          "name": "testFavoriteNotebookShowsInFavorites",
+          "line": 212
+        },
+        {
+          "name": "testCopyNotebook",
+          "line": 229
+        },
+        {
+          "name": "testCopyNotebookKeepsPages",
+          "line": 242
+        },
+        {
+          "name": "testCreateFolderAndOpenIt",
+          "line": 264
+        },
+        {
+          "name": "testMoveNotebookIntoFolder",
+          "line": 280
+        },
+        {
+          "name": "testNestedFoldersShowBreadcrumb",
+          "line": 303
+        },
+        {
+          "name": "testSortByCatalogName",
+          "line": 327
+        },
+        {
+          "name": "testToggleGridViewToListView",
+          "line": 353
+        },
+        {
+          "name": "testChangeCover",
+          "line": 378
+        },
+        {
+          "name": "testOpenEditorShowsPageAndToolbar",
+          "line": 392
+        },
+        {
+          "name": "testAddPageFromEditor",
+          "line": 408
+        },
+        {
+          "name": "testPagesPanelJumpsAndDuplicates",
+          "line": 425
+        },
+        {
+          "name": "testBookmarkPageAndJumpFromList",
+          "line": 443
+        },
+        {
+          "name": "testOutlineTitleAndJumpFromPanel",
+          "line": 469
+        },
+        {
+          "name": "testLargeNotebookUsesThreeCanvasesAndBoundedMemory",
+          "line": 503
+        },
+        {
+          "name": "testFocusModeHidesToolbarsAndRestores",
+          "line": 557
+        },
+        {
+          "name": "testReopenReturnsToLastViewedPage",
+          "line": 577
+        },
+        {
+          "name": "testEditorPageCountReflectedOnShelf",
+          "line": 599
+        },
+        {
+          "name": "testAutoSaveKeepsStrokesAfterTerminate",
+          "line": 623
+        },
+        {
+          "name": "testCorruptedNotebookShowsErrorWithoutCrash",
+          "line": 659
+        },
+        {
+          "name": "testUndoRedoButtonsExist",
+          "line": 690
+        },
+        {
+          "name": "testSettingsSheetShowsFingerDrawingAndDoubleTap",
+          "line": 702
+        },
+        {
+          "name": "testLassoSwitchesToolsAndDoesNotInkEmptyPaper",
+          "line": 719
+        },
+        {
+          "name": "testAddPagesAfterCurrentAtEndAndPanelJump",
+          "line": 834
+        },
+        {
+          "name": "testThumbnailPanelHighlightsAndJumps",
+          "line": 862
+        },
+        {
+          "name": "testPageDuplicateDeleteReorderAndPersist",
+          "line": 866
+        },
+        {
+          "name": "testFivePaperTemplatesRenderAndStayClearWhenZoomed",
+          "line": 913
+        },
+        {
+          "name": "testSearchNotebooksByName",
+          "line": 967
+        },
+        {
+          "name": "testAutoSaveSurvivesForceQuit",
+          "line": 1003
+        },
+        {
+          "name": "testCorruptedNotebookShowsErrorAndOtherStillOpens",
+          "line": 1035
+        },
+        {
+          "name": "testSettingsChangeAndPersist",
+          "line": 1101
+        },
+        {
+          "name": "testPartialEraserSplitsStroke",
+          "line": 1171
+        },
+        {
+          "name": "testWholeEraserRemovesStroke",
+          "line": 1196
+        },
+        {
+          "name": "testHighlighterOnlyEraserKeepsPenInk",
+          "line": 1219
+        },
+        {
+          "name": "testFingerDrawingOffDoesNotInk",
+          "line": 1342
+        },
+        {
+          "name": "testPenWidthPresetsProduceThickerStrokes",
+          "line": 1356
+        },
+        {
+          "name": "testRedPresetColorDrawsRedInk",
+          "line": 1395
+        },
+        {
+          "name": "testRedPenDrawsRedStroke",
+          "line": 1410
+        },
+        {
+          "name": "testThreeStrokeWidthsDifferVisibly",
+          "line": 1415
+        },
+        {
+          "name": "testUndoRedoRemovesAndRestoresStrokes",
+          "line": 1419
+        },
+        {
+          "name": "testHighlighterIsTranslucentOverPenInk",
+          "line": 1445
+        },
+        {
+          "name": "testFindBarShowsMatchCount",
+          "line": 1469
+        },
+        {
+          "name": "testExportNativeFileOpensShareSheet",
+          "line": 1487
+        },
+        {
+          "name": "testExportPDFOpensShareSheet",
+          "line": 1501
+        },
+        {
+          "name": "testKeyboardUndoRedoShortcuts",
+          "line": 1518
+        },
+        {
+          "name": "testLandscapeAndPortraitEditorLayout",
+          "line": 1548
+        },
+        {
+          "name": "testToolbarButtonsHaveVoiceOverLabels",
+          "line": 1562
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/MoreAndSharePopoverUITests.swift",
+      "class": "MoreAndSharePopoverUITests",
+      "methods": [
+        {
+          "name": "testMoreMenuInlineGoToPageJumpsAndDismissesPopover",
+          "line": 71
+        },
+        {
+          "name": "testSharePopoverListsExportGroupsAndOpensShareSheet",
+          "line": 117
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/NotebookTabsUITests.swift",
+      "class": "NotebookTabsUITests",
+      "methods": [
+        {
+          "name": "testTabsSwitchCloseAndReturnToLibrary",
+          "line": 54
+        },
+        {
+          "name": "testNewNotebookDefaultsToHorizontalAndLightPullAddsPage",
+          "line": 93
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PDFCoreUITests.swift",
+      "class": "PDFCoreUITests",
+      "methods": [
+        {
+          "name": "testSeededPDFShowsPageCountAndAnnotationPersists",
+          "line": 85
+        },
+        {
+          "name": "testSidebarCopiesInkFromColdPDFPageWithoutOpeningSource",
+          "line": 132
+        },
+        {
+          "name": "testLargePDFScrollsWithThreeCanvasesAndBoundedMemory",
+          "line": 202
+        },
+        {
+          "name": "testPDFPageStaysStableWhenZoomedToHighScale",
+          "line": 260
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PDFInsertAndLinksUITests.swift",
+      "class": "PDFInsertAndLinksUITests",
+      "methods": [
+        {
+          "name": "testInsertSelectedPDFPagesIntoExistingNotebook",
+          "line": 184
+        },
+        {
+          "name": "testPDFOutlineAndInPageLinkJumpToTargetPages",
+          "line": 224
+        },
+        {
+          "name": "testHorizontalPagingKeepsPDFAspectRatioAndOutlineJump",
+          "line": 273
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PDFReadingPositionAndJumpBackUITests.swift",
+      "class": "PDFReadingPositionAndJumpBackUITests",
+      "methods": [
+        {
+          "name": "testHorizontalTabSwitchRestoresPDFZoomPanAndAllowsContinuedWriting",
+          "line": 228
+        },
+        {
+          "name": "testVerticalTabSwitchRestoresPDFZoomPanAndAllowsContinuedWriting",
+          "line": 322
+        },
+        {
+          "name": "testHorizontalPDFLinkAndOutlineJumpBackMultiLevelAndDeletedPageSkip",
+          "line": 391
+        },
+        {
+          "name": "testVerticalPDFLinkAndOutlineJumpBackRestoresZoomAndPosition",
+          "line": 566
+        },
+        {
+          "name": "testExplicitLibrarySearchRouteOverridesSavedPositionThenTabSwitchRestoresProgress",
+          "line": 648
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PDFTextSearchPerfUITests.swift",
+      "class": "PDFTextSearchPerfUITests",
+      "methods": [
+        {
+          "name": "testPDFTextSelectionAndCopy",
+          "line": 123
+        },
+        {
+          "name": "testLibrarySearchFindsPDFTextAndJumpsToHighlightedPage",
+          "line": 162
+        },
+        {
+          "name": "test200PagePDFColdOpenAndFastScrollWithinBudget",
+          "line": 211
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PageRotationUITests.swift",
+      "class": "PageRotationUITests",
+      "methods": [
+        {
+          "name": "testPDFPageRotatesToLandscape",
+          "line": 74
+        },
+        {
+          "name": "testRotatePageClockwisePersistsAndCounterClockwiseRestores",
+          "line": 101
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PenSlotsAndEraserUITests.swift",
+      "class": "PenSlotsAndEraserUITests",
+      "methods": [
+        {
+          "name": "testWidthSlotCanBeEditedAndRestoredAfterLaunch",
+          "line": 24
+        },
+        {
+          "name": "testColorSlotAcceptsPaletteSelection",
+          "line": 43
+        },
+        {
+          "name": "testMarkerHasDedicatedSlotsAndStraightLineSwitch",
+          "line": 57
+        },
+        {
+          "name": "testStraightenedMarkerCanUndoAndRedoInOneStep",
+          "line": 74
+        },
+        {
+          "name": "testEraserReturnsToPenOnLift",
+          "line": 111
+        },
+        {
+          "name": "testBlackInkIsVisibleInDarkModeAndAllFourPensAreClearlyShown",
+          "line": 129
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PencilSqueezeUITests.swift",
+      "class": "PencilSqueezeUITests",
+      "methods": [
+        {
+          "name": "testPencilSqueezeSettingPersistsAndUndoAction",
+          "line": 96
+        },
+        {
+          "name": "testSqueezeTogglesEraserAndBackToPenWithHUD",
+          "line": 115
+        },
+        {
+          "name": "testSqueezeShowsToolPaletteAndSelectsEraser",
+          "line": 130
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/PullToAddPageUITests.swift",
+      "class": "PullToAddPageUITests",
+      "methods": [
+        {
+          "name": "testHorizontalPullPastLastPageAddsDefaultGridPage",
+          "line": 108
+        },
+        {
+          "name": "testVerticalPullPastLastPageAddsDefaultDottedPage",
+          "line": 124
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/ScrollDirectionUITests.swift",
+      "class": "ScrollDirectionUITests",
+      "methods": [
+        {
+          "name": "testHorizontalPagingAndBackToVertical",
+          "line": 58
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/SearchSidebarUITests.swift",
+      "class": "SearchSidebarUITests",
+      "methods": [
+        {
+          "name": "testDockedSearchSidebarSearchesPDFTextAndOutline",
+          "line": 28
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/SidebarBatchAndPDFCoverUITests.swift",
+      "class": "SidebarBatchAndPDFCoverUITests",
+      "methods": [
+        {
+          "name": "testPDFCoverNewMenuAndSidebarBatchActions",
+          "line": 25
+        },
+        {
+          "name": "testDisplayMenuShowsPDFCoverInList",
+          "line": 91
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/SmartShapeAndLassoUITests.swift",
+      "class": "SmartShapeAndLassoUITests",
+      "methods": [
+        {
+          "name": "testOneTapSmartShapeCreatesFilledRectangle",
+          "line": 31
+        },
+        {
+          "name": "testLassoShowsHandlesAndMenuForInk",
+          "line": 62
+        }
+      ]
+    }
+  ]
+}
