@@ -531,3 +531,13 @@ Inkleaf 进度日志
   - **#145（PDF 翻页 120Hz 流畅度）**：`PDFDocumentCache` 新增受控 7 张/72 MB（2048px 长边封顶、8-bit standard sRGB）高清页位图缓存与优先级串行后台 ±2 邻页预渲染；`PDFPageView` 升级为「高清缓存底图 + >1.05x 叠加 `CATiledLayer` 矢量瓦片」双层架构消除 100% 翻页瓦片风暴与闪白；`PDFLinkExtractor` 新增 LRU 缓存与 O(N) 映射；`EditorModel` 解耦 `currentPageID` 与 `@Observable document`、空白页零磁盘读取与异步预览；`EditorViewport` 横向翻页期间延迟 SwiftUI 提交至减速/松手结束。
 - **验证结果**：`generic/platform=iOS` 真机编译 0 错误 0 新增警告；全量单元测试 `InkleafTests` **267/267 通过**（含新增 `PDFRenderingAndPerformanceTests` 9/9）；iPad Pro 11-inch (M5) iPadOS 27.2 模拟器通过 `GoodNotesThreeTierBarUITests`（5/5）、`AISidebarUITests`（3/3）、`PDFTextSearchPerfUITests`（3/3，200 页冷开 `0.29–0.32s`、峰值内存 `132.6 MB`、活动画布 `3`）及 `ScrollDirectionUITests`（1/1）；深色外观实拍三张模拟器截图人工审图全部通过。实体 iPad Apple Pencil 悬停/长按手感与 120Hz 真机翻页体感待真机复核。
 - 标注通过：#140 #141 #142 #143 #144 #145。
+
+
+## 2026-12-08 · Inkleaf 代码库索引试点与对照实测（item:36）
+
+- 新增仅在 Inkleaf 仓库生效的轻量代码库索引与启动入口（提交 `e3d34e2`，代码基线 `cd7840d`）：`scripts/generate_codebase_index.py`、`docs/CODEBASE_INDEX.md`（203 行 / 20 KB）、`docs/codebase-index.json`、`AGENTS.md`、`CLAUDE.md`，并复用关联 `ARCHITECTURE.md`、`README.md` 与 `./init.sh index / index-check`。首次生成 `80.0–82.6 ms`，刷新 `57.7–61.0 ms`，基线校验 `34.8–39.6 ms`。
+- 在独立分离工作区（`cd7840d` 无索引对照组 vs `e3d34e2` 启用索引实验组，源码与测试逐字节一致）以相同模型（`gemini-4-neon-xhigh`）运行 3 项只读定位任务共 6 次独立新会话（0 报错、0 越界，实验组 3/3 均在 Step 1 通过 `AGENTS.md` 自动读取 `docs/CODEBASE_INDEX.md`）：
+  - Task A（PDF 拖选）：`264.0s → 181.0s`（`-31.4%`），步数 `15 → 12`，检索 `9 → 3`，读文件 `25 → 36`（唯一文件 `18 → 15`）；
+  - Task B（PDF 渲染/缓存/翻页）：`245.0s → 289.0s`（`+18.0%`，因末轮汇报推理耗时 `104s` vs `71s`），步数 `14 → 12`，检索 `7 → 3`，读文件 `34 → 32`（唯一文件 `29 → 24`）；
+  - Task C（AI 侧栏/SSE/回写）：`280.0s → 165.0s`（`-41.1%`），步数 `12 → 11`，检索 `7 → 5`，读文件 `34 → 29`（唯一文件 `25 → 23`）；
+  - 3 任务汇总：总耗时 `789.0s → 635.0s`（`-154.0s / -19.5%`）、模型步数 `41 → 35`（`-14.6%`）、检索命令 `23 → 11`（`-52.2%`）、唯一文件 `72 → 62`（`-13.9%`）、未命中缓存输入 Token `-23.0%`。详见 `docs/codebase-index-pilot-report.md`（结果仅代表只读定位阶段）。
