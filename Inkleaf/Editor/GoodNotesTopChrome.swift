@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum GoodNotesChromeMetrics {
-    static let navy = Color(red: 0.102, green: 0.176, blue: 0.282)
+    static let navy = Color(red: 0.090, green: 0.157, blue: 0.259)
     static let royal = Color(red: 0.137, green: 0.294, blue: 0.486)
     static let sky = Color(red: 0.486, green: 0.769, blue: 0.973)
+    static let selectedPill = Color(red: 0.90, green: 0.95, blue: 1.0)
     static let selectedInk = Color(red: 19.0 / 255, green: 41.0 / 255, blue: 66.0 / 255)
-    static let white = Color.white.opacity(0.92)
-    static let tabBarHeight: CGFloat = 36
-    static let mainBarHeight: CGFloat = 46
+    static let white = Color.white.opacity(0.94)
+    static let tabBarHeight: CGFloat = 38
+    static let mainBarHeight: CGFloat = 48
     static var totalHeight: CGFloat { tabBarHeight + mainBarHeight }
 }
 
@@ -80,83 +81,111 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
         HStack(spacing: 0) {
             Button(action: onBackToLibrary) {
                 Image(systemName: "house")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 42, height: GoodNotesChromeMetrics.tabBarHeight)
+                    .font(.system(size: 15.5, weight: .medium))
+                    .frame(width: 44, height: GoodNotesChromeMetrics.tabBarHeight)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.92))
+            .foregroundStyle(.white.opacity(0.86))
             .accessibilityLabel("返回书架")
             .accessibilityIdentifier("editor.backToLibrary")
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(Array(tabs.openNotebooks.enumerated()), id: \.element.id) { index, notebook in
-                        if index > 0, notebook.id != tabs.activeNotebookID,
-                           tabs.openNotebooks[index - 1].id != tabs.activeNotebookID {
-                            Rectangle()
-                                .fill(.white.opacity(0.16))
-                                .frame(width: 1, height: 16)
-                                .accessibilityHidden(true)
+            GeometryReader { geometry in
+                let tabWidth = resolvedTabWidth(for: geometry.size.width)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(tabs.openNotebooks.enumerated()), id: \.element.id) { index, notebook in
+                            if index > 0, notebook.id != tabs.activeNotebookID,
+                               tabs.openNotebooks[index - 1].id != tabs.activeNotebookID {
+                                Rectangle()
+                                    .fill(.white.opacity(0.14))
+                                    .frame(width: 1, height: 16)
+                                    .accessibilityHidden(true)
+                            }
+                            tabItem(notebook, width: tabWidth)
                         }
-                        tabItem(notebook)
                     }
+                    .padding(.trailing, 8)
                 }
-                .padding(.trailing, 8)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-
-            if showsEditorActions {
-                compatibilityUtilities
-                    .padding(.horizontal, 7)
-            }
+            .frame(maxWidth: .infinity, maxHeight: GoodNotesChromeMetrics.tabBarHeight)
         }
         .frame(height: GoodNotesChromeMetrics.tabBarHeight)
         .background { tabBarColor.ignoresSafeArea(edges: .top) }
     }
 
-    private func tabItem(_ notebook: Notebook) -> some View {
+    /// 宽敞均布的标签宽度计算：标签数量较少时提供 148–240pt 舒展弹性宽度，超多标签时按 148pt 平滑横滑。
+    private func resolvedTabWidth(for availableWidth: CGFloat) -> CGFloat {
+        let usableWidth = max(148, availableWidth - 8)
+        let count = max(1, tabs.openNotebooks.count)
+        let dividerWidth = CGFloat(max(0, count - 1))
+        let evenWidth = floor((usableWidth - dividerWidth) / CGFloat(count))
+        return min(240, max(148, evenWidth))
+    }
+
+    private func tabItem(_ notebook: Notebook, width: CGFloat) -> some View {
         let active = tabs.activeNotebookID == notebook.id
-        return HStack(spacing: 2) {
+        return HStack(spacing: 4) {
             Button {
                 onSelectTab(notebook.id)
             } label: {
-                Text(notebook.name)
-                    .font(.system(size: 13, weight: active ? .semibold : .regular))
-                    .lineLimit(1)
-                    .foregroundStyle(mainBarText)
-                    .padding(.leading, 12)
-                    .padding(.trailing, 2)
+                HStack(spacing: 0) {
+                    Text(notebook.name)
+                        .font(.system(size: 13.5, weight: active ? .semibold : .regular))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(active ? Color.white.opacity(0.97) : Color.white.opacity(0.74))
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("editor.tab.\(notebook.name)")
 
-            if active && showsEditorActions { tabInfoButton(notebook) }
+            HStack(spacing: 2) {
+                if active && showsEditorActions { tabInfoButton(notebook) }
 
-            Button {
-                onCloseTab(notebook.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .frame(width: 18, height: 18)
-                    .foregroundStyle(mainBarText.opacity(0.74))
-                    .contentShape(Rectangle())
+                Button {
+                    onCloseTab(notebook.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .frame(width: 22, height: 24)
+                        .foregroundStyle(active ? Color.white.opacity(0.82) : Color.white.opacity(0.54))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭标签 \(notebook.name)")
+                .accessibilityIdentifier("editor.tab.close.\(notebook.name)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("关闭标签 \(notebook.name)")
-            .accessibilityIdentifier("editor.tab.close.\(notebook.name)")
+            .padding(.trailing, 8)
         }
-        .padding(.trailing, 8)
-        .frame(height: GoodNotesChromeMetrics.tabBarHeight)
+        .frame(width: width, height: GoodNotesChromeMetrics.tabBarHeight)
         .background {
             if active {
                 UnevenRoundedRectangle(
-                    topLeadingRadius: 9,
+                    topLeadingRadius: 10,
                     bottomLeadingRadius: 0,
                     bottomTrailingRadius: 0,
-                    topTrailingRadius: 9
+                    topTrailingRadius: 10,
+                    style: .continuous
                 )
                 .fill(mainBarColor)
+                .padding(.top, 2)
+            }
+        }
+        .background(alignment: .leading) {
+            if active && showsEditorActions, let pageNumber {
+                Text("\(pageNumber) / \(pageCount)")
+                    .font(.system(size: 1))
+                    .opacity(0.001)
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel("第 \(pageNumber) 页，共 \(pageCount) 页")
+                    .accessibilityIdentifier("editor.pageIndicator")
             }
         }
     }
@@ -168,8 +197,8 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
         } label: {
             Image(systemName: "chevron.down")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(mainBarText)
-                .frame(width: 20, height: 30)
+                .foregroundStyle(Color.white.opacity(0.86))
+                .frame(width: 20, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -210,16 +239,16 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     private var mainBar: some View {
         ViewThatFits(in: .horizontal) {
             centeredMainBar
-                .frame(minWidth: canJumpBack ? 760 : 640)
+                .frame(minWidth: (canJumpBack || onStudyFlashcards != nil) ? 860 : 748)
             ScrollView(.horizontal, showsIndicators: false) { compactMainBar }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 12)
         .frame(height: GoodNotesChromeMetrics.mainBarHeight)
         .background(mainBarColor)
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(.white.opacity(0.10))
+                .fill(.white.opacity(0.12))
                 .frame(height: 0.5)
         }
     }
@@ -241,11 +270,11 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     }
 
     private var compactMainBar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             leadingGroup
-            Spacer(minLength: 2)
+            Spacer(minLength: 4)
             primaryToolGroup
-            Spacer(minLength: 2)
+            Spacer(minLength: 4)
             trailingGroup
         }
         .frame(height: GoodNotesChromeMetrics.mainBarHeight)
@@ -254,7 +283,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     // MARK: 左侧分区
 
     private var leadingGroup: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 6) {
             barButton(icon: "sidebar.left", label: "页面", identifier: "editor.pages",
                       isHighlighted: isSidebarOpen, action: onPages)
 
@@ -271,23 +300,23 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 Button(action: onJumpBack) {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.uturn.backward")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                         Text("返回跳转前")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .lineLimit(1)
                     }
                     .foregroundStyle(mainBarText)
-                    .padding(.horizontal, 8)
-                    .frame(height: 30)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(GoodNotesChromeMetrics.sky.opacity(0.22))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.white.opacity(0.16))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(GoodNotesChromeMetrics.sky.opacity(0.55), lineWidth: 0.8)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
@@ -302,22 +331,23 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 Button(action: onStudyFlashcards) {
                     HStack(spacing: 4) {
                         Image(systemName: "rectangle.stack.fill")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                         Text("练习闪卡")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .lineLimit(1)
                     }
                     .foregroundStyle(mainBarText)
-                    .padding(.horizontal, 9)
-                    .frame(height: 30)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(GoodNotesChromeMetrics.sky.opacity(0.24))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.white.opacity(0.16))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(GoodNotesChromeMetrics.sky.opacity(0.55), lineWidth: 0.8)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
@@ -327,85 +357,10 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
         }
     }
 
-    // Keep older controls directly reachable without adding a second row of primary icons.
-    private var compatibilityUtilities: some View {
-        HStack(spacing: 1) {
-            auxiliaryButton("bookmark", "书签列表", "editor.bookmarks", action: onBookmarks)
-            Menu {
-                Button("添加到大纲", systemImage: "text.badge.plus", action: onOutlineAdd)
-                    .disabled(isReadOnlyMode)
-                    .accessibilityIdentifier("editor.outline.add")
-                Button("查看大纲", systemImage: "list.bullet.indent", action: onOutlineView)
-                    .accessibilityIdentifier("editor.outline.view")
-            } label: {
-                auxiliaryIcon("list.bullet.indent")
-            }
-            .accessibilityLabel("大纲")
-            .accessibilityIdentifier("editor.outline")
-            if let pageNumber { pageBadge(number: pageNumber) }
-            Menu {
-                Button("照片", systemImage: "photo", action: onInsertPhoto)
-                    .accessibilityIdentifier("editor.insert.photo")
-                Button("相机", systemImage: "camera", action: onInsertCamera)
-                    .accessibilityIdentifier("editor.insert.camera")
-            } label: {
-                auxiliaryIcon("plus.circle")
-            }
-            .disabled(!insertEnabled || isReadOnlyMode)
-            .accessibilityLabel("插入")
-            .accessibilityIdentifier("editor.insert")
-            zoomBadge
-            auxiliaryButton(isBookmarked ? "bookmark.fill" : "bookmark",
-                            isBookmarked ? "移除书签" : "添加书签", "editor.bookmark.toggle",
-                            action: onToggleBookmark)
-                .accessibilityValue(isBookmarked ? "已加书签" : "未加书签")
-            auxiliaryButton("arrow.up.left.and.arrow.down.right", "全屏", "editor.focus", action: onFocus)
-            auxiliaryButton("slider.horizontal.3", "设置", "editor.settings", action: onSettings)
-            if pencilTestTriggerEnabled {
-                auxiliaryButton("hand.tap", "测试 Pencil 捏压", "editor.test.pencilSqueeze",
-                                action: onPencilTestTrigger)
-            }
-        }
-        .fixedSize()
-        .foregroundStyle(Color.white.opacity(0.54))
-        .opacity(0.36)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func auxiliaryButton(_ icon: String, _ label: String, _ id: String,
-                                 action: @escaping () -> Void) -> some View {
-        Button(action: action) { auxiliaryIcon(icon) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityIdentifier(id)
-    }
-
-    private func auxiliaryIcon(_ icon: String) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 9, weight: .medium))
-            .frame(width: 20, height: 32)
-            .contentShape(Rectangle())
-    }
-
-    private func pageBadge(number: Int) -> some View {
-        Text("\(number) / \(pageCount)")
-            .font(.system(size: 11, weight: .semibold).monospacedDigit())
-            .foregroundStyle(mainBarText.opacity(0.86))
-            .lineLimit(1)
-            .padding(.horizontal, 5)
-            .frame(height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(mainBarText.opacity(0.08))
-            )
-            .accessibilityLabel("第 \(number) 页，共 \(pageCount) 页")
-            .accessibilityIdentifier("editor.pageIndicator")
-    }
-
     // MARK: 中间分区：一级主工具
 
     private var primaryToolGroup: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 5) {
             barButton(icon: "lasso", label: "套索", identifier: "tool.lasso",
                       isSelected: !isReadOnlyMode && overlayTool == nil && (tools.mode == .lasso || tools.mode == .transform)) {
                 selectPrimary { tools.select(.lasso) }
@@ -496,7 +451,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     // MARK: 右侧分区
 
     private var trailingGroup: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 6) {
             if let onToggleAISidebar {
                 barButton(icon: "sparkles", label: "AI 助手", identifier: "editor.aiSidebar",
                           isHighlighted: isAISidebarOpen, action: onToggleAISidebar)
@@ -511,7 +466,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             Button {
                 showingSharePopover = true
             } label: {
-                barIcon("square.and.arrow.up")
+                barIcon("square.and.arrow.up", isHighlighted: showingSharePopover)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("分享")
@@ -524,7 +479,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             Button {
                 showingMoreMenu = true
             } label: {
-                barIcon("ellipsis.circle")
+                barIcon("ellipsis.circle", isHighlighted: showingMoreMenu)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("更多")
@@ -532,22 +487,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             .popover(isPresented: $showingMoreMenu, arrowEdge: .top) {
                 moreMenuContent()
             }
-
         }
-    }
-
-    private var zoomBadge: some View {
-        Text(zoom, format: .percent.precision(.fractionLength(0)))
-            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-            .foregroundStyle(mainBarText.opacity(0.78))
-            .lineLimit(1)
-            .padding(.horizontal, 4)
-            .frame(minWidth: 34, minHeight: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(mainBarText.opacity(0.08))
-            )
-            .accessibilityIdentifier("editor.zoom")
     }
 
     // MARK: 通用按钮
@@ -567,13 +507,23 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     private func barIcon(_ name: String, isSelected: Bool = false,
                          isHighlighted: Bool = false) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? GoodNotesChromeMetrics.sky : (isHighlighted ? .white.opacity(0.14) : .clear))
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(GoodNotesChromeMetrics.selectedPill)
+                    .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
+            } else if isHighlighted {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.18))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6)
+                    }
+            }
             Image(systemName: name)
-                .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? GoodNotesChromeMetrics.selectedInk : mainBarText)
+                .font(.system(size: 16, weight: (isSelected || isHighlighted) ? .semibold : .medium))
+                .foregroundStyle(isSelected ? GoodNotesChromeMetrics.selectedInk : (isHighlighted ? Color.white : mainBarText))
         }
-        .frame(width: 34, height: 32)
-        .contentShape(Rectangle())
+        .frame(width: 38, height: 34)
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
