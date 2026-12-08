@@ -294,16 +294,16 @@ final class PDFInsertAndLinksTests: XCTestCase {
         }
         XCTAssertEqual(url.absoluteString, "https://example.com/inkleaf")
 
-        // 大于 PDF 原始点尺寸时，PDFKit 的 getDrawingTransform 保持 1:1 并在
-        // 页面内居中（与 PDFPageRenderer.draw 完全一致），链接矩形也随之平移。
+        // 大于 PDF 原始点尺寸时，PDFPageRenderer.drawingTransform 允许按比例放大铺满页面，
+        // 不再留出假白边；链接矩形也同步放大 2 倍并与画面像素精确重合。
         let enlarged = PDFLinkExtractor.links(
             for: pages[0],
             in: pages,
             pageSize: CGSize(width: 600, height: 800),
             pdfURL: { model.pdfURL(assetID: $0) }
         )
-        assertRect(enlarged[0].rect, CGRect(x: 180, y: 324, width: 120, height: 36))
-        assertRect(enlarged[1].rect, CGRect(x: 180, y: 384, width: 120, height: 36))
+        assertRect(enlarged[0].rect, CGRect(x: 60, y: 248, width: 240, height: 72))
+        assertRect(enlarged[1].rect, CGRect(x: 60, y: 368, width: 240, height: 72))
 
         // 缩小时按比例缩放。
         let shrunk = PDFLinkExtractor.links(

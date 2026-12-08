@@ -519,3 +519,15 @@ Inkleaf 进度日志
 - 指挥分支新增 `AIModuleBootstrap.swift` 完成启动绑定与确定性 UI 测试桩，在 `project.yml` 开启 `NSAllowsLocalNetworking` 支持局域网本地 Ollama，新增 `AISidebarUITests.swift`。
 - **验收结果**：`generic/platform=iOS` 真机编译 `BUILD OK`（0 错误 0 警告）；全量 `InkleafTests` **239/239 通过**；iPad Pro 11-inch (M5) iPadOS 27.2 模拟器运行 `AISidebarUITests`（3/3）与 `PDFTextSearchPerfUITests/testPDFTextSelectionAndCopy`（1/1）全部通过。真实外网 API Key 与真机实测待用户填入个人密钥后体验。
 - 标注通过：#134 #135 #136 #137 #138 #139。
+
+
+## 2026-12-08 · 真机体验优化、UI 质感升级与 PDF 满幅/翻页流畅度优化（#140–#145）
+
+- 统筹并行与收口交付 #140–#145 全部 6 项体验改进，均合入本地 `sorry211311482-ui/指挥分支`：
+  - **#140（Codex `76a3651`）**：`DrawingCanvas.swift` 新增 `PencilHoverPreviewPolicy`，彻底消除普通画笔在 Apple Pencil 悬停/落笔书写时的灰边空心圆圈，仅在橡皮擦悬停或主动擦除时显示预览圈；新增 `PencilHoverAndTouchTests`（3/3）。
+  - **#141（OpenCode + 指挥收口 `edbf490` 及本次命中修复）**：升级 `PDFTextSelectionView.swift` 支持画笔/阅读模式手指长按直选、`A|` 模式直拖、可拖拽起止手柄与 277% 反缩放视口钳制悬浮操作条；修复 SwiftUI 刷新时 `detachSecondaryRecognizers` 清空 `directDragStart` 导致只复制首字符的根因，以及 `PDFTextSelectionGestureView.hitTest` 遮挡操作条左侧「翻译」按钮的问题；`PDFTextSelectionInteractionTests`（16/16）通过。
+  - **#142 / #143（Gemini `883889f` + 更多菜单专注模式入口）**：彻底移除 Row 1 右上角暗淡拥挤兼容图标区，打造 GoodNotes 风格纯洁均布标签栏（在「更多」菜单补齐 `editor.more.focus` 全屏专注模式入口）；升级 Row 2 深海蓝/皇家蓝冰白选中态与 Row 3 烟熏磨砂胶囊，并修复 AI 侧栏深色模式模型按钮/引用卡片对比度及快捷芯片条左侧裁切。
+  - **#144（PDF 满幅放大与紧凑边距）**：新增 `PDFPageRenderer.drawingTransform` 解除 `CGPDFPage.getDrawingTransform` 的 1:1 放大封顶，统一驱动页面渲染、链接热区、文字选区与导出，彻底消除 A4/Letter/B5 PDF 纸内假白边；收紧横向翻页边距（`-16pt`）并延展画布至底部安全区。
+  - **#145（PDF 翻页 120Hz 流畅度）**：`PDFDocumentCache` 新增受控 7 张/72 MB（2048px 长边封顶、8-bit standard sRGB）高清页位图缓存与优先级串行后台 ±2 邻页预渲染；`PDFPageView` 升级为「高清缓存底图 + >1.05x 叠加 `CATiledLayer` 矢量瓦片」双层架构消除 100% 翻页瓦片风暴与闪白；`PDFLinkExtractor` 新增 LRU 缓存与 O(N) 映射；`EditorModel` 解耦 `currentPageID` 与 `@Observable document`、空白页零磁盘读取与异步预览；`EditorViewport` 横向翻页期间延迟 SwiftUI 提交至减速/松手结束。
+- **验证结果**：`generic/platform=iOS` 真机编译 0 错误 0 新增警告；全量单元测试 `InkleafTests` **267/267 通过**（含新增 `PDFRenderingAndPerformanceTests` 9/9）；iPad Pro 11-inch (M5) iPadOS 27.2 模拟器通过 `GoodNotesThreeTierBarUITests`（5/5）、`AISidebarUITests`（3/3）、`PDFTextSearchPerfUITests`（3/3，200 页冷开 `0.29–0.32s`、峰值内存 `132.6 MB`、活动画布 `3`）及 `ScrollDirectionUITests`（1/1）；深色外观实拍三张模拟器截图人工审图全部通过。实体 iPad Apple Pencil 悬停/长按手感与 120Hz 真机翻页体感待真机复核。
+- 标注通过：#140 #141 #142 #143 #144 #145。

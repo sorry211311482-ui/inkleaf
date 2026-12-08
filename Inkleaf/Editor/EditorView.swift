@@ -397,6 +397,7 @@ struct EditorView: View {
                             .background(Color(uiColor: .systemBackground))
                         } else {
                             pagesScrollView
+                                .ignoresSafeArea(.container, edges: .bottom)
                                 .safeAreaInset(edge: .top, spacing: 0) {
                                     if !isFocusMode && !isReadOnlyMode { editorToolOptions }
                                 }
@@ -663,9 +664,12 @@ struct EditorView: View {
             }
             scheduleSearchIndexUpdate(delayNanoseconds: 400_000_000)
         }
-        .onChange(of: model.pages) { _, _ in
+        .onChange(of: model.contentRevision) { _, _ in
             // 笔迹 / 文本框 / PDF 页或页面顺序变化：防抖后增量更新相关页。
             scheduleSearchIndexUpdate(delayNanoseconds: 1_500_000_000)
+        }
+        .onChange(of: settings.scrollDirection) { _, _ in
+            prefetchNeighborPDFPages()
         }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
@@ -797,12 +801,16 @@ struct EditorView: View {
     }
 
     private func renderedWidth(for page: Page) -> CGFloat {
-        guard viewportSize.width > 1 else { return 600 }
+        renderedWidth(for: page, in: viewportSize)
+    }
+
+    private func renderedWidth(for page: Page, in size: CGSize) -> CGFloat {
+        guard size.width > 1 else { return 600 }
         switch settings.scrollDirection {
         case .vertical:
-            return max(1, viewportSize.width - 40)
+            return max(1, size.width - 40)
         case .horizontal:
-            return horizontalPageWidth(for: page, in: viewportSize)
+            return horizontalPageWidth(for: page, in: size)
         }
     }
 
@@ -898,6 +906,12 @@ struct EditorView: View {
                     }
                 },
                 onScrollDirectionChange: { settings.scrollDirection = $0 },
+                onFocus: {
+                    closeMoreMenuThen {
+                        closeFind()
+                        withAnimation { isFocusMode = true }
+                    }
+                },
                 onOpenSettings: {
                     closeMoreMenuThen { showingSettings = true }
                 },
@@ -1479,6 +1493,7 @@ struct EditorView: View {
             if let pageID { model.setCurrentPage(pageID) }
             if pageID != restoreRequest?.position.pageID { restoreRequest = nil }
             model.pinActivePages(activePageIDs)
+            prefetchNeighborPDFPages(around: pageID)
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
             if pageID != mixedSelection?.pageID { mixedSelection = nil }
             if pageID != textSelection?.pageID { textSelection = nil }
@@ -1486,11 +1501,40 @@ struct EditorView: View {
         }
     }
 
-    /// 记录视口尺寸；从书架带着搜索词进入时，等布局完成后再按准确页宽重算高亮。
+    /// 记录视口尺寸；从书架带着搜索词进入时，等布局完成后再按准确页宽重算高亮，并预渲染邻近 PDF 页。
     private func updateViewportSize(_ size: CGSize) {
         guard size.width > 1, size.height > 1, size != viewportSize else { return }
         viewportSize = size
+        prefetchNeighborPDFPages(in: size)
         if showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
+    }
+
+    /// 后台预渲染当前页及 ±2 邻页的屏幕适配高清位图，保证滑动切页直接命中内存缓存。
+    private func prefetchNeighborPDFPages(around pageID: UUID? = nil, in size: CGSize? = nil) {
+        let targetSize = size ?? viewportSize
+        guard targetSize.width > 1, targetSize.height > 1, !model.pages.isEmpty else { return }
+        let centerIndex = (pageID ?? scrollPageID ?? model.currentPageID).flatMap(model.index(of:)) ?? 0
+        let displayScale = UIScreen.main.scale
+        let offsets = [0, 1, -1, 2, -2]
+        var requests: [PDFPageRenderRequest] = []
+        requests.reserveCapacity(offsets.count)
+        for offset in offsets {
+            let idx = centerIndex + offset
+            guard model.pages.indices.contains(idx) else { continue }
+            let page = model.pages[idx]
+            guard let source = page.pdfSource else { continue }
+            let width = renderedWidth(for: page, in: targetSize)
+            let pageSize = CGSize(width: width, height: page.height(forWidth: width))
+            requests.append(PDFPageRenderRequest(
+                url: model.pdfURL(assetID: source.assetID),
+                pageIndex: source.pageIndex,
+                size: pageSize,
+                scale: displayScale,
+                extraRotation: page.rotationDegrees
+            ))
+        }
+        guard !requests.isEmpty else { return }
+        PDFDocumentCache.shared.prefetchPages(requests)
     }
 
     @ViewBuilder
@@ -1550,15 +1594,24 @@ struct EditorView: View {
         }
     }
 
-    /// 横向翻页时按宽高比把整页放进槽位，四周留出边距；无限白板提供宽幅自由二维画布。
-    private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
-        if page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard {
+    /// 横向翻页时按宽高比把整页放进槽位，对齐 GoodNotes 紧贴顶栏与屏幕底边的比例；
+    /// 无限白板继续提供宽幅自由二维画布。
+    static func horizontalPageWidth(for page: Page, in size: CGSize, isWhiteboard: Bool = false) -> CGFloat {
+        if isWhiteboard || page.paperFormat.size == .whiteboard {
             return max(2200, size.width * 2.2)
         }
-        let maximumWidth = max(1, size.width - 40)
-        let maximumHeight = max(1, size.height - 40)
+        let maximumWidth = max(1, size.width - 16)
+        let maximumHeight = max(1, size.height - 16)
         let aspectRatio = page.effectiveAspectRatio
         return max(1, min(maximumWidth, maximumHeight * aspectRatio))
+    }
+
+    private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
+        Self.horizontalPageWidth(
+            for: page,
+            in: size,
+            isWhiteboard: page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard
+        )
     }
 
     private var currentPageIndex: Int {
@@ -1648,7 +1701,7 @@ struct EditorView: View {
             if case .text = $0 { return true }
             return false
         }
-        // 活跃页的 PDF 内链只提取一次：既用于链接覆盖层，也让长按划词组避开链接矩形。
+        // 活跃页的 PDF 内链只提取一次：命中 LRU 缓存，既用于链接覆盖层，也让长按划词组避开链接矩形。
         let pdfLinks: [PDFLinkTarget] = {
             guard isActive, page.pdfSource != nil else { return [] }
             return PDFLinkExtractor.links(
@@ -1656,6 +1709,7 @@ struct EditorView: View {
                 in: model.pages,
                 pageSize: pageSize,
                 extraRotation: page.rotationDegrees,
+                mappingRevision: (notebookID: model.notebookID, revision: model.structureRevision),
                 pdfURL: { model.pdfURL(assetID: $0) }
             )
         }()
@@ -1671,10 +1725,11 @@ struct EditorView: View {
             if let source = page.pdfSource {
                 let pdfURL = model.pdfURL(assetID: source.assetID)
                 if isActive {
-                    // 活跃页：CATiledLayer 矢量背景；缩放到 400% 时按新倍率重绘。
+                    // 活跃页：100% 命中高清位图底图零闪白，放大 >1.05x 时叠加 CATiledLayer 矢量瓦片。
                     PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom,
                                 reportOpenTiming: isActive && source.pageIndex == 0,
-                                extraRotation: page.rotationDegrees)
+                                extraRotation: page.rotationDegrees,
+                                pageSize: pageSize)
                         .frame(width: pageSize.width, height: pageSize.height)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .accessibilityIdentifier("editor.pdf.page.\(index + 1)")
@@ -1755,9 +1810,9 @@ struct EditorView: View {
                 // `A|` 划词模式下关闭画布命中测试，避免 PKCanvasView 拦截或干扰
                 // Apple Pencil / 手指在 PDF 文字上的划选；其余编辑模式保持原行为。
                 .allowsHitTesting(isEditingCanvas && tools.mode != .pdfText)
-                .onAppear { model.ensureDrawingLoaded(page.id) }
+                .onAppear { model.ensureDrawingLoadedAsync(page.id) }
                 .onDisappear {
-                    model.capturePreview(for: page.id, pageSize: pageSize)
+                    model.capturePreviewAsync(for: page.id, pageSize: pageSize)
                 }
 
                 // PDF 自带的内部 / 外部链接覆盖在页面之上；空白区域不参与命中，

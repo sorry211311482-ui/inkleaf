@@ -116,32 +116,92 @@ struct PDFLinkTarget: Identifiable, Hashable {
 
 /// 读取 PDF 页面中的 Link 注释，把 PDF 坐标转换成与 `PDFPageRenderer.draw`
 /// 完全一致的 SwiftUI 页面坐标。
+///
+/// 内置受控 LRU 缓存并用 O(N) 哈希映射替代 `O(注释×页数)` 线性查找，
+/// 避免 SwiftUI `body` 重算时在主线程反复解析 PDF 注释。
 enum PDFLinkExtractor {
     private struct Candidate {
         let rect: CGRect
         let destination: PDFLinkTarget.Destination
     }
 
+    private enum MappingVersion: Hashable {
+        case revision(UUID, Int)
+        case computed(Int)
+    }
+
+    private struct CacheKey: Hashable {
+        let pageID: UUID
+        let url: URL
+        let sourcePageIndex: Int
+        let widthTenths: Int
+        let heightTenths: Int
+        let rotation: Int
+        let mappingVersion: MappingVersion
+    }
+
+    private static let cacheLimit = 64
+    private static let cacheLock = NSLock()
+    private static var cache: [CacheKey: [PDFLinkTarget]] = [:]
+    private static var cacheLRU: [CacheKey] = []
+
+    static var cachedEntryCount: Int {
+        cacheLock.withLock { cache.count }
+    }
+
+    static func clearCache() {
+        cacheLock.withLock {
+            cache.removeAll()
+            cacheLRU.removeAll()
+        }
+    }
+
     /// - Parameters:
     ///   - page: 当前笔记页；必须有 `pdfSource`。
     ///   - pages: 笔记本全部页面，用于把原 PDF 页映射到笔记页。
     ///   - pageSize: 当前 SwiftUI 中页面的显示尺寸；默认使用 PDF 原始尺寸。
+    ///   - extraRotation: 额外旋转角度（0/90/180/270）。
+    ///   - mappingRevision: 可选的笔记本结构版本号；传入后命中缓存无需遍历 `pages` 计算指纹。
     ///   - pdfURL: 根据 PDF 资源 ID 返回 `assets/<assetID>.pdf` 的路径。
     static func links(
         for page: Page,
         in pages: [Page],
         pageSize: CGSize? = nil,
         extraRotation: Int = 0,
+        mappingRevision: (notebookID: UUID, revision: Int)? = nil,
         pdfURL: (UUID) -> URL
     ) -> [PDFLinkTarget] {
-        guard let source = page.pdfSource,
-              let pdfDocument = PDFDocumentCache.shared.document(at: pdfURL(source.assetID)),
-              let pdfPage = pdfDocument.page(at: source.pageIndex)
-        else { return [] }
-
+        guard let source = page.pdfSource else { return [] }
         let size = pageSize ?? CGSize(width: source.pageWidth, height: source.pageHeight)
         guard size.width > 0, size.height > 0 else { return [] }
 
+        let url = pdfURL(source.assetID)
+        let normalizedRotation = Page.normalizedRotation(extraRotation)
+        let version: MappingVersion
+        if let mappingRevision {
+            version = .revision(mappingRevision.notebookID, mappingRevision.revision)
+        } else {
+            version = .computed(mappingFingerprint(for: pages, assetID: source.assetID))
+        }
+        let cacheKey = CacheKey(
+            pageID: page.id,
+            url: url,
+            sourcePageIndex: source.pageIndex,
+            widthTenths: Int((size.width * 10).rounded()),
+            heightTenths: Int((size.height * 10).rounded()),
+            rotation: normalizedRotation,
+            mappingVersion: version
+        )
+
+        if let cached = cachedLinks(for: cacheKey) {
+            return cached
+        }
+
+        guard let pdfDocument = PDFDocumentCache.shared.document(at: url),
+              let pdfPage = pdfDocument.page(at: source.pageIndex)
+        else { return [] }
+
+        var notebookPageBySourceIndex: [Int: UUID]?
         var candidates: [Candidate] = []
         for annotation in pdfPage.annotations {
             // PDFKit 在读取真实文件时返回 "Link"，`PDFAnnotationSubtype.link.rawValue`
@@ -154,13 +214,22 @@ enum PDFLinkExtractor {
             var destination: PDFLinkTarget.Destination?
             if let targetPage = destinationPage(of: annotation) {
                 let sourceIndex = pdfDocument.index(for: targetPage)
-                if sourceIndex >= 0,
-                   sourceIndex < pdfDocument.pageCount,
-                   let notebookPage = pages.first(where: {
-                       $0.pdfSource?.assetID == source.assetID
-                           && $0.pdfSource?.pageIndex == sourceIndex
-                   }) {
-                    destination = .page(notebookPage.id)
+                if sourceIndex >= 0, sourceIndex < pdfDocument.pageCount {
+                    if notebookPageBySourceIndex == nil {
+                        var map: [Int: UUID] = [:]
+                        map.reserveCapacity(pages.count)
+                        for item in pages {
+                            guard let itemSource = item.pdfSource,
+                                  itemSource.assetID == source.assetID,
+                                  map[itemSource.pageIndex] == nil
+                            else { continue }
+                            map[itemSource.pageIndex] = item.id
+                        }
+                        notebookPageBySourceIndex = map
+                    }
+                    if let targetNotebookPageID = notebookPageBySourceIndex?[sourceIndex] {
+                        destination = .page(targetNotebookPageID)
+                    }
                 }
             }
             if destination == nil, let url = externalURL(of: annotation) {
@@ -169,7 +238,7 @@ enum PDFLinkExtractor {
 
             guard let destination,
                   let rect = annotationRect(annotation.bounds, on: pdfPage, pageSize: size,
-                                            extraRotation: extraRotation)
+                                            extraRotation: normalizedRotation)
             else { continue }
             candidates.append(Candidate(rect: rect, destination: destination))
         }
@@ -181,32 +250,62 @@ enum PDFLinkExtractor {
             }
             return $0.rect.minX < $1.rect.minX
         }
-        return candidates.enumerated().map { index, candidate in
+        let resolved = candidates.enumerated().map { index, candidate in
             PDFLinkTarget(
                 id: "\(page.id.uuidString)-\(index)",
                 rect: candidate.rect,
                 destination: candidate.destination
             )
         }
+        storeCachedLinks(resolved, for: cacheKey)
+        return resolved
+    }
+
+    private static func mappingFingerprint(for pages: [Page], assetID: UUID) -> Int {
+        var hasher = Hasher()
+        hasher.combine(pages.count)
+        for page in pages {
+            guard let source = page.pdfSource, source.assetID == assetID else { continue }
+            hasher.combine(page.id)
+            hasher.combine(source.pageIndex)
+        }
+        return hasher.finalize()
+    }
+
+    private static func cachedLinks(for key: CacheKey) -> [PDFLinkTarget]? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard let hit = cache[key] else { return nil }
+        cacheLRU.removeAll { $0 == key }
+        cacheLRU.append(key)
+        return hit
+    }
+
+    private static func storeCachedLinks(_ links: [PDFLinkTarget], for key: CacheKey) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        cache[key] = links
+        cacheLRU.removeAll { $0 == key }
+        cacheLRU.append(key)
+        while cache.count > cacheLimit, let victim = cacheLRU.first {
+            cacheLRU.removeFirst()
+            cache[victim] = nil
+        }
     }
 
     /// 把 PDF 注释坐标转换到 SwiftUI 页面坐标。
     ///
-    /// `PDFPageRenderer.draw` 先翻转 UIKit 上下文，再拼接 `getDrawingTransform`；
-    /// 这里对注释矩形应用同一个 transform 后在显示高度内翻转 y，即可得到一致的
-    /// 位置，并正确处理 `/Rotate` 页面与非零 cropBox。
+    /// 与 `PDFPageRenderer.draw` 共用同一个满幅等比变换 `PDFPageRenderer.drawingTransform`，
+    /// 保证无论页面缩小还是放大铺满纸张，链接热区都与画面像素精确重合。
     static func annotationRect(_ bounds: CGRect, on page: PDFPage, pageSize: CGSize,
                                extraRotation: Int = 0) -> CGRect? {
-        guard let cgPage = page.pageRef,
-              pageSize.width > 0, pageSize.height > 0
+        guard pageSize.width > 0, pageSize.height > 0,
+              let transform = PDFPageRenderer.drawingTransform(
+                for: page,
+                in: CGRect(origin: .zero, size: pageSize),
+                extraRotation: extraRotation
+              )
         else { return nil }
-
-        let transform = cgPage.getDrawingTransform(
-            .cropBox,
-            rect: CGRect(origin: .zero, size: pageSize),
-            rotate: Int32(Page.normalizedRotation(extraRotation)),
-            preserveAspectRatio: true
-        )
         var rect = bounds.applying(transform).standardized
         rect.origin.y = pageSize.height - rect.maxY
         guard rect.width > 0, rect.height > 0 else { return nil }

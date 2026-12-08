@@ -84,12 +84,11 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
         let identifiers = [
             "editor.backToLibrary",
             "editor.tab.info", "editor.readOnlyToggle",
-            "editor.pages", "editor.find", "editor.bookmarks", "editor.outline",
+            "editor.pages", "editor.find",
             "editor.pageIndicator",
             "tool.lasso", "tool.inkPrimary", "tool.eraser",
             "tool.text", "tool.shape", "tool.image", "tool.tape", "tool.laser", "tool.pdfText",
-            "editor.insert", "editor.zoom", "editor.bookmark.toggle", "editor.addPage",
-            "editor.share", "editor.focus", "editor.settings", "editor.more",
+            "editor.aiSidebar", "editor.addPage", "editor.share", "editor.more",
             "tool.undo", "tool.redo",
             "tool.pen", "tool.ballpoint", "tool.pencil", "tool.marker",
             "tool.quickWidth.thin", "tool.quickWidth.medium", "tool.quickWidth.thick",
@@ -103,6 +102,18 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
             XCTAssertTrue(target.exists, "应显示 \(identifier)")
             XCTAssertLessThan(target.frame.maxY, threshold,
                               "\(identifier) 应位于屏幕顶部 35% 内，实际 \(target.frame)，屏幕高 \(app.frame.height)")
+        }
+
+        // #142 顶栏第一行右上角冗余暗淡兼容图标区应彻底移除，不再出现于主工具栏。
+        for removed in ["editor.bookmarks", "editor.outline", "editor.insert",
+                        "editor.bookmark.toggle", "editor.focus", "editor.settings"] {
+            XCTAssertFalse(app.buttons[removed].exists,
+                           "Row 1 净化后不应再显示冗余按钮 \(removed)")
+        }
+        let invisibleZoom = app.staticTexts["editor.zoom"]
+        if invisibleZoom.exists {
+            XCTAssertLessThanOrEqual(invisibleZoom.frame.width, 2,
+                                     "若保留无障碍缩放探针，其视觉宽度不应超过 2pt")
         }
     }
 
@@ -248,7 +259,11 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
             assertWithinScreen(identifier, in: app)
         }
 
-        app.buttons["editor.focus"].tap()
+        app.buttons["editor.more"].tap()
+        let focusButton = app.buttons["editor.more.focus"]
+        XCTAssertTrue(focusButton.waitForExistence(timeout: 5),
+                      "更多菜单中应提供全屏专注模式入口")
+        focusButton.tap()
         XCTAssertTrue(app.buttons["editor.focus.exit"].waitForExistence(timeout: 5),
                       "全屏后应出现退出按钮")
         for identifier in ["editor.backToLibrary", "tool.eraser", "tool.undo", "tool.inkPrimary"] {

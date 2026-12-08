@@ -229,14 +229,22 @@ struct NotebookStore {
         pagesDirectory.appendingPathComponent("\(pageID.uuidString).drawing")
     }
 
-    func loadDrawing(pageID: UUID) -> PKDrawing {
+    func hasDrawingFile(pageID: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: drawingURL(pageID: pageID).path)
+    }
+
+    func loadDrawingWithByteCount(pageID: UUID) -> (drawing: PKDrawing, byteCount: Int) {
         let url = drawingURL(pageID: pageID)
         guard let data = try? Data(contentsOf: url),
               let drawing = try? PKDrawing(data: data)
         else {
-            return PKDrawing()
+            return (PKDrawing(), 0)
         }
-        return drawing
+        return (drawing, data.count)
+    }
+
+    func loadDrawing(pageID: UUID) -> PKDrawing {
+        loadDrawingWithByteCount(pageID: pageID).drawing
     }
 
     func saveDrawing(_ drawing: PKDrawing, pageID: UUID) throws {

@@ -17,6 +17,7 @@ struct EditorMoreMenuView: View {
     var onRotatePage: (Bool) -> Void
     var onAddToOutline: () -> Void
     var onScrollDirectionChange: (ScrollDirection) -> Void
+    var onFocus: (() -> Void)? = nil
     var onOpenSettings: () -> Void
     var onChangeTemplate: (PaperTemplate) -> Void
     var onJumpToPageNumber: (Int) -> Void
@@ -116,6 +117,11 @@ struct EditorMoreMenuView: View {
             pullToAddRow
             divider
             undoPositionRow
+            if let onFocus {
+                divider
+                menuRow(title: "全屏专注模式", icon: "arrow.up.left.and.arrow.down.right",
+                        identifier: "editor.more.focus", action: onFocus)
+            }
             divider
             menuRow(title: "书写与翻页设置", icon: "slider.horizontal.3",
                     identifier: "editor.more.settings", action: onOpenSettings)

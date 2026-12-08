@@ -575,6 +575,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private var hideBadgeWorkItem: DispatchWorkItem?
         private var pullToAddEnabled = true
         private var floatingPageNumberEnabled = true
+        private var lastKnownPageCount = 1
         private var hostWidthConstraint: NSLayoutConstraint!
         private var hostHeightConstraint: NSLayoutConstraint!
         private var pendingRestoreRequest: ViewportRestoreRequest?
@@ -791,12 +792,17 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             self.pullToAddEnabled = pullToAddEnabled
             self.floatingPageNumberEnabled = floatingPageNumberEnabled
             self.lastPagePaperSize = lastPagePaperSize
+            self.lastKnownPageCount = max(1, pageCount)
             if !pullToAddEnabled {
                 isArmedToAddPage = false
                 hidePullIndicator()
             }
             if !floatingPageNumberEnabled { hideFloatingPageBadge() }
-            pageBadge.update(page: currentPageNumber, count: pageCount)
+            let isMidHorizontalSwipe = scrollDirection == .horizontal
+                && (scroll.isDragging || scroll.isDecelerating)
+            if !isMidHorizontalSwipe {
+                pageBadge.update(page: currentPageNumber, count: pageCount)
+            }
             positionFloatingPageBadge()
             if scrollDirection != self.scrollDirection {
                 loadViewIfNeeded()
@@ -1001,9 +1007,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 || scroll.panGestureRecognizer.state == .began
                 || scroll.panGestureRecognizer.state == .changed
             if !isApplyingProgrammaticPosition && isUserScrolling {
-                reportVisiblePage()
-                if scrollDirection == .vertical {
+                switch scrollDirection {
+                case .vertical:
+                    reportVisiblePage()
                     recordVerticalUserPosition()
+                case .horizontal:
+                    handleHorizontalUserScroll()
                 }
             }
             updatePullPastEndState()
@@ -1013,6 +1022,39 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             positionFloatingPageBadge()
         }
 
+        /// 横向分页滑动中避免在第 50% 位置打断 120Hz 减速动画：
+        /// - 仅更新纯 UIKit 页码浮标；
+        /// - 相邻 ±1 页已在活跃窗口中挂载，留到减速/松手结束后一次性提交 SwiftUI 状态；
+        /// - 若连续快滑跨越 ≥2 页，立即提交以保证活跃页窗口跟得上。
+        private func handleHorizontalUserScroll() {
+            guard requestedPageID == nil, pendingRestoreRequest == nil,
+                  !isAnimatingToPage, !isApplyingProgrammaticPosition else { return }
+            let frames = expectedPageFrames.isEmpty ? pageFrames : expectedPageFrames
+            let center = CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY)
+            let reading = scroll.convert(center, to: host.view)
+            guard let candidateID = ViewportPositionMath.visiblePageID(
+                for: reading,
+                in: frames,
+                scrollDirection: .horizontal,
+                preferredPageID: visiblePageID
+            ) else { return }
+
+            let pageWidth = scroll.bounds.width
+            if pageWidth > 1, let candidateFrame = frames[candidateID] {
+                let pageNumber = Int((candidateFrame.minX / pageWidth).rounded()) + 1
+                pageBadge.update(page: pageNumber, count: lastKnownPageCount)
+                if let currentID = visiblePageID, let currentFrame = frames[currentID] {
+                    if abs(candidateFrame.minX - currentFrame.minX) > pageWidth * 1.5 {
+                        reportVisiblePage()
+                    }
+                    return
+                }
+            }
+            if visiblePageID == nil {
+                reportVisiblePage()
+            }
+        }
+
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             isAnimatingToPage = false
             pendingVerticalReanchor = false
@@ -1020,6 +1062,10 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             isArmedToAddPage = false
             haptic.prepare()
             hidePullIndicator()
+            // 连续快翻时若上一页减速尚未结束就开始下一次滑动，先提交已到达的页，防止活跃窗口滞后。
+            if scrollDirection == .horizontal, !isApplyingProgrammaticPosition {
+                reportVisiblePage()
+            }
         }
 
         func scrollViewWillEndDragging(_ scrollView: UIScrollView,
@@ -1050,13 +1096,21 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate {
                 scheduleHideFloatingPageBadge()
-                finishVerticalUserInteraction()
+                if scrollDirection == .horizontal {
+                    reportVisiblePage()
+                } else {
+                    finishVerticalUserInteraction()
+                }
             }
         }
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             scheduleHideFloatingPageBadge()
-            finishVerticalUserInteraction()
+            if scrollDirection == .horizontal {
+                reportVisiblePage()
+            } else {
+                finishVerticalUserInteraction()
+            }
         }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {

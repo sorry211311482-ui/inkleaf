@@ -25,6 +25,10 @@ final class EditorModel {
     private(set) var isDirty = false
     /// 屏外页面的轻量预览图（按页缓存，数量有上限）。
     private(set) var previews: [UUID: UIImage] = [:]
+    /// 页面列表、元素、旋转或书签等结构发生变化时递增（用于 O(1) 缓存指纹与失效判断）。
+    private(set) var structureRevision: Int = 0
+    /// 任意页面内容（含笔迹更新）或结构变化时递增，替代 O(N) 的 `[Page]` 全量对比。
+    private(set) var contentRevision: Int = 0
 
     @ObservationIgnored private let store: NotebookStore
     @ObservationIgnored private let loadsLazily: Bool
@@ -34,6 +38,7 @@ final class EditorModel {
     @ObservationIgnored private var drawingLRU: [UUID] = []
     @ObservationIgnored private var previewLRU: [UUID] = []
     @ObservationIgnored private var pinnedPages: Set<UUID> = []
+    @ObservationIgnored private var loadingDrawingPages: Set<UUID> = []
     /// 回退页面只用于报告打开失败，不能编辑或持久化。
     let loadFailed: Bool
 
@@ -103,10 +108,45 @@ final class EditorModel {
         loadDrawing(pageID)
     }
 
+    /// 异步按需读取页面笔迹：无磁盘笔迹文件的空白/纯 PDF 页零 I/O 直接就绪，
+    /// 存在 `.drawing` 文件时放到后台解码，避免翻页时阻塞主线程。
+    func ensureDrawingLoadedAsync(_ pageID: UUID) {
+        guard !loadFailed, drawings[pageID] == nil, index(of: pageID) != nil else { return }
+        if !store.hasDrawingFile(pageID: pageID) {
+            drawings[pageID] = PKDrawing()
+            drawingBytes[pageID] = 1
+            touchDrawing(pageID)
+            evictDrawingsIfNeeded()
+            return
+        }
+        guard loadingDrawingPages.insert(pageID).inserted else { return }
+        let resolvedStore = store
+        Task { @MainActor [weak self] in
+            let loaded = await Task.detached(priority: .userInitiated) {
+                resolvedStore.loadDrawingWithByteCount(pageID: pageID)
+            }.value
+            guard let self else { return }
+            self.loadingDrawingPages.remove(pageID)
+            guard !self.loadFailed, self.drawings[pageID] == nil,
+                  self.index(of: pageID) != nil else { return }
+            self.drawings[pageID] = loaded.drawing
+            self.drawingBytes[pageID] = max(1, loaded.byteCount * 4)
+            self.touchDrawing(pageID)
+            self.evictDrawingsIfNeeded()
+        }
+    }
+
     private func loadDrawing(_ pageID: UUID) {
-        let drawing = store.loadDrawing(pageID: pageID)
-        drawings[pageID] = drawing
-        drawingBytes[pageID] = max(1, drawing.dataRepresentation().count * 4)
+        if !store.hasDrawingFile(pageID: pageID) {
+            drawings[pageID] = PKDrawing()
+            drawingBytes[pageID] = 1
+            touchDrawing(pageID)
+            evictDrawingsIfNeeded()
+            return
+        }
+        let loaded = store.loadDrawingWithByteCount(pageID: pageID)
+        drawings[pageID] = loaded.drawing
+        drawingBytes[pageID] = max(1, loaded.byteCount * 4)
         touchDrawing(pageID)
         evictDrawingsIfNeeded()
     }
@@ -138,12 +178,44 @@ final class EditorModel {
 
     /// 页面离开可视范围时缓存一张轻量预览图，避免回滚时重新挂载画布。
     func capturePreview(for pageID: UUID, pageSize: CGSize, scale: CGFloat = 0.35) {
-        guard let drawing = drawings[pageID], !drawing.bounds.isEmpty else {
-            previews[pageID] = nil
-            previewLRU.removeAll { $0 == pageID }
+        guard pageSize.width > 0, pageSize.height > 0,
+              let drawing = drawings[pageID], !drawing.bounds.isEmpty else {
+            if previews[pageID] != nil {
+                previews[pageID] = nil
+                previewLRU.removeAll { $0 == pageID }
+            }
             return
         }
         let image = drawing.literalImage(from: CGRect(origin: .zero, size: pageSize), scale: scale)
+        storePreview(image, for: pageID)
+    }
+
+    /// 异步渲染离屏笔迹预览图：无笔迹页面零开销立刻返回，有笔迹页面放到后台光栅化，
+    /// 避免翻页离开瞬间卡顿主线程。
+    func capturePreviewAsync(for pageID: UUID, pageSize: CGSize, scale: CGFloat = 0.35) {
+        guard pageSize.width > 0, pageSize.height > 0,
+              let drawing = drawings[pageID], !drawing.bounds.isEmpty else {
+            if previews[pageID] != nil {
+                previews[pageID] = nil
+                previewLRU.removeAll { $0 == pageID }
+            }
+            return
+        }
+        let capturedBounds = drawing.bounds
+        let rect = CGRect(origin: .zero, size: pageSize)
+        Task { @MainActor [weak self] in
+            let image = await Task.detached(priority: .utility) {
+                drawing.literalImage(from: rect, scale: scale)
+            }.value
+            guard let self, self.index(of: pageID) != nil else { return }
+            if let latest = self.drawings[pageID], latest.bounds != capturedBounds {
+                return
+            }
+            self.storePreview(image, for: pageID)
+        }
+    }
+
+    private func storePreview(_ image: UIImage, for pageID: UUID) {
         previews[pageID] = image
         previewLRU.removeAll { $0 == pageID }
         previewLRU.append(pageID)
@@ -290,22 +362,26 @@ final class EditorModel {
         }
         dirtyPages.insert(pageID)
         isDirty = true
+        contentRevision &+= 1
         scheduleSave()
     }
 
     /// 清空指定页的全部笔迹，并持久化到 `pages/<id>.drawing`。
     func clearPageInk(_ pageID: UUID) {
         guard !loadFailed, index(of: pageID) != nil else { return }
-        previews[pageID] = nil
-        previewLRU.removeAll { $0 == pageID }
+        if previews[pageID] != nil {
+            previews[pageID] = nil
+            previewLRU.removeAll { $0 == pageID }
+        }
         updateDrawing(PKDrawing(), pageID: pageID)
     }
 
     func setCurrentPage(_ pageID: UUID) {
         guard !loadFailed, currentPageID != pageID else { return }
+        // 不在此处修改 `@Observable document`，避免翻页时触发整棵编辑器视图第二次重算；
+        // `lastOpenedPageID` 会在 `saveNow()` 写盘时同步落入 `notebook.json`。
         currentPageID = pageID
-        document.lastOpenedPageID = pageID
-        scheduleSave()
+        scheduleSave(delayNanoseconds: 2_000_000_000)
     }
 
     // MARK: 书签
@@ -456,9 +532,8 @@ final class EditorModel {
             page.customAspectRatio = reference.effectiveAspectRatio
         }
         document.pages.insert(page, at: index)
-        let drawing = PKDrawing()
-        drawings[page.id] = drawing
-        drawingBytes[page.id] = max(1, drawing.dataRepresentation().count * 4)
+        drawings[page.id] = PKDrawing()
+        drawingBytes[page.id] = 1
         touchDrawing(page.id)
         currentPageID = page.id
         document.lastOpenedPageID = page.id
@@ -480,6 +555,7 @@ final class EditorModel {
         previews[pageID] = nil
         previewLRU.removeAll { $0 == pageID }
         pinnedPages.remove(pageID)
+        loadingDrawingPages.remove(pageID)
         try? FileManager.default.removeItem(at: resolvedStore.drawingURL(pageID: pageID))
         if currentPageID == pageID {
             currentPageID = document.pages[min(index, document.pages.count - 1)].id
@@ -543,14 +619,16 @@ final class EditorModel {
 
     private func markStructureChanged() {
         isDirty = true
+        structureRevision &+= 1
+        contentRevision &+= 1
         scheduleSave()
     }
 
-    /// 防抖：最后一次修改 1 秒后写盘。
-    private func scheduleSave() {
+    /// 防抖：最后一次修改后写盘。
+    private func scheduleSave(delayNanoseconds: UInt64 = 1_000_000_000) {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
             guard !Task.isCancelled else { return }
             self?.saveNow()
         }
@@ -561,8 +639,10 @@ final class EditorModel {
         saveTask?.cancel()
         saveTask = nil
         guard !loadFailed else { return }
+        var snapshot = document
+        snapshot.lastOpenedPageID = currentPageID ?? document.lastOpenedPageID
         do {
-            try store.save(document)
+            try store.save(snapshot)
             for pageID in dirtyPages {
                 try store.saveDrawing(drawing(for: pageID), pageID: pageID)
             }

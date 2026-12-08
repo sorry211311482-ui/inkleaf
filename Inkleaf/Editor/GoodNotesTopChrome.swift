@@ -178,14 +178,25 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             }
         }
         .background(alignment: .leading) {
-            if active && showsEditorActions, let pageNumber {
-                Text("\(pageNumber) / \(pageCount)")
-                    .font(.system(size: 1))
-                    .opacity(0.001)
-                    .frame(width: 1, height: 1)
-                    .allowsHitTesting(false)
-                    .accessibilityLabel("第 \(pageNumber) 页，共 \(pageCount) 页")
-                    .accessibilityIdentifier("editor.pageIndicator")
+            if active && showsEditorActions {
+                HStack(spacing: 0) {
+                    if let pageNumber {
+                        Text("\(pageNumber) / \(pageCount)")
+                            .font(.system(size: 1))
+                            .opacity(0.001)
+                            .frame(width: 1, height: 1)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("第 \(pageNumber) 页，共 \(pageCount) 页")
+                            .accessibilityIdentifier("editor.pageIndicator")
+                    }
+                    Text("\(Int((zoom * 100).rounded()))%")
+                        .font(.system(size: 1))
+                        .opacity(0.001)
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("缩放 \(Int((zoom * 100).rounded()))%")
+                        .accessibilityIdentifier("editor.zoom")
+                }
             }
         }
     }

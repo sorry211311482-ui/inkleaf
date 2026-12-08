@@ -1666,7 +1666,8 @@
       "切换到橡皮擦工具时，仅在悬停或主动擦除时显示橡皮擦预览圈；落笔切换或抬笔/切回画笔后立即隐藏不残留",
       "通过单元测试验证 PencilHoverPreviewPolicy 在各类笔种、橡皮擦、悬停与落笔状态下的显隐策略"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PencilHoverAndTouchTests 3/3 与全量 InkleafTests 267/267 通过；generic/platform=iOS 真机编译 0 错误 0 新增警告。物理 Apple Pencil 硬件悬停与落笔观感待真机最终确认。"
   },
   {
     "id": 141,
@@ -1677,7 +1678,8 @@
       "切换到顶栏「PDF 文字选择（A|）」工具时，编辑模式与阅读模式下均暂停单指滚动抢手势并禁掉底层笔迹拦截，手指和 Apple Pencil 均可直接拖选文字",
       "高倍率缩放（如 277%）下悬浮操作条按缩放反比保持清晰尺寸并钳制在当前可视视口内，点击「翻译 / 解释 / 问 AI」直接将选中句子送入右侧 AI 侧边栏"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PDFTextSelectionInteractionTests 16/16 通过；修复直拖刷新清空 directDragStart、长按坐标映射及 PDFTextSelectionGestureView.hitTest 遮挡悬浮操作条问题后，PDFTextSearchPerfUITests/testPDFTextSelectionAndCopy 与 AISidebarUITests 3/3 全部通过并经模拟器实拍截图核验高亮、手柄与操作条完整可见。实体 iPad 手指长按与 Apple Pencil 并发手感待真机复核。"
   },
   {
     "id": 142,
@@ -1687,7 +1689,8 @@
       "核对编辑器顶栏第一行（Row 1）右上角不再显示暗淡拥挤的兼容小图标、页码和缩放百分比条",
       "Row 1 仿照 GoodNotes 仅保留左侧返回书架按钮与占满剩余宽度的宽敞均布笔记本标签页（带细分隔线、激活标签无缝衔接第二行皇家蓝与 ⌄/× 操作）"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：GoodNotesThreeTierBarUITests 5/5 通过（显式断言 Row 1 原红框冗余按钮不再存在、更多菜单中提供全屏专注模式入口），并经模拟器深色模式截图人工审图核验 Row 1 右上角彻底净化。"
   },
   {
     "id": 143,
@@ -1698,6 +1701,31 @@
       "重构 Row 3 悬浮二级属性条与左侧撤销/重做胶囊为等高精炼磨砂胶囊（统一圆角、轻盈留白与清晰色点选中环），打开 AI 侧边栏时仍舒展居中不显拥挤",
       "修复 AI 侧边栏深色模式下顶部模型下拉按钮与用户引用卡片对比度偏低问题，并修正快捷芯片条左侧裁切问题"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：AIMarkdownMathTests 17/17、GoodNotesThreeTierBarUITests 5/5、AISidebarUITests 3/3 全部通过；深色外观模拟器实拍截图人工核验 Row 2 冰白选中态、Row 3 烟熏磨砂胶囊及 AI 侧栏模型下拉/引用卡片高对比度与快捷芯片左侧零裁切。"
+  },
+  {
+    "id": 144,
+    "category": "PDF 阅读与排版",
+    "description": "修复 PDF 放大渲染 1:1 封顶造成的纸内假白边，并收紧横向翻页视口边距对齐 GoodNotes 满幅比例",
+    "steps": [
+      "替换 CGPDFPage.getDrawingTransform 的 1:1 缩放上限，统一由 PDFPageRenderer.drawingTransform 驱动页面绘制、链接热区、文字选区与导出，使 A4/Letter/B5 PDF 在大于原始点尺寸的画布上无损等比铺满纸面",
+      "收紧横向翻页视口上下左右外边距并让画布延伸至底部安全区边缘，使单页 PDF 面积与视觉留白比例对齐 GoodNotes",
+      "通过单元测试覆盖 0°/90°/180°/270° 旋转、非零 cropBox、2x 放大满幅绘制/链接/选区坐标一致性以及横向翻页紧凑尺寸"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PDFRenderingAndPerformanceTests 覆盖 16 种原生×额外旋转、非零 cropBox、A4 放大边缘像素满幅采样、链接/选区变换一致性与横向紧凑边距全部通过；PDFInsertAndLinksTests 6/6 与模拟器实拍截图核验 PDF 紧贴视口边距无假白边。"
+  },
+  {
+    "id": 145,
+    "category": "性能",
+    "description": "消除 PDF 导入后滑动切换页面的明显卡顿，实现预渲染底图缓存、链接缓存与无中断翻页",
+    "steps": [
+      "PDFDocumentCache 新增受控内存上限的屏幕适配高清页位图缓存与后台邻页（±2）预渲染；PDFPageView 在 100% 浏览时直接显示高清缓存位图（零闪白、避免 CATiledLayer 每页十余次瓦片重放），仅在放大 >1.05x 时叠加矢量瓦片层",
+      "为 PDFLinkExtractor 增加缓存并消除 O(注释×页数) 线性扫描，杜绝 SwiftUI body 在主线程反复解析 PDF 注释",
+      "解耦 EditorModel.currentPageID 与 @Observable document 写回、为无笔迹页跳过磁盘/重序列化开销、异步生成笔迹预览，并在横向单页滑动期间延迟非必要重树重建至减速结束，保持 120Hz 流畅翻页与 200 页内存预算"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PDFRenderingAndPerformanceTests 9/9、PDFCoreTests 10/10 与全量 InkleafTests 267/267 通过；PDFTextSearchPerfUITests 3/3（200 页 PDF 三次冷开 0.29–0.32s、20 次快滑峰值内存 132.6 MB、活动画布 3 个）与 ScrollDirectionUITests 1/1（横向逐页滑动与切回纵向）全部通过。真机 120Hz ProMotion 实际滑动手感待实体 iPad 确认。"
   }
 ]

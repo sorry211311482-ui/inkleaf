@@ -16,6 +16,15 @@ final class AISidebarUITests: XCTestCase {
         return app
     }
 
+    private func captureIfRequested(_ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["INKLEAF_SCREENSHOT_DIR"], !dir.isEmpty else {
+            return
+        }
+        let url = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("\(name).png")
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+    }
+
     private func openSeededPDF(pageCount: Int, in app: XCUIApplication) -> XCUIElement {
         let name = "PDF 性能测试 \(pageCount) 页"
         let cell = app.descendants(matching: .any)["library.notebook.\(name)"].firstMatch
@@ -29,7 +38,7 @@ final class AISidebarUITests: XCTestCase {
     @discardableResult
     private func selectPDFText(in app: XCUIApplication, page: XCUIElement) -> Bool {
         let frame = page.frame
-        let scale = min(1, min(frame.width / 595, frame.height / 842))
+        let scale = min(frame.width / 595, frame.height / 842)
         let marginX = (frame.width - 595 * scale) / 2
         let marginY = (frame.height - 842 * scale) / 2
         func coordinate(pdfX: CGFloat, pdfTopY: CGFloat) -> XCUICoordinate {
@@ -107,6 +116,8 @@ final class AISidebarUITests: XCTestCase {
         ], orientation: .landscapeLeft)
 
         let page = openSeededPDF(pageCount: 3, in: app)
+        Thread.sleep(forTimeInterval: 0.6)
+        captureIfRequested("01_pdf_edit_three_tiers_dark")
 
         // 进入阅读模式：常规编辑工具应禁用，但 PDF 划词与 AI 按钮均可用
         let readOnlyButton = app.buttons["editor.readOnlyToggle"]
@@ -126,6 +137,7 @@ final class AISidebarUITests: XCTestCase {
         XCTAssertTrue(selectPDFText(in: app, page: page), "阅读模式下划选 PDF 文字应弹出含翻译的操作条")
         XCTAssertTrue(app.buttons["pdfText.explain"].exists)
         XCTAssertTrue(app.buttons["pdfText.ask"].exists)
+        captureIfRequested("02_pdf_text_selection_bar")
 
         // 点击「翻译」自动打开右侧 AI 侧边栏并流式接收带公式回复
         app.buttons["pdfText.translate"].tap()
@@ -138,6 +150,7 @@ final class AISidebarUITests: XCTestCase {
 
         let copyLatexButton = app.buttons["复制 LaTeX 公式"].firstMatch
         XCTAssertTrue(copyLatexButton.waitForExistence(timeout: 5), "应原生渲染 LaTeX 块级公式卡片并提供复制 LaTeX 按钮")
+        captureIfRequested("03_pdf_ai_sidebar_dark")
 
         // 一键插为批注
         insertNoteButton.tap()

@@ -227,6 +227,7 @@ struct PDFTextSelectionView: View {
     @State private var longPressWordBounds: CGRect?
     @State private var draggingHandle: PDFSelectionHandleKind?
     @State private var directDragStart: CGPoint?
+    @State private var measuredActionBarSize: CGSize?
     @State private var showingCopied = false
     @State private var hideToastTask: Task<Void, Never>?
 
@@ -262,13 +263,9 @@ struct PDFTextSelectionView: View {
 
             if let centers = selectionHandleCenters {
                 selectionHandle(centers.start, kind: .start)
+                    .zIndex(5)
                 selectionHandle(centers.end, kind: .end)
-            }
-
-            if let center = actionBarCenter {
-                actionBar
-                    .scaleEffect(PDFSelectionOverlayLayout.actionBarScale(for: viewportZoom))
-                    .position(x: center.x, y: center.y)
+                    .zIndex(5)
             }
 
             if showingCopied {
@@ -289,6 +286,24 @@ struct PDFTextSelectionView: View {
         }
         .coordinateSpace(name: Self.selectionSpace)
         .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
+        .overlay(alignment: .topLeading) {
+            if let center = actionBarCenter {
+                actionBar
+                    .fixedSize()
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onAppear { updateMeasuredActionBarSize(proxy.size) }
+                                .onChange(of: proxy.size) { _, newSize in
+                                    updateMeasuredActionBarSize(newSize)
+                                }
+                        }
+                    )
+                    .scaleEffect(PDFSelectionOverlayLayout.actionBarScale(for: viewportZoom))
+                    .position(x: center.x, y: center.y)
+                    .zIndex(20)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pdfText.layer")
         .onDisappear {
@@ -302,7 +317,24 @@ struct PDFTextSelectionView: View {
     // MARK: 操作条
 
     private var estimatedActionBarSize: CGSize {
-        CGSize(width: onAIAction != nil ? 330 : 150, height: 38)
+        CGSize(width: onAIAction != nil ? 372 : 160, height: 38)
+    }
+
+    private var resolvedActionBarSize: CGSize {
+        if let measured = measuredActionBarSize, measured.width > 10, measured.height > 10 {
+            return measured
+        }
+        return estimatedActionBarSize
+    }
+
+    private func updateMeasuredActionBarSize(_ size: CGSize) {
+        guard size.width > 10, size.height > 10 else { return }
+        if let current = measuredActionBarSize,
+           abs(current.width - size.width) < 0.5,
+           abs(current.height - size.height) < 0.5 {
+            return
+        }
+        measuredActionBarSize = size
     }
 
     private var actionBarCenter: CGPoint? {
@@ -312,7 +344,7 @@ struct PDFTextSelectionView: View {
             pageSize: pageSize,
             visibleRegion: visibleRegion,
             zoom: viewportZoom,
-            barSize: estimatedActionBarSize
+            barSize: resolvedActionBarSize
         )
     }
 
@@ -337,6 +369,7 @@ struct PDFTextSelectionView: View {
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pdfText.copy")
@@ -351,6 +384,7 @@ struct PDFTextSelectionView: View {
                     .font(.footnote)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pdfText.clear")
@@ -379,6 +413,7 @@ struct PDFTextSelectionView: View {
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 7)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -465,10 +500,10 @@ struct PDFTextSelectionView: View {
         var rects = interactiveExclusionRects
         if let center = actionBarCenter {
             let size = PDFSelectionOverlayLayout.actionBarVisualSize(
-                barSize: estimatedActionBarSize, zoom: viewportZoom
+                barSize: resolvedActionBarSize, zoom: viewportZoom
             )
             rects.append(CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
-                                width: size.width, height: size.height).insetBy(dx: -8, dy: -8))
+                                width: size.width, height: size.height).insetBy(dx: -12, dy: -8))
         }
         if let centers = selectionHandleCenters {
             let radius = PDFSelectionOverlayLayout.handleTouchSize(for: viewportZoom) / 2 + 4
@@ -608,15 +643,13 @@ struct PDFTextSelectionView: View {
 
     // MARK: 坐标转换
 
-    /// 与 `PDFPageRenderer.draw` 相同：把裁剪框等比映射到页面矩形。
+    /// 与 `PDFPageRenderer.draw` 共用满幅等比映射，支持大于原始 PDF 点尺寸时无损放大。
     static func drawingTransform(for page: PDFPage, pageSize: CGSize,
                                  extraRotation: Int = 0) -> CGAffineTransform? {
-        guard pageSize.width > 0, pageSize.height > 0, let cgPage = page.pageRef else { return nil }
-        return cgPage.getDrawingTransform(
-            .cropBox,
-            rect: CGRect(origin: .zero, size: pageSize),
-            rotate: Int32(Page.normalizedRotation(extraRotation)),
-            preserveAspectRatio: true
+        PDFPageRenderer.drawingTransform(
+            for: page,
+            in: CGRect(origin: .zero, size: pageSize),
+            extraRotation: extraRotation
         )
     }
 
@@ -810,11 +843,15 @@ private final class PDFTextSelectionGestureView: UIView {
         return true
     }
 
-    /// 被动长按模式下永不让透明覆盖层参与命中测试：Pencil / 链接 / 滚动全部透传。
+    /// 被动长按模式下永不让透明覆盖层参与命中测试：Pencil / 链接 / 滚动全部透传；
+    /// 直接拖选模式下也必须对悬浮操作条与起止手柄区域透传，避免遮挡「翻译 / 解释 / 问 AI / 复制」按钮与手柄拖动。
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard interactionMode == .directDrag,
               isUserInteractionEnabled, !isHidden, alpha > 0.01,
               self.point(inside: point, with: event) else {
+            return nil
+        }
+        if exclusionRects.contains(where: { $0.contains(point) }) {
             return nil
         }
         if let touch = event?.allTouches?.first {

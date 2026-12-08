@@ -18,6 +18,7 @@ enum PDFPageRenderer {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
+        format.preferredRange = .standard
         return UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
             draw(
                 page: page,
@@ -29,10 +30,63 @@ enum PDFPageRenderer {
         }
     }
 
-    /// 把 PDF 页绘制到指定上下文的 `bounds` 中，等比居中并保留矢量信息。
+    /// 计算将 PDF 页（考虑 `.cropBox`、原生 `/Rotate` 与 `extraRotation`）等比铺满
+    /// `rect` 的完整仿射变换。
     ///
-    /// `CGPDFPage.getDrawingTransform` 会处理 `.cropBox` 与页面旋转，避免手动翻转
-    /// PDF 坐标系时出现上下颠倒或旋转页面被裁切的问题。
+    /// 与 `CGPDFPage.getDrawingTransform` 不同，这里**允许按比例放大超过 1:1**：
+    /// 在 iPad 宽屏、纵屏或导出高分辨率图像时，A4 / Letter / B5 PDF 会矢量无损地
+    /// 铺满整张白纸，不再被死锁在 1:1 而在纸张内部留出巨大假白边。
+    static func drawingTransform(
+        for page: PDFPage,
+        in rect: CGRect,
+        extraRotation: Int = 0
+    ) -> CGAffineTransform? {
+        guard rect.width > 0, rect.height > 0, let cgPage = page.pageRef else { return nil }
+        return drawingTransform(for: cgPage, in: rect, extraRotation: extraRotation)
+    }
+
+    static func drawingTransform(
+        for cgPage: CGPDFPage,
+        in rect: CGRect,
+        extraRotation: Int = 0
+    ) -> CGAffineTransform? {
+        guard rect.width > 0, rect.height > 0 else { return nil }
+        let cropBox = effectiveCropBox(of: cgPage)
+        guard !cropBox.isEmpty else { return nil }
+
+        let totalRotation = (((Int(cgPage.rotationAngle) + Page.normalizedRotation(extraRotation)) % 360) + 360) % 360
+        let rotationTransform: CGAffineTransform
+        let rotatedSize: CGSize
+        switch totalRotation {
+        case 90:
+            rotationTransform = CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)
+            rotatedSize = CGSize(width: cropBox.height, height: cropBox.width)
+        case 180:
+            rotationTransform = CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)
+            rotatedSize = cropBox.size
+        case 270:
+            rotationTransform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)
+            rotatedSize = CGSize(width: cropBox.height, height: cropBox.width)
+        default:
+            rotationTransform = .identity
+            rotatedSize = cropBox.size
+        }
+        guard rotatedSize.width > 0, rotatedSize.height > 0 else { return nil }
+
+        let scale = min(rect.width / rotatedSize.width, rect.height / rotatedSize.height)
+        return CGAffineTransform(translationX: -cropBox.midX, y: -cropBox.midY)
+            .concatenating(rotationTransform)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: rect.midX, y: rect.midY))
+    }
+
+    private static func effectiveCropBox(of cgPage: CGPDFPage) -> CGRect {
+        let crop = cgPage.getBoxRect(.cropBox)
+        if !crop.isEmpty { return crop }
+        return cgPage.getBoxRect(.mediaBox)
+    }
+
+    /// 把 PDF 页绘制到指定上下文的 `bounds` 中，等比铺满居中并保留矢量信息。
     static func draw(
         page: PDFPage,
         in context: CGContext,
@@ -53,10 +107,13 @@ enum PDFPageRenderer {
         context.translateBy(x: bounds.minX, y: bounds.maxY)
         context.scaleBy(x: 1, y: -1)
         let pageRect = CGRect(origin: .zero, size: bounds.size)
-        context.concatenate(
-            cgPage.getDrawingTransform(.cropBox, rect: pageRect, rotate: Int32(extraRotation),
-                                       preserveAspectRatio: true)
-        )
+        if let transform = drawingTransform(for: cgPage, in: pageRect, extraRotation: extraRotation) {
+            context.concatenate(transform)
+            let cropBox = effectiveCropBox(of: cgPage)
+            if !cropBox.isEmpty {
+                context.clip(to: cropBox)
+            }
+        }
         context.interpolationQuality = .high
         context.setShouldAntialias(true)
         context.setAllowsAntialiasing(true)
@@ -67,64 +124,114 @@ enum PDFPageRenderer {
 
 // MARK: - 活跃页的矢量背景
 
-/// SwiftUI 中的 PDF 矢量背景。
+/// SwiftUI 中的 PDF 页面背景。
 ///
-/// 底层使用 `CATiledLayer` 分块绘制：`EditorViewport` 把整本笔记放大到 400% 时，
-/// 图层会按当前缩放倍率重新栅格化矢量文字与图形，而不是把 100% 位图放大。
+/// 采用「高清位图底图 + 高缩放矢量瓦片叠加」双层架构：
+/// - 100% 浏览与滑动翻页时直接命中 `PDFDocumentCache` 的屏幕适配高清位图，
+///   彻底避免每翻一页触发 `CATiledLayer` 十余次 512×512 瓦片重绘造成的掉帧与闪白；
+/// - 放大超过 `1.05x` 时叠加 `CATiledLayer` 矢量瓦片，保证 400% 下文字与公式依旧矢量锐利，
+///   同时底图在下方托底，缩放切换全程零白屏。
 struct PDFPageView: UIViewRepresentable {
     let url: URL
     let pageIndex: Int
-    /// 当前编辑器缩放倍率（1...4）。变化时主动让瓦片重绘。
+    /// 当前编辑器缩放倍率（1...4）。超过 1.05 时启用矢量瓦片叠加层。
     var zoom: CGFloat = 1
     /// 首页配置完成时记录 `-perfProbe` 打开耗时，写入 accessibilityValue。
     var reportOpenTiming: Bool = false
     /// 页面旋转角度（0/90/180/270），与 PDF 内容一起旋转。
     var extraRotation: Int = 0
+    /// 期望显示点尺寸；传入后首帧即可在 layoutSubviews 前命中预渲染缓存。
+    var pageSize: CGSize? = nil
 
     func makeUIView(context: Context) -> TiledPDFView {
         TiledPDFView()
     }
 
     func updateUIView(_ view: TiledPDFView, context: Context) {
-        view.configure(url: url, pageIndex: pageIndex, zoom: zoom,
-                       reportOpenTiming: reportOpenTiming, extraRotation: extraRotation)
+        view.configure(
+            url: url,
+            pageIndex: pageIndex,
+            zoom: zoom,
+            reportOpenTiming: reportOpenTiming,
+            extraRotation: extraRotation,
+            expectedSize: pageSize
+        )
     }
 
     final class TiledPDFView: UIView {
+        static let tiledZoomThreshold: CGFloat = 1.05
+
+        private let baseImageView = UIImageView()
+        private let tiledOverlayView = TiledOverlayView()
+
+        /// 供测试核对的高缩放矢量瓦片图层。
+        var vectorTiledLayer: PDFTiledLayer { tiledOverlayView.tiledLayer }
+        /// 供测试核对 100% 浏览时瓦片层是否隐藏（仅放大 >1.05x 时激活）。
+        var isTiledOverlayHidden: Bool { tiledOverlayView.isHidden }
+
         private var configuredURL: URL?
         private var configuredPageIndex = -1
         private var configuredZoom: CGFloat = 0
         private var configuredExtraRotation = 0
+        private var expectedSize: CGSize?
+        private var renderedTargetSize: CGSize = .zero
+        private var renderedDisplayScale: CGFloat = 0
+        private var pendingLoadToken: UUID?
         private var document: PDFDocument?
-
-        override class var layerClass: AnyClass { PDFTiledLayer.self }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             isUserInteractionEnabled = false
             isOpaque = true
             backgroundColor = .white
-            if let tiled = layer as? PDFTiledLayer {
-                tiled.tileSize = CGSize(width: 512, height: 512)
-                tiled.levelsOfDetail = 4
-                tiled.levelsOfDetailBias = 3
-                tiled.contentsScale = UIScreen.main.scale
-                tiled.isOpaque = true
-                tiled.backgroundColor = UIColor.white.cgColor
-            }
+
+            baseImageView.frame = bounds
+            baseImageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            baseImageView.contentMode = .scaleAspectFit
+            baseImageView.isOpaque = true
+            baseImageView.backgroundColor = .white
+            baseImageView.isUserInteractionEnabled = false
+            addSubview(baseImageView)
+
+            tiledOverlayView.frame = bounds
+            tiledOverlayView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            tiledOverlayView.isHidden = true
+            addSubview(tiledOverlayView)
+        }
+
+        deinit {
+            PDFDocumentCache.shared.cancelPageImageLoad(pendingLoadToken)
         }
 
         required init?(coder: NSCoder) { nil }
 
-        func configure(url: URL, pageIndex: Int, zoom: CGFloat, reportOpenTiming: Bool,
-                       extraRotation: Int) {
-            guard let tiled = layer as? PDFTiledLayer else { return }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            baseImageView.frame = bounds
+            tiledOverlayView.frame = bounds
+            refreshBaseImageIfNeeded(force: false)
+        }
 
-            if configuredURL != url || configuredPageIndex != pageIndex {
+        func configure(
+            url: URL,
+            pageIndex: Int,
+            zoom: CGFloat,
+            reportOpenTiming: Bool,
+            extraRotation: Int,
+            expectedSize: CGSize? = nil
+        ) {
+            let pageChanged = configuredURL != url || configuredPageIndex != pageIndex
+            let normalizedRotation = Page.normalizedRotation(extraRotation)
+            let rotationChanged = normalizedRotation != configuredExtraRotation
+            self.expectedSize = expectedSize
+
+            if pageChanged {
+                PDFDocumentCache.shared.cancelPageImageLoad(pendingLoadToken)
+                pendingLoadToken = nil
                 configuredURL = url
                 configuredPageIndex = pageIndex
+                renderedTargetSize = .zero
                 document = PDFDocumentCache.shared.document(at: url)
-                tiled.page = document?.page(at: pageIndex)
                 accessibilityIdentifier = "editor.pdf.page.\(pageIndex + 1)"
                 accessibilityLabel = "PDF 第 \(pageIndex + 1) 页"
                 isAccessibilityElement = true
@@ -133,24 +240,156 @@ struct PDFPageView: UIViewRepresentable {
                 }
             }
 
-            let normalizedRotation = Page.normalizedRotation(extraRotation)
-            if normalizedRotation != configuredExtraRotation {
+            if rotationChanged {
+                PDFDocumentCache.shared.cancelPageImageLoad(pendingLoadToken)
+                pendingLoadToken = nil
                 configuredExtraRotation = normalizedRotation
-                tiled.extraRotation = normalizedRotation
+                renderedTargetSize = .zero
             }
 
-            if abs(zoom - configuredZoom) > 0.01 {
+            refreshBaseImageIfNeeded(force: pageChanged || rotationChanged)
+
+            let scale = resolvedDisplayScale
+            let needsTiledOverlay = zoom > Self.tiledZoomThreshold
+            let tiled = tiledOverlayView.tiledLayer
+
+            if needsTiledOverlay {
+                let wasHidden = tiledOverlayView.isHidden
+                tiledOverlayView.isHidden = false
+                if pageChanged || wasHidden || tiled.page == nil {
+                    tiled.page = document?.page(at: pageIndex)
+                }
+                if rotationChanged || tiled.extraRotation != normalizedRotation {
+                    tiled.extraRotation = normalizedRotation
+                }
+                if tiled.contentsScale != scale {
+                    tiled.contentsScale = scale
+                    tiled.setNeedsDisplay()
+                }
+                if abs(zoom - configuredZoom) > 0.01 || wasHidden {
+                    configuredZoom = zoom
+                    // 缩放结束后强制重新栅格化，保证 400% 下按新倍率取用矢量瓦片。
+                    tiled.setNeedsDisplay()
+                }
+            } else {
                 configuredZoom = zoom
-                // 缩放结束后强制重新栅格化，保证 400% 下按新倍率取用矢量瓦片。
-                tiled.setNeedsDisplay()
-            }
-
-            let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : UIScreen.main.scale
-            if tiled.contentsScale != scale {
-                tiled.contentsScale = scale
-                tiled.setNeedsDisplay()
+                if !tiledOverlayView.isHidden {
+                    tiledOverlayView.isHidden = true
+                }
+                if tiled.page != nil {
+                    tiled.page = nil
+                    tiled.contents = nil
+                }
             }
         }
+
+        private var resolvedDisplayScale: CGFloat {
+            traitCollection.displayScale > 0 ? traitCollection.displayScale : UIScreen.main.scale
+        }
+
+        private var resolvedTargetSize: CGSize {
+            if bounds.width > 1, bounds.height > 1 {
+                return bounds.size
+            }
+            if let expectedSize, expectedSize.width > 1, expectedSize.height > 1 {
+                return expectedSize
+            }
+            return .zero
+        }
+
+        private func refreshBaseImageIfNeeded(force: Bool) {
+            guard let url = configuredURL, configuredPageIndex >= 0 else { return }
+            let targetSize = resolvedTargetSize
+            guard targetSize.width > 1, targetSize.height > 1 else { return }
+            let scale = resolvedDisplayScale
+            let sizeChanged = abs(targetSize.width - renderedTargetSize.width) > 1
+                || abs(targetSize.height - renderedTargetSize.height) > 1
+                || abs(scale - renderedDisplayScale) > 0.01
+            guard force || sizeChanged || baseImageView.image == nil else { return }
+
+            let rotation = configuredExtraRotation
+            if let exact = PDFDocumentCache.shared.cachedPageImage(
+                for: url,
+                pageIndex: configuredPageIndex,
+                size: targetSize,
+                scale: scale,
+                extraRotation: rotation
+            ) {
+                PDFDocumentCache.shared.cancelPageImageLoad(pendingLoadToken)
+                pendingLoadToken = nil
+                baseImageView.image = exact
+                renderedTargetSize = targetSize
+                renderedDisplayScale = scale
+                return
+            }
+
+            // 未精确命中时先用同页任意已缓存位图或缩略图兜底，避免尺寸微调或翻页时闪白。
+            let thumbSize = PDFThumbnailView.thumbnailSize(for: targetSize)
+            if let fallback = PDFDocumentCache.shared.cachedAnyPageImage(
+                for: url,
+                pageIndex: configuredPageIndex,
+                extraRotation: rotation
+            ) ?? PDFDocumentCache.shared.cachedThumbnail(
+                for: url,
+                pageIndex: configuredPageIndex,
+                size: thumbSize,
+                extraRotation: rotation
+            ) {
+                baseImageView.image = fallback
+            } else if force {
+                baseImageView.image = nil
+            }
+
+            PDFDocumentCache.shared.cancelPageImageLoad(pendingLoadToken)
+            let expectedURL = url
+            let expectedPageIndex = configuredPageIndex
+            let expectedRotation = rotation
+            renderedTargetSize = targetSize
+            renderedDisplayScale = scale
+
+            pendingLoadToken = PDFDocumentCache.shared.loadPageImage(
+                for: expectedURL,
+                pageIndex: expectedPageIndex,
+                size: targetSize,
+                scale: scale,
+                extraRotation: expectedRotation
+            ) { [weak self] image in
+                guard let self,
+                      self.configuredURL == expectedURL,
+                      self.configuredPageIndex == expectedPageIndex,
+                      self.configuredExtraRotation == expectedRotation
+                else { return }
+                self.pendingLoadToken = nil
+                if let image {
+                    self.baseImageView.image = image
+                }
+            }
+        }
+    }
+
+    /// 仅在高缩放时显示的透明瓦片覆盖视图，底层直接承接 `PDFTiledLayer`。
+    private final class TiledOverlayView: UIView {
+        override class var layerClass: AnyClass { PDFTiledLayer.self }
+
+        var tiledLayer: PDFTiledLayer {
+            layer as! PDFTiledLayer
+        }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            isOpaque = false
+            backgroundColor = .clear
+            let tiled = tiledLayer
+            tiled.tileSize = CGSize(width: 512, height: 512)
+            tiled.levelsOfDetail = 4
+            tiled.levelsOfDetailBias = 3
+            tiled.contentsScale = UIScreen.main.scale
+            tiled.isOpaque = false
+            tiled.backgroundColor = UIColor.clear.cgColor
+        }
+
+        required init?(coder: NSCoder) { nil }
     }
 
     /// 以 PDF 坐标系绘制某个瓦片；颜色与页面读写在锁内取快照，避免后台绘制线程竞争。
@@ -214,12 +453,18 @@ struct PDFThumbnailView: View {
     }
 
     var body: some View {
-        let image = rendered ?? PDFDocumentCache.shared.cachedThumbnail(
-            for: url,
-            pageIndex: pageIndex,
-            size: targetSize,
-            extraRotation: normalizedRotation
-        )
+        let image = rendered
+            ?? PDFDocumentCache.shared.cachedAnyPageImage(
+                for: url,
+                pageIndex: pageIndex,
+                extraRotation: normalizedRotation
+            )
+            ?? PDFDocumentCache.shared.cachedThumbnail(
+                for: url,
+                pageIndex: pageIndex,
+                size: targetSize,
+                extraRotation: normalizedRotation
+            )
         Group {
             if let image {
                 Image(uiImage: image)
@@ -232,6 +477,14 @@ struct PDFThumbnailView: View {
             }
         }
         .task(id: taskKey) {
+            if let cachedPage = PDFDocumentCache.shared.cachedAnyPageImage(
+                for: url,
+                pageIndex: pageIndex,
+                extraRotation: normalizedRotation
+            ) {
+                rendered = cachedPage
+                return
+            }
             if let cached = PDFDocumentCache.shared.cachedThumbnail(
                 for: url,
                 pageIndex: pageIndex,
