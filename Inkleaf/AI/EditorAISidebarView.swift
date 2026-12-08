@@ -50,15 +50,45 @@ struct EditorAISidebarView: View {
     private var sidebarBackground: Color {
         Color(uiColor: UIColor { traits in
             traits.userInterfaceStyle == .dark
-                ? UIColor(red: 0.105, green: 0.112, blue: 0.12, alpha: 1)
-                : UIColor(red: 0.965, green: 0.963, blue: 0.955, alpha: 1)
+                ? UIColor(red: 0.098, green: 0.106, blue: 0.122, alpha: 1)
+                : UIColor(red: 0.965, green: 0.967, blue: 0.974, alpha: 1)
         })
     }
 
     private var cardSurface: Color {
         colorScheme == .dark
-            ? Color(uiColor: UIColor(red: 0.145, green: 0.152, blue: 0.165, alpha: 1))
+            ? Color(uiColor: UIColor(red: 0.137, green: 0.149, blue: 0.172, alpha: 1))
             : Color(uiColor: .systemBackground)
+    }
+
+    /// 自适应强调色：深色模式下使用与顶栏皇家蓝呼应的高对比柔和天蓝，浅色模式下使用沉稳蓝青。
+    private var sidebarAccent: Color {
+        colorScheme == .dark
+            ? Color(red: 0.45, green: 0.74, blue: 0.99)
+            : Color(red: 0.15, green: 0.42, blue: 0.72)
+    }
+
+    /// 实心强调按钮背景色（搭配纯白前景保持高对比度）。
+    private var primaryButtonFill: Color {
+        colorScheme == .dark
+            ? Color(red: 0.25, green: 0.55, blue: 0.92)
+            : Color(red: 0.15, green: 0.42, blue: 0.72)
+    }
+
+    private var hairlineDivider: Color {
+        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
+    }
+
+    private var primaryText: Color {
+        colorScheme == .dark ? Color.white.opacity(0.92) : Color.primary
+    }
+
+    private var headerIconBackground: Color {
+        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
+    }
+
+    private var headerIconBorder: Color {
+        colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.06)
     }
 
     // MARK: - Body
@@ -69,7 +99,9 @@ struct EditorAISidebarView: View {
             quickActionBar
                 .padding(.bottom, 8)
 
-            Divider().opacity(0.5)
+            Rectangle()
+                .fill(hairlineDivider)
+                .frame(height: 0.5)
 
             messageArea
 
@@ -79,20 +111,22 @@ struct EditorAISidebarView: View {
                     .padding(.bottom, 6)
             }
 
-            Divider().opacity(0.5)
+            Rectangle()
+                .fill(hairlineDivider)
+                .frame(height: 0.5)
 
             composerArea
         }
         .background(sidebarBackground)
         .overlay(alignment: .leading) {
             Rectangle()
-                .fill(Color.primary.opacity(0.14))
+                .fill(colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.10))
                 .frame(width: 0.5)
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .leading) {
             LinearGradient(
-                colors: [Color.black.opacity(0.06), Color.clear],
+                colors: [Color.black.opacity(colorScheme == .dark ? 0.14 : 0.05), Color.clear],
                 startPoint: .leading,
                 endPoint: .trailing
             )
@@ -112,7 +146,7 @@ struct EditorAISidebarView: View {
     // MARK: - 顶部控制栏
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             modelQuickSwitchMenu
 
             Spacer(minLength: 4)
@@ -124,9 +158,10 @@ struct EditorAISidebarView: View {
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 28, height: 28)
-                    .background(Color.primary.opacity(0.06), in: Circle())
+                    .foregroundStyle(primaryText)
+                    .frame(width: 29, height: 29)
+                    .background(headerIconBackground, in: Circle())
+                    .overlay(Circle().strokeBorder(headerIconBorder, lineWidth: 0.6))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("AI 助手设置")
@@ -135,9 +170,10 @@ struct EditorAISidebarView: View {
             Button(action: callbacks.onCloseSidebar) {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 28, height: 28)
-                    .background(Color.primary.opacity(0.06), in: Circle())
+                    .foregroundStyle(primaryText)
+                    .frame(width: 29, height: 29)
+                    .background(headerIconBackground, in: Circle())
+                    .overlay(Circle().strokeBorder(headerIconBorder, lineWidth: 0.6))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("关闭 AI 侧边栏")
@@ -190,25 +226,39 @@ struct EditorAISidebarView: View {
                 Label("AI 助手设置…", systemImage: "slider.horizontal.3")
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: controller.configuration.provider.systemImage)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(needsAPIKeySetup
+                          ? Color.orange
+                          : Color(red: 0.30, green: 0.84, blue: 0.58))
+                    .frame(width: 7, height: 7)
 
                 Text(Self.compactModelName(controller.configuration.model))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(primaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.62) : Color.secondary)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(Color.primary.opacity(0.065), in: Capsule())
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .background(
+                colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09),
+                        lineWidth: 0.75
+                    )
+            }
         }
+        .buttonStyle(.plain)
+        .tint(primaryText)
         .accessibilityLabel("切换模型，当前为 \(Self.compactModelName(controller.configuration.model))")
         .accessibilityIdentifier("aiSidebar.modelMenu")
     }
@@ -268,10 +318,13 @@ struct EditorAISidebarView: View {
         } label: {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 28, height: 28)
-                .background(Color.primary.opacity(0.06), in: Circle())
+                .foregroundStyle(primaryText)
+                .frame(width: 29, height: 29)
+                .background(headerIconBackground, in: Circle())
+                .overlay(Circle().strokeBorder(headerIconBorder, lineWidth: 0.6))
         }
+        .buttonStyle(.plain)
+        .tint(primaryText)
         .accessibilityLabel("会话管理")
         .accessibilityIdentifier("aiSidebar.sessionsMenu")
     }
@@ -280,7 +333,7 @@ struct EditorAISidebarView: View {
 
     private var quickActionBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
+            HStack(spacing: 5.5) {
                 quickChip(
                     title: "翻译本页",
                     systemImage: AIQuickAction.translatePage.systemImage,
@@ -325,6 +378,9 @@ struct EditorAISidebarView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 2)
         }
+        .defaultScrollAnchor(.leading)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func quickChip(
@@ -337,32 +393,36 @@ struct EditorAISidebarView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 if isLoading {
                     ProgressView()
                         .controlSize(.mini)
                 } else {
                     Image(systemName: systemImage)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                 }
                 Text(title)
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isHighlighted ? Color.accentColor : Color.primary)
-            .padding(.horizontal, 10)
+            .fixedSize()
+            .foregroundStyle(isHighlighted ? sidebarAccent : (colorScheme == .dark ? Color.white.opacity(0.88) : Color.primary))
+            .padding(.horizontal, 8.5)
             .padding(.vertical, 6)
             .background(
                 isHighlighted
-                    ? Color.accentColor.opacity(0.14)
-                    : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055),
+                    ? sidebarAccent.opacity(colorScheme == .dark ? 0.18 : 0.12)
+                    : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.045)),
                 in: Capsule()
             )
             .overlay {
-                if isHighlighted {
-                    Capsule()
-                        .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 0.75)
-                }
+                Capsule()
+                    .strokeBorder(
+                        isHighlighted
+                            ? sidebarAccent.opacity(0.45)
+                            : (colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07)),
+                        lineWidth: 0.65
+                    )
             }
         }
         .buttonStyle(.plain)
@@ -443,11 +503,11 @@ struct EditorAISidebarView: View {
             HStack(spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.14))
+                        .fill(sidebarAccent.opacity(0.16))
                         .frame(width: 42, height: 42)
                     Image(systemName: "sparkles")
                         .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(sidebarAccent)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -487,7 +547,7 @@ struct EditorAISidebarView: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("aiSidebar.openSettings")
@@ -496,7 +556,7 @@ struct EditorAISidebarView: View {
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+                .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08), lineWidth: 0.75)
         }
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.04), radius: 6, y: 2)
         .padding(.top, 8)
@@ -518,11 +578,11 @@ struct EditorAISidebarView: View {
             VStack(spacing: 8) {
                 ZStack {
                     Circle()
-                        .fill(Color.accentColor.opacity(0.13))
+                        .fill(sidebarAccent.opacity(0.15))
                         .frame(width: 44, height: 44)
                     Image(systemName: "sparkles")
                         .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(sidebarAccent)
                 }
 
                 Text("随时为你解答与整理笔记")
@@ -586,9 +646,9 @@ struct EditorAISidebarView: View {
             HStack(spacing: 10) {
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(sidebarAccent)
                     .frame(width: 30, height: 30)
-                    .background(Color.accentColor.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(sidebarAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -612,7 +672,7 @@ struct EditorAISidebarView: View {
             .background(cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07), lineWidth: 0.75)
             }
         }
         .buttonStyle(.plain)
@@ -630,6 +690,7 @@ struct EditorAISidebarView: View {
                 message: message,
                 fallbackModelName: controller.configuration.model,
                 cardSurface: cardSurface,
+                accentColor: sidebarAccent,
                 isStreaming: controller.isStreaming,
                 onInsertNote: { callbacks.onInsertTextNote(message.content) },
                 onInsertFlashcard: {
@@ -647,45 +708,52 @@ struct EditorAISidebarView: View {
         HStack {
             Spacer(minLength: 28)
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 8) {
                 if let quote = message.quote {
-                    HStack(alignment: .top, spacing: 7) {
+                    HStack(alignment: .top, spacing: 8) {
                         RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                            .fill(Color.accentColor)
+                            .fill(sidebarAccent)
                             .frame(width: 2.5)
 
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(quote.sourceBadge)
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.84) : sidebarAccent)
                             Text(quote.compactPreview)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.76) : Color.secondary)
                                 .lineLimit(2)
                         }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045),
+                        colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                     )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06),
+                                lineWidth: 0.5
+                            )
+                    }
                 }
 
                 if message.hasImageAttachment {
                     Label("已附带页面截图", systemImage: "photo.fill")
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(sidebarAccent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        .background(sidebarAccent.opacity(colorScheme == .dark ? 0.16 : 0.12), in: Capsule())
                 }
 
                 if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(message.content)
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.94) : Color.primary)
                         .lineSpacing(3)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -694,12 +762,19 @@ struct EditorAISidebarView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
-                Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.12),
+                colorScheme == .dark
+                    ? Color(red: 0.19, green: 0.25, blue: 0.36).opacity(0.54)
+                    : Color(red: 0.15, green: 0.42, blue: 0.72).opacity(0.09),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.18), lineWidth: 0.75)
+                    .strokeBorder(
+                        colorScheme == .dark
+                            ? Color(red: 0.45, green: 0.72, blue: 1.0).opacity(0.24)
+                            : Color(red: 0.15, green: 0.42, blue: 0.72).opacity(0.18),
+                        lineWidth: 0.75
+                    )
             }
         }
     }
@@ -711,20 +786,20 @@ struct EditorAISidebarView: View {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(sidebarAccent)
                 Text(Self.compactModelName(controller.configuration.model))
                     .font(.caption2.weight(.semibold).monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.68) : Color.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                AIStreamingDotsView()
+                AIStreamingDotsView(accentColor: sidebarAccent)
             }
 
             if controller.streamingContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 AIStreamingSkeletonView()
             } else {
                 AIMarkdownMathView(controller.streamingContent, fontSize: 14.5)
-                AIStreamingCursorView()
+                AIStreamingCursorView(accentColor: sidebarAccent)
             }
         }
         .padding(12)
@@ -732,7 +807,7 @@ struct EditorAISidebarView: View {
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.9)
+                .strokeBorder(sidebarAccent.opacity(0.32), lineWidth: 0.9)
         }
     }
 
@@ -809,7 +884,7 @@ struct EditorAISidebarView: View {
         HStack(spacing: 6) {
             Image(systemName: "info.circle.fill")
                 .font(.caption)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(sidebarAccent)
             Text(text)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -843,7 +918,9 @@ struct EditorAISidebarView: View {
                         } else {
                             Image(systemName: controller.pendingImage != nil ? "photo.fill" : "camera.viewfinder")
                                 .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(controller.pendingImage != nil ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(controller.pendingImage != nil
+                                                 ? sidebarAccent
+                                                 : (colorScheme == .dark ? Color.white.opacity(0.62) : Color.secondary))
                         }
                     }
                     .frame(width: 30, height: 32)
@@ -880,10 +957,12 @@ struct EditorAISidebarView: View {
                     } label: {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(canSend ? Color.white : Color.secondary)
+                            .foregroundStyle(canSend ? Color.white : (colorScheme == .dark ? Color.white.opacity(0.42) : Color.secondary))
                             .frame(width: 32, height: 32)
                             .background(
-                                canSend ? Color.accentColor : Color.primary.opacity(0.09),
+                                canSend
+                                    ? primaryButtonFill
+                                    : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08)),
                                 in: Circle()
                             )
                     }
@@ -898,7 +977,7 @@ struct EditorAISidebarView: View {
             .background(cardSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.10), lineWidth: 0.75)
             }
         }
         .padding(.horizontal, 12)
@@ -908,16 +987,16 @@ struct EditorAISidebarView: View {
     private func pendingQuoteCard(_ quote: AIQuoteContext) -> some View {
         HStack(alignment: .top, spacing: 8) {
             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(Color.accentColor)
-                .frame(width: 3)
+                .fill(sidebarAccent)
+                .frame(width: 2.5)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(quote.sourceBadge)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.84) : sidebarAccent)
                 Text(quote.compactPreview)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.74) : Color.secondary)
                     .lineLimit(2)
             }
 
@@ -928,9 +1007,9 @@ struct EditorAISidebarView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.72) : Color.secondary)
                     .frame(width: 22, height: 22)
-                    .background(Color.primary.opacity(0.06), in: Circle())
+                    .background(Color.primary.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("移除引用")
@@ -941,7 +1020,7 @@ struct EditorAISidebarView: View {
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 0.75)
+                .strokeBorder(sidebarAccent.opacity(0.30), lineWidth: 0.75)
         }
     }
 
@@ -960,10 +1039,10 @@ struct EditorAISidebarView: View {
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.12))
+                        .fill(sidebarAccent.opacity(0.14))
                         .frame(width: 42, height: 42)
                     Image(systemName: "photo")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(sidebarAccent)
                 }
             }
 
@@ -996,7 +1075,7 @@ struct EditorAISidebarView: View {
         .background(cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 0.75)
+                .strokeBorder(sidebarAccent.opacity(0.30), lineWidth: 0.75)
         }
     }
 
@@ -1068,11 +1147,13 @@ private struct AIAssistantMessageCard: View {
     let message: AIMessage
     let fallbackModelName: String
     let cardSurface: Color
+    let accentColor: Color
     let isStreaming: Bool
     let onInsertNote: () -> Bool
     let onInsertFlashcard: () -> Bool
     let onRegenerate: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var copyFeedback = false
     @State private var noteFeedback: ActionFeedback = .idle
     @State private var flashcardFeedback: ActionFeedback = .idle
@@ -1087,16 +1168,20 @@ private struct AIAssistantMessageCard: View {
         EditorAISidebarView.compactModelName(message.modelName ?? fallbackModelName)
     }
 
+    private var neutralActionTint: Color {
+        colorScheme == .dark ? Color.white.opacity(0.76) : Color.secondary
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: message.isError ? "exclamationmark.circle.fill" : "sparkles")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(message.isError ? Color.red : Color.accentColor)
+                    .foregroundStyle(message.isError ? Color.red : accentColor)
 
                 Text(modelBadgeText)
                     .font(.caption2.weight(.semibold).monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.68) : Color.secondary)
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
@@ -1112,7 +1197,9 @@ private struct AIAssistantMessageCard: View {
                 AIMarkdownMathView(message.content, fontSize: 14.5)
             }
 
-            Divider().opacity(0.45)
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
+                .frame(height: 0.5)
 
             actionBar
         }
@@ -1122,7 +1209,9 @@ private struct AIAssistantMessageCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .strokeBorder(
-                    message.isError ? Color.red.opacity(0.28) : Color.primary.opacity(0.09),
+                    message.isError
+                        ? Color.red.opacity(0.28)
+                        : (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08)),
                     lineWidth: 0.75
                 )
         }
@@ -1134,7 +1223,7 @@ private struct AIAssistantMessageCard: View {
                 messageActionButton(
                     title: copyFeedback ? "已复制" : "复制",
                     systemImage: copyFeedback ? "checkmark" : "doc.on.doc",
-                    tint: copyFeedback ? .green : .secondary,
+                    tint: copyFeedback ? .green : neutralActionTint,
                     identifier: "aiMessage.copy"
                 ) {
                     UIPasteboard.general.string = message.content
@@ -1164,7 +1253,7 @@ private struct AIAssistantMessageCard: View {
                 messageActionButton(
                     title: "重新生成",
                     systemImage: "arrow.clockwise",
-                    tint: .secondary,
+                    tint: neutralActionTint,
                     identifier: "aiMessage.regenerate"
                 ) {
                     onRegenerate()
@@ -1209,7 +1298,7 @@ private struct AIAssistantMessageCard: View {
 
     private func feedbackTint(_ state: ActionFeedback) -> Color {
         switch state {
-        case .idle: return .secondary
+        case .idle: return neutralActionTint
         case .success: return .green
         case .unavailable: return .orange
         }
@@ -1233,7 +1322,10 @@ private struct AIAssistantMessageCard: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(Color.primary.opacity(0.055), in: Capsule())
+            .background(
+                colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.05),
+                in: Capsule()
+            )
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -1270,13 +1362,14 @@ private struct AIAssistantMessageCard: View {
 // MARK: - 流式微光指示器
 
 private struct AIStreamingDotsView: View {
+    let accentColor: Color
     @State private var pulse = false
 
     var body: some View {
         HStack(spacing: 3.5) {
             ForEach(0..<3, id: \.self) { index in
                 Circle()
-                    .fill(Color.accentColor)
+                    .fill(accentColor)
                     .frame(width: 5, height: 5)
                     .opacity(pulse ? 0.95 : 0.25)
                     .scaleEffect(pulse ? 1.0 : 0.72)
@@ -1321,11 +1414,12 @@ private struct AIStreamingSkeletonView: View {
 }
 
 private struct AIStreamingCursorView: View {
+    let accentColor: Color
     @State private var visible = true
 
     var body: some View {
         RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-            .fill(Color.accentColor)
+            .fill(accentColor)
             .frame(width: 6, height: 14)
             .opacity(visible ? 0.9 : 0.18)
             .onAppear {
