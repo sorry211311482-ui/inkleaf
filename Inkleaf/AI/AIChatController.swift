@@ -27,12 +27,15 @@ final class AIChatController: AIChatSessionProviding {
     var pendingImage: AIImageAttachment?
     private(set) var isTestingConnection = false
     private(set) var lastConnectionTest: AIConnectionTestResult?
+    private(set) var usageSummary: AIUsageSummary
     private var credentialRevision = 0
 
     private let keychain: any AIKeychainStoring
     private let configurationStore: AIConfigurationStore
     private let client: AIStreamingClient
     private let conversationStore: AIConversationStore
+    private let usageStore: AIUsageStore
+    private let localGeminiAPIKeyProvider: @Sendable () -> String?
     @ObservationIgnored private var notebookID: UUID?
     @ObservationIgnored private var isReadOnlyDocument = false
     @ObservationIgnored private var hasUnsavedConversations = false
@@ -47,19 +50,25 @@ final class AIChatController: AIChatSessionProviding {
         let userID: UUID
         let replacementID: UUID?
         let model: String
+        let estimatedInputTokens: Int
     }
 
     init(
         keychain: any AIKeychainStoring = KeychainAIKeyStore(),
         configurationStore: AIConfigurationStore = AIConfigurationStore(),
         client: AIStreamingClient = AIStreamingClient(),
-        conversationStore: AIConversationStore = AIConversationStore()
+        conversationStore: AIConversationStore = AIConversationStore(),
+        usageStore: AIUsageStore = AIUsageStore(),
+        localGeminiAPIKeyProvider: @escaping @Sendable () -> String? = { AILocalSecrets.geminiAPIKey() }
     ) {
         self.keychain = keychain
         self.configurationStore = configurationStore
         self.client = client
         self.conversationStore = conversationStore
+        self.usageStore = usageStore
+        self.localGeminiAPIKeyProvider = localGeminiAPIKeyProvider
         self.settings = configurationStore.load()
+        self.usageSummary = usageStore.summary()
     }
 
     var activeConversation: AIConversation? {
@@ -69,12 +78,32 @@ final class AIChatController: AIChatSessionProviding {
     var hasActiveAPIKey: Bool { hasAPIKey(for: configuration.provider) }
 
     func apiKey(for provider: AIProviderPreset) -> String {
+        resolvedAPIKey(for: provider).value
+    }
+
+    func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource {
+        resolvedAPIKey(for: provider).source
+    }
+
+    private func resolvedAPIKey(for provider: AIProviderPreset) -> (value: String, source: AIAPIKeySource) {
         _ = credentialRevision
-        return keychain.loadAPIKey(for: provider) ?? ""
+        if let key = keychain.loadAPIKey(for: provider)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty {
+            return (key, .keychain)
+        }
+        if provider == .gemini, let key = AILocalSecrets.sanitize(localGeminiAPIKeyProvider()) {
+            return (key, .localBuildConfig)
+        }
+        return ("", .none)
     }
 
     func hasAPIKey(for provider: AIProviderPreset) -> Bool {
         !apiKey(for: provider).isEmpty
+    }
+
+    func resetUsageStats() {
+        usageStore.reset()
+        usageSummary = .empty
     }
 
     func saveSettings(configuration: AIConfiguration, apiKey: String?) {
@@ -309,15 +338,17 @@ final class AIChatController: AIChatSessionProviding {
             lastErrorMessage = "原图片没有保存，请重新附加图片后发送。"
             return
         }
-        let request = Reply(conversationID: conversation.id, userID: user.id, replacementID: replacementID,
-                            model: settings.model)
+        let messages = Array(history)
+        let request = Reply(
+            conversationID: conversation.id, userID: user.id, replacementID: replacementID, model: settings.model,
+            estimatedInputTokens: AIUsageStore.estimateInputTokens(messages: messages, hasImage: image != nil)
+        )
         reply = request
         streamingContent = ""
         isStreaming = true
         lastErrorMessage = nil
 
         let token = request.token
-        let messages = Array(history)
         let onDelta: @Sendable (String) async -> Void = { [weak self] text in
             await self?.receive(text, token: token)
         }
@@ -345,8 +376,13 @@ final class AIChatController: AIChatSessionProviding {
         isStreaming = false
         streamingContent = ""
         lastErrorMessage = error?.localizedDescription
-        guard !content.isEmpty,
-              let index = conversations.firstIndex(where: { $0.id == reply.conversationID }),
+        guard !content.isEmpty else { return }
+        usageSummary = usageStore.record(
+            inputTokens: reply.estimatedInputTokens,
+            outputTokens: AIUsageStore.estimateTokens(for: content)
+        )
+
+        guard let index = conversations.firstIndex(where: { $0.id == reply.conversationID }),
               let userIndex = conversations[index].messages.firstIndex(where: { $0.id == reply.userID }) else { return }
 
         let message = AIMessage(id: reply.replacementID ?? UUID(), role: .assistant, content: content, modelName: reply.model)
