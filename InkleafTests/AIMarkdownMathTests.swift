@@ -390,6 +390,76 @@ final class AIMarkdownMathTests: XCTestCase {
             XCTAssertGreaterThan(host.view.bounds.width, 0)
         }
     }
+
+    // MARK: - #146 Gemini 设置页、Token 格式化与多来源/深浅色渲染验证
+
+    func testFormattedTokenCountBoundaryValues() {
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(-10), "0")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(0), "0")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(850), "850")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(999), "999")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(1_000), "1K")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(1_250), "1.3K")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(12_400), "12.4K")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(120_000), "120K")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(999_950), "1M")
+        XCTAssertEqual(AISettingsSheet.formattedTokenCount(1_500_000), "1.5M")
+    }
+
+    @MainActor
+    func testSettingsAndSidebarRenderAcrossKeySourcesUsageAndColorSchemes() {
+        let nonEmptyUsage = AIUsageSummary(
+            requestsToday: 12,
+            requestsThisWeek: 48,
+            estimatedInputTokensWeek: 18_400,
+            estimatedOutputTokensWeek: 24_600,
+            lastUpdatedAt: Date()
+        )
+        let keySources: [AIAPIKeySource] = [.none, .keychain, .localBuildConfig]
+        let colorSchemes: [ColorScheme] = [.light, .dark]
+
+        for source in keySources {
+            for scheme in colorSchemes {
+                let mock = MockAISessionController()
+                mock.configuration = .default
+                mock.usageSummary = nonEmptyUsage
+                mock.keySources[.gemini] = source
+                mock.hasActiveAPIKey = (source != .none)
+                if source == .keychain {
+                    mock.storedKeys[.gemini] = "AIza-test-keychain-value"
+                }
+
+                let uiStyle: UIUserInterfaceStyle = (scheme == .dark ? .dark : .light)
+                let controller: any AIChatSessionProviding = mock
+
+                let settingsHost = UIHostingController(
+                    rootView: AISettingsSheet(controller: controller)
+                        .preferredColorScheme(scheme)
+                )
+                settingsHost.overrideUserInterfaceStyle = uiStyle
+                settingsHost.view.frame = CGRect(x: 0, y: 0, width: 620, height: 820)
+                settingsHost.view.layoutIfNeeded()
+                XCTAssertGreaterThan(settingsHost.view.bounds.width, 0)
+                XCTAssertGreaterThan(settingsHost.view.bounds.height, 0)
+
+                let sidebarHost = UIHostingController(
+                    rootView: EditorAISidebarView(controller: controller, callbacks: AINotebookActionCallbacks())
+                        .preferredColorScheme(scheme)
+                )
+                sidebarHost.overrideUserInterfaceStyle = uiStyle
+                sidebarHost.view.frame = CGRect(x: 0, y: 0, width: 380, height: 720)
+                sidebarHost.view.layoutIfNeeded()
+                XCTAssertGreaterThan(sidebarHost.view.bounds.width, 0)
+                XCTAssertGreaterThan(sidebarHost.view.bounds.height, 0)
+            }
+        }
+
+        let resetMock = MockAISessionController()
+        resetMock.usageSummary = nonEmptyUsage
+        resetMock.resetUsageStats()
+        XCTAssertEqual(resetMock.resetUsageCount, 1)
+        XCTAssertEqual(resetMock.usageSummary, .empty)
+    }
 }
 
 // MARK: - 仅测试用的最小契约替身
@@ -409,11 +479,48 @@ private final class MockAISessionController: AIChatSessionProviding {
     var pendingImage: AIImageAttachment?
     var isTestingConnection: Bool = false
     var lastConnectionTest: AIConnectionTestResult?
+    var usageSummary: AIUsageSummary = .empty
+    var keySources: [AIProviderPreset: AIAPIKeySource] = [:]
+    var storedKeys: [AIProviderPreset: String] = [:]
+    var resetUsageCount: Int = 0
 
-    func apiKey(for provider: AIProviderPreset) -> String { "" }
-    func hasAPIKey(for provider: AIProviderPreset) -> Bool { false }
-    func saveSettings(configuration: AIConfiguration, apiKey: String?) { self.configuration = configuration }
-    func clearAPIKey(for provider: AIProviderPreset) {}
+    func apiKey(for provider: AIProviderPreset) -> String {
+        storedKeys[provider] ?? ""
+    }
+
+    func hasAPIKey(for provider: AIProviderPreset) -> Bool {
+        apiKeySource(for: provider) != .none
+    }
+
+    func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource {
+        if let explicit = keySources[provider] {
+            return explicit
+        }
+        return (storedKeys[provider]?.isEmpty == false) ? .keychain : .none
+    }
+
+    func saveSettings(configuration: AIConfiguration, apiKey: String?) {
+        self.configuration = configuration
+        if let apiKey, !apiKey.isEmpty {
+            storedKeys[configuration.provider] = apiKey
+            keySources[configuration.provider] = .keychain
+            hasActiveAPIKey = true
+        }
+    }
+
+    func clearAPIKey(for provider: AIProviderPreset) {
+        storedKeys.removeValue(forKey: provider)
+        if keySources[provider] == .keychain {
+            keySources[provider] = AIAPIKeySource.none
+        }
+        hasActiveAPIKey = hasAPIKey(for: configuration.provider)
+    }
+
+    func resetUsageStats() {
+        resetUsageCount += 1
+        usageSummary = .empty
+    }
+
     func switchModel(_ model: String) { configuration.model = model }
     func switchProvider(_ preset: AIProviderPreset) { configuration.applyPreset(preset) }
     func testConnection() async -> AIConnectionTestResult { .success(latencyMs: 120, replyPreview: "OK") }

@@ -377,33 +377,52 @@ struct EditorAISidebarView: View {
                     .background(sidebarAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("配置你的 AI 助手")
+                    Text("连接 Google Gemini")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(primaryText)
-                    Text("自带 API Key，仅保存在本机钥匙串")
+                    Text("推荐使用 Google Gemini（支持官方免费额度），密钥仅保存在本机钥匙串")
                         .font(.caption)
                         .foregroundStyle(secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Text("支持 Google Gemini、OpenRouter、DeepSeek、OpenAI、Claude 与本地 Ollama，可在阅读 PDF 时划词翻译、推导公式或一键生成闪卡。")
+            Text("粘贴 Google AI Studio API Key 即可开箱即用，也兼容 OpenRouter、DeepSeek、OpenAI、Claude 与本地 Ollama，支持划词翻译、推导公式与一键生成闪卡。")
                 .font(.footnote)
                 .foregroundStyle(secondaryText)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button {
-                isPresentingSettings = true
-            } label: {
-                Text("前往配置 API Key")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            VStack(spacing: 8) {
+                Button {
+                    isPresentingSettings = true
+                } label: {
+                    Text("前往配置 API Key")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.openSettings")
+
+                if let geminiKeyURL = AIProviderPreset.gemini.apiKeyURL {
+                    Link(destination: geminiKeyURL) {
+                        HStack(spacing: 4) {
+                            Text("获取 Google AI Studio Key")
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(sidebarAccent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("aiSidebar.getGeminiKeyLink")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("aiSidebar.openSettings")
         }
         .padding(16)
         .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
