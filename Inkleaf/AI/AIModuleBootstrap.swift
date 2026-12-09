@@ -103,6 +103,24 @@ private final class MockAIServiceURLProtocol: URLProtocol {
             return
         }
 
+        if request.httpMethod?.uppercased() == "GET", url.path.hasSuffix("/models") {
+            let isOpenAI = (url.host ?? "").contains("openai.com")
+            let rawJSON = isOpenAI
+                ? #"{"data":[{"id":"gpt-6.2-sol"},{"id":"gpt-6.2-astra"},{"id":"gpt-6.1-terra"},{"id":"gpt-5.5"},{"id":"text-embedding-3-small"}]}"#
+                : #"{"data":[{"id":"models/gemini-4-hydrogen"},{"id":"models/gemini-4-neon"},{"id":"models/gemini-4-carbon"},{"id":"models/gemini-3.8-flash"},{"id":"models/text-embedding-004"}]}"#
+            let payload = Data(rawJSON.utf8)
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: payload)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+
         let bodyData = readBody(from: request)
         let bodyJSON = bodyData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let isStreaming = (bodyJSON?["stream"] as? Bool) ?? false

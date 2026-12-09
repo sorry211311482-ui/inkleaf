@@ -27,6 +27,8 @@ final class AIChatController: AIChatSessionProviding {
     var pendingImage: AIImageAttachment?
     private(set) var isTestingConnection = false
     private(set) var lastConnectionTest: AIConnectionTestResult?
+    private(set) var isFetchingModels = false
+    private var fetchedModelsByProvider: [AIProviderPreset: [String]] = [:]
     private(set) var usageSummary: AIUsageSummary
     private var credentialRevision = 0
 
@@ -83,6 +85,10 @@ final class AIChatController: AIChatSessionProviding {
 
     func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource {
         resolvedAPIKey(for: provider).source
+    }
+
+    func fetchedModels(for provider: AIProviderPreset) -> [String] {
+        fetchedModelsByProvider[provider] ?? []
     }
 
     private func resolvedAPIKey(for provider: AIProviderPreset) -> (value: String, source: AIAPIKeySource) {
@@ -156,6 +162,25 @@ final class AIChatController: AIChatSessionProviding {
         let result = await client.testConnection(configuration: settings, apiKey: apiKey(for: settings.provider))
         if configuration == settings, credentialRevision == revision { lastConnectionTest = result }
         return result
+    }
+
+    func refreshAvailableModels() async -> Result<[String], AIError> {
+        guard !isFetchingModels else {
+            return .failure(.httpError(statusCode: 0, message: "正在拉取模型列表，请稍候。"))
+        }
+        let settings = configuration
+        let key = apiKey(for: settings.provider)
+        isFetchingModels = true
+        defer { isFetchingModels = false }
+        do {
+            let models = try await client.fetchAvailableModels(configuration: settings, apiKey: key)
+            fetchedModelsByProvider[settings.provider] = models
+            return .success(models)
+        } catch let error as AIError {
+            return .failure(error)
+        } catch {
+            return .failure(.networkUnavailable(error.localizedDescription))
+        }
     }
 
     func loadNotebook(id: UUID, name _: String, isReadOnlyDocument: Bool) {

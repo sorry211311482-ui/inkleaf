@@ -94,43 +94,44 @@ enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .openRouter:
             return [
-                "google/gemini-2.5-flash",
-                "openai/gpt-4o-mini",
-                "deepseek/deepseek-chat-v3-0324",
-                "anthropic/claude-3.5-haiku",
-                "openai/gpt-4.1-mini",
-                "anthropic/claude-sonnet-4"
+                "google/gemini-4-neon",
+                "openai/gpt-6.2-astra",
+                "anthropic/claude-opus-5.5",
+                "deepseek/deepseek-v4-flash",
+                "google/gemini-3.8-flash",
+                "openai/gpt-6-luna"
             ]
         case .deepSeek:
             return [
-                "deepseek-chat",
-                "deepseek-reasoner"
+                "deepseek-flash",
+                "deepseek-v4-pro"
             ]
         case .gemini:
             return [
-                "gemini-2.5-flash",
-                "gemini-2.5-pro",
-                "gemini-2.5-flash-lite",
-                "gemini-2.0-flash"
+                "gemini-4-hydrogen",
+                "gemini-4-neon",
+                "gemini-4-carbon",
+                "gemini-3.8-flash"
             ]
         case .openAI:
             return [
-                "gpt-4o-mini",
-                "gpt-4.1-mini",
-                "gpt-4o",
-                "o4-mini"
+                "gpt-6.2-sol",
+                "gpt-6.2-astra",
+                "gpt-6.1-terra",
+                "gpt-5.5"
             ]
         case .anthropic:
             return [
-                "claude-3-5-haiku-latest",
-                "claude-sonnet-4-20250514",
-                "claude-3-7-sonnet-latest"
+                "claude-sonnet-5-5",
+                "claude-opus-5-5",
+                "claude-fable-5-2",
+                "claude-haiku-5-5"
             ]
         case .custom:
             return [
-                "qwen2.5:7b",
-                "llama3.2",
-                "deepseek-r1:8b"
+                "qwen3:8b",
+                "deepseek-r1:8b",
+                "llama3.3"
             ]
         }
     }
@@ -238,11 +239,11 @@ struct AIConfiguration: Codable, Equatable, Sendable {
         customModels: []
     )
 
-    /// 当前服务商可选模型列表（当前模型 + 自定义 + 推荐模型去重）。
-    var availableModels: [String] {
+    /// 当前服务商可选模型列表（当前模型 + 自定义 + 在线拉取 + 推荐模型去重）。
+    func availableModels(including fetchedModels: [String]) -> [String] {
         var seen: Set<String> = []
         var result: [String] = []
-        let candidates = [model] + customModels + provider.recommendedModels
+        let candidates = [model] + customModels + fetchedModels + provider.recommendedModels
         for item in candidates {
             let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !seen.contains(trimmed) else { continue }
@@ -250,6 +251,11 @@ struct AIConfiguration: Codable, Equatable, Sendable {
             result.append(trimmed)
         }
         return result
+    }
+
+    /// 当前服务商可选模型列表（当前模型 + 自定义 + 推荐模型去重）。
+    var availableModels: [String] {
+        availableModels(including: [])
     }
 
     mutating func applyPreset(_ preset: AIProviderPreset) {
@@ -521,16 +527,19 @@ protocol AIChatSessionProviding: AnyObject {
     var pendingImage: AIImageAttachment? { get set }
     var isTestingConnection: Bool { get }
     var lastConnectionTest: AIConnectionTestResult? { get }
+    var isFetchingModels: Bool { get }
     var usageSummary: AIUsageSummary { get }
 
     func apiKey(for provider: AIProviderPreset) -> String
     func hasAPIKey(for provider: AIProviderPreset) -> Bool
     func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource
+    func fetchedModels(for provider: AIProviderPreset) -> [String]
     func saveSettings(configuration: AIConfiguration, apiKey: String?)
     func clearAPIKey(for provider: AIProviderPreset)
     func switchModel(_ model: String)
     func switchProvider(_ preset: AIProviderPreset)
     func testConnection() async -> AIConnectionTestResult
+    func refreshAvailableModels() async -> Result<[String], AIError>
     func resetUsageStats()
 
     func loadNotebook(id: UUID, name: String, isReadOnlyDocument: Bool)
@@ -552,10 +561,17 @@ protocol AIChatSessionProviding: AnyObject {
 }
 
 extension AIChatSessionProviding {
+    var isFetchingModels: Bool { false }
     var usageSummary: AIUsageSummary { .empty }
 
     func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource {
         hasAPIKey(for: provider) ? .keychain : .none
+    }
+
+    func fetchedModels(for provider: AIProviderPreset) -> [String] { [] }
+
+    func refreshAvailableModels() async -> Result<[String], AIError> {
+        .success(configuration.provider.recommendedModels)
     }
 
     func resetUsageStats() {}

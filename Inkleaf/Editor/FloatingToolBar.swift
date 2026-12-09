@@ -124,8 +124,8 @@ struct FloatingToolBar: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
         .overlay(alignment: .bottom) {
             slotPopover.alignmentGuide(.bottom) { $0[.top] }
         }
@@ -148,8 +148,8 @@ struct FloatingToolBar: View {
 
     // MARK: - 双胶囊行
 
-    private static let capsuleHeight: CGFloat = 44
-    private static let capsuleCornerRadius: CGFloat = 14
+    private static let capsuleHeight: CGFloat = 38
+    private static let capsuleCornerRadius: CGFloat = 13
     private static let historyBalanceWidth: CGFloat = 86
     private static let capsuleAccent = Color(red: 0.44, green: 0.75, blue: 1.0)
 

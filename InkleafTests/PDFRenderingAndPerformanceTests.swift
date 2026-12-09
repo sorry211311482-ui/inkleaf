@@ -174,17 +174,33 @@ final class PDFRenderingAndPerformanceTests: XCTestCase {
         var page = Page(template: .blank)
         page.pdfSource = PDFPageSource(assetID: UUID(), pageIndex: 0, pageWidth: 595, pageHeight: 842)
 
-        // 竖屏 iPad 视口：高度富余、受宽度限制 -> 宽度应为 viewport.width - 16（单边 8pt）。
+        // 默认「适应宽度」：无论竖屏还是横屏，文献与笔记都铺满视口宽度（单边仅 6pt GoodNotes 级窄边框）。
         let portraitViewport = CGSize(width: 834, height: 1120)
-        let portraitWidth = EditorView.horizontalPageWidth(for: page, in: portraitViewport)
-        XCTAssertEqual(portraitWidth, min(834 - 16, (1120 - 16) * (595.0 / 842.0)), accuracy: 0.5)
-        XCTAssertGreaterThan(portraitWidth, 770, "应采用紧凑边距而不是旧版 -40pt")
+        let portraitFitWidth = EditorView.horizontalPageWidth(for: page, in: portraitViewport, fitMode: .fitWidth)
+        XCTAssertEqual(portraitFitWidth, 834 - EditorCanvasMetrics.horizontalFitWidthMargin * 2, accuracy: 0.5)
 
-        // 横屏宽视口：受高度限制 -> 高度应占满 viewport.height - 16。
         let landscapeViewport = CGSize(width: 1194, height: 760)
-        let landscapeWidth = EditorView.horizontalPageWidth(for: page, in: landscapeViewport)
-        let expectedLandscapeWidth = (760 - 16) * (595.0 / 842.0)
-        XCTAssertEqual(landscapeWidth, expectedLandscapeWidth, accuracy: 0.5)
+        let landscapeFitWidth = EditorView.horizontalPageWidth(for: page, in: landscapeViewport, fitMode: .fitWidth)
+        XCTAssertEqual(landscapeFitWidth, 1194 - EditorCanvasMetrics.horizontalFitWidthMargin * 2, accuracy: 0.5)
+
+        // 「适应整页」：四边各 4pt 极窄留白，扣除可选悬浮胶囊高度后按比例完整呈现整页。
+        let portraitFitPage = EditorView.horizontalPageWidth(
+            for: page,
+            in: portraitViewport,
+            fitMode: .fitPage,
+            topFloatingInset: 0
+        )
+        XCTAssertEqual(portraitFitPage, min(834 - 8, (1120 - 8) * (595.0 / 842.0)), accuracy: 0.5)
+        XCTAssertGreaterThan(portraitFitPage, 780)
+
+        let landscapeFitPage = EditorView.horizontalPageWidth(
+            for: page,
+            in: landscapeViewport,
+            fitMode: .fitPage,
+            topFloatingInset: EditorCanvasMetrics.floatingToolbarInset
+        )
+        let expectedLandscapeFitPage = (760 - EditorCanvasMetrics.floatingToolbarInset - 8) * (595.0 / 842.0)
+        XCTAssertEqual(landscapeFitPage, expectedLandscapeFitPage, accuracy: 0.5)
 
         // 无限白板不受纸张边距限制。
         let whiteboardPage = Page(template: .blank, paperFormat: PaperFormat(size: .whiteboard, color: .white))

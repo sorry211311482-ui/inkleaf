@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 82,
-    "sourceLines": 32683,
+    "sourceLines": 33698,
     "unitTestFiles": 32,
-    "unitTestMethods": 276,
+    "unitTestMethods": 278,
     "uiTestFiles": 25,
-    "uiTestMethods": 124
+    "uiTestMethods": 125
   },
   "hotPaths": [
     {
@@ -71,15 +71,15 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1903
+              "line": 1936
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 1942
+              "line": 1975
             },
             {
               "label": "handlePDFTextAIAction",
-              "line": 1350
+              "line": 1358
             }
           ]
         },
@@ -165,19 +165,19 @@
             },
             {
               "label": "EditorViewport.Controller",
-              "line": 542
+              "line": 588
             },
             {
               "label": "handleHorizontalUserScroll",
-              "line": 1029
+              "line": 1075
             },
             {
               "label": "scrollViewDidEndDecelerating",
-              "line": 1107
+              "line": 1153
             },
             {
               "label": "reportVisiblePage",
-              "line": 1423
+              "line": 1469
             }
           ]
         },
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1602
+              "line": 1621
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1516
+              "line": 1526
             }
           ]
         },
@@ -234,11 +234,11 @@
           "symbols": [
             {
               "label": "AIQuickAction / AIQuoteContext",
-              "line": 266
+              "line": 272
             },
             {
               "label": "AIModuleHooks",
-              "line": 565
+              "line": 581
             }
           ]
         },
@@ -264,7 +264,7 @@
             },
             {
               "label": "streamChat",
-              "line": 139
+              "line": 228
             }
           ]
         },
@@ -277,11 +277,11 @@
             },
             {
               "label": "triggerQuickAction",
-              "line": 222
+              "line": 247
             },
             {
               "label": "send",
-              "line": 315
+              "line": 340
             }
           ]
         },
@@ -325,15 +325,15 @@
           "symbols": [
             {
               "label": "aiNotebookCallbacks",
-              "line": 1271
+              "line": 1279
             },
             {
               "label": "insertAINote / insertAIFlashcard",
-              "line": 1289
+              "line": 1297
             },
             {
               "label": "requestAIPageContext",
-              "line": 1336
+              "line": 1344
             }
           ]
         }
@@ -438,7 +438,7 @@
     "AI": [
       {
         "file": "Inkleaf/AI/AIChatController.swift",
-        "lines": 453,
+        "lines": 478,
         "types": [
           {
             "kind": "class",
@@ -449,7 +449,7 @@
       },
       {
         "file": "Inkleaf/AI/AIConfigurationStore.swift",
-        "lines": 70,
+        "lines": 99,
         "types": [
           {
             "kind": "struct",
@@ -460,7 +460,7 @@
       },
       {
         "file": "Inkleaf/AI/AIContracts.swift",
-        "lines": 621,
+        "lines": 637,
         "types": [
           {
             "kind": "enum",
@@ -475,97 +475,97 @@
           {
             "kind": "enum",
             "name": "AIAPIKeySource",
-            "line": 175
+            "line": 176
           },
           {
             "kind": "struct",
             "name": "AIUsageSummary",
-            "line": 182
+            "line": 183
           },
           {
             "kind": "struct",
             "name": "AIConfiguration",
-            "line": 205
+            "line": 206
           },
           {
             "kind": "enum",
             "name": "AIQuickAction",
-            "line": 266
+            "line": 272
           },
           {
             "kind": "struct",
             "name": "AIQuoteContext",
-            "line": 300
+            "line": 306
           },
           {
             "kind": "enum",
             "name": "SourceKind",
-            "line": 301
+            "line": 307
           },
           {
             "kind": "struct",
             "name": "AIImageAttachment",
-            "line": 335
+            "line": 341
           },
           {
             "kind": "enum",
             "name": "AIMessageRole",
-            "line": 349
+            "line": 355
           },
           {
             "kind": "struct",
             "name": "AIMessage",
-            "line": 356
+            "line": 362
           },
           {
             "kind": "struct",
             "name": "AIConversation",
-            "line": 388
+            "line": 394
           },
           {
             "kind": "struct",
             "name": "AIPageContextSnapshot",
-            "line": 411
+            "line": 417
           },
           {
             "kind": "struct",
             "name": "AIFlashcardDraft",
-            "line": 420
-          },
-          {
-            "kind": "enum",
-            "name": "AIConnectionTestResult",
             "line": 426
           },
           {
             "kind": "enum",
-            "name": "AIError",
+            "name": "AIConnectionTestResult",
             "line": 432
           },
           {
             "kind": "enum",
+            "name": "AIError",
+            "line": 438
+          },
+          {
+            "kind": "enum",
             "name": "AISidebarMetrics",
-            "line": 472
+            "line": 478
           },
           {
             "kind": "protocol",
             "name": "AIKeychainStoring",
-            "line": 481
+            "line": 487
           },
           {
             "kind": "struct",
             "name": "AINotebookActionCallbacks",
-            "line": 488
+            "line": 494
           },
           {
             "kind": "protocol",
             "name": "AIChatSessionProviding",
-            "line": 510
+            "line": 516
           },
           {
             "kind": "enum",
             "name": "AIModuleHooks",
-            "line": 565
+            "line": 581
           }
         ]
       },
@@ -660,7 +660,7 @@
       },
       {
         "file": "Inkleaf/AI/AIModuleBootstrap.swift",
-        "lines": 188,
+        "lines": 206,
         "types": [
           {
             "kind": "enum",
@@ -682,7 +682,7 @@
       },
       {
         "file": "Inkleaf/AI/AISettingsSheet.swift",
-        "lines": 1062,
+        "lines": 1169,
         "types": [
           {
             "kind": "struct",
@@ -693,7 +693,7 @@
       },
       {
         "file": "Inkleaf/AI/AIStreamingClient.swift",
-        "lines": 314,
+        "lines": 403,
         "types": [
           {
             "kind": "struct",
@@ -725,7 +725,7 @@
       },
       {
         "file": "Inkleaf/AI/EditorAISidebarView.swift",
-        "lines": 1274,
+        "lines": 1841,
         "types": [
           {
             "kind": "struct",
@@ -799,7 +799,7 @@
     "Canvas": [
       {
         "file": "Inkleaf/Canvas/CanvasController.swift",
-        "lines": 395,
+        "lines": 420,
         "types": [
           {
             "kind": "class",
@@ -827,29 +827,34 @@
             "line": 100
           },
           {
+            "kind": "enum",
+            "name": "PageFitMode",
+            "line": 117
+          },
+          {
             "kind": "struct",
             "name": "RecentInkColor",
-            "line": 115
+            "line": 132
           },
           {
             "kind": "enum",
             "name": "InkStrokeStyle",
-            "line": 145
-          },
-          {
-            "kind": "enum",
-            "name": "EraserMode",
             "line": 162
           },
           {
             "kind": "enum",
+            "name": "EraserMode",
+            "line": 179
+          },
+          {
+            "kind": "enum",
             "name": "EraserSize",
-            "line": 177
+            "line": 194
           },
           {
             "kind": "class",
             "name": "AppSettings",
-            "line": 203
+            "line": 220
           }
         ]
       },
@@ -1029,7 +1034,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorMoreMenuView.swift",
-        "lines": 536,
+        "lines": 561,
         "types": [
           {
             "kind": "struct",
@@ -1039,7 +1044,7 @@
           {
             "kind": "struct",
             "name": "GotoPageSheet",
-            "line": 486
+            "line": 511
           }
         ]
       },
@@ -1128,7 +1133,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 2983,
+        "lines": 3024,
         "types": [
           {
             "kind": "struct",
@@ -1153,33 +1158,33 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2494
+            "line": 2527
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2849
+            "line": 2882
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 2904
+            "line": 2937
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 2914
+            "line": 2947
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 2931
+            "line": 2964
           }
         ]
       },
       {
         "file": "Inkleaf/Editor/EditorViewport.swift",
-        "lines": 1612,
+        "lines": 1658,
         "types": [
           {
             "kind": "enum",
@@ -1194,17 +1199,17 @@
           {
             "kind": "class",
             "name": "Controller",
-            "line": 76
+            "line": 78
           },
           {
             "kind": "struct",
             "name": "EditorViewport",
-            "line": 481
+            "line": 527
           },
           {
             "kind": "class",
             "name": "Controller",
-            "line": 542
+            "line": 588
           }
         ]
       },
@@ -1363,7 +1368,7 @@
       },
       {
         "file": "Inkleaf/Editor/ReadingNavigationState.swift",
-        "lines": 351,
+        "lines": 370,
         "types": [
           {
             "kind": "struct",
@@ -1382,18 +1387,23 @@
           },
           {
             "kind": "enum",
+            "name": "EditorCanvasMetrics",
+            "line": 121
+          },
+          {
+            "kind": "enum",
             "name": "ViewportPositionMath",
-            "line": 120
+            "line": 136
           },
           {
             "kind": "protocol",
             "name": "ReadingPositionReadable",
-            "line": 276
+            "line": 295
           },
           {
             "kind": "class",
             "name": "EditorViewportPositionBridge",
-            "line": 288
+            "line": 307
           }
         ]
       },
@@ -2254,7 +2264,7 @@
     "Settings": [
       {
         "file": "Inkleaf/Settings/SettingsView.swift",
-        "lines": 101,
+        "lines": 109,
         "types": [
           {
             "kind": "struct",
@@ -2330,80 +2340,88 @@
           "line": 6
         },
         {
+          "name": "testRetiredBuiltInDefaultModelMigratesUnlessExplicitlyCustom",
+          "line": 22
+        },
+        {
+          "name": "testRefreshAvailableModelsFetchesStripsPrefixFiltersNonChatAndSorts",
+          "line": 39
+        },
+        {
           "name": "testLocalSecretsSanitizeIgnoresEmptyPlaceholderAndUnexpandedValues",
-          "line": 16
-        },
-        {
-          "name": "testGeminiKeychainOverridesLocalBuildAndClearRestoresFallback",
-          "line": 25
-        },
-        {
-          "name": "testSettingsNormalizeAndStoreKeysSeparatelyPerProvider",
           "line": 61
         },
         {
+          "name": "testGeminiKeychainOverridesLocalBuildAndClearRestoresFallback",
+          "line": 70
+        },
+        {
+          "name": "testSettingsNormalizeAndStoreKeysSeparatelyPerProvider",
+          "line": 106
+        },
+        {
           "name": "testUsageEstimatesMixedTextQuotesAndImages",
-          "line": 121
+          "line": 166
         },
         {
           "name": "testUsageStoreAggregatesLocalCalendarDaysAndPrunesOnReadAndWrite",
-          "line": 133
+          "line": 178
         },
         {
           "name": "testControllerCountsActualChatHistoryAndRestoresAndResetsUsageWithoutStoringKeysOrText",
-          "line": 177
+          "line": 222
         },
         {
           "name": "testBaseURLValidationAndDefaultFallback",
-          "line": 230
+          "line": 275
         },
         {
           "name": "testOpenAISSEHandlesFragmentedUTF8CRLFCommentsAndDone",
-          "line": 251
+          "line": 296
         },
         {
           "name": "testAnthropicSSEIgnoresNonTextAndMapsInStreamErrors",
-          "line": 270
+          "line": 315
         },
         {
           "name": "testOpenRouterMultimodalRequestAndStream",
-          "line": 288
+          "line": 333
         },
         {
           "name": "testAnthropicMultimodalRequestAndStream",
-          "line": 323
+          "line": 368
         },
         {
           "name": "testProbeSuccessIsLightweightForBothFormatsAndAllowsKeylessCustom",
-          "line": 357
+          "line": 402
         },
         {
           "name": "testProbeAndStreamClassifyHTTPAndTransportFailures",
-          "line": 387
+          "line": 432
         },
         {
           "name": "testConversationStoreAndControllerNeverWriteReadOnlyNotebook",
-          "line": 428
+          "line": 473
         },
         {
           "name": "testControllerStopsAndPersistsPartialThenRetriesAndRegeneratesInPlace",
-          "line": 479
+          "line": 524
         },
         {
           "name": "testControllerNetworkFailureRetriesWithoutDuplicatingUserAndSwitchStopsStream",
-          "line": 542
+          "line": 587
         },
         {
           "name": "testMarkingActiveNotebookReadOnlyStopsStreamBeforeWritingPartial",
-          "line": 574
+          "line": 619
         },
         {
           "name": "testControllerUpdatesConnectionTestAndClearsItOnModelChange",
-          "line": 593
+          "line": 638
         },
         {
           "name": "testQuickActionsTemplatesPageContextAndFlashcardDrafts",
-          "line": 609
+          "line": 654
         }
       ]
     },
@@ -3167,43 +3185,43 @@
         },
         {
           "name": "testOpenNotebookTabsStoresIndependentReadingPositionsAndCleansUpOnCloseAndSync",
-          "line": 162
+          "line": 163
         },
         {
           "name": "testEditorRouteExplicitTargetAppliesOnlyBeforeFirstTabSwitch",
-          "line": 204
+          "line": 205
         },
         {
           "name": "testPDFJumpHistoryMultiLevelLIFOAndPerTabIsolation",
-          "line": 229
+          "line": 230
         },
         {
           "name": "testPDFJumpHistorySkipsDeletedPagesSafelyAndCapsSize",
-          "line": 258
+          "line": 259
         },
         {
           "name": "testViewportPositionBridgePrefersPendingRestoreAndSurvivesDetachedTeardown",
-          "line": 297
+          "line": 298
         },
         {
           "name": "testHorizontalZoomedPageHitTestFindsPKCanvasViewAfterPanAndRestore",
-          "line": 338
+          "line": 339
         },
         {
           "name": "testVerticalViewportSidebarResizeAndLastPageJumpKeepTargetPage",
-          "line": 433
+          "line": 434
         },
         {
           "name": "testVerticalSamePagePDFJumpRecordsOriginWhenViewportWillScroll",
-          "line": 533
+          "line": 534
         },
         {
           "name": "testVisiblePagePrefersContainingTallPageOverCloserShortNeighborMidpoint",
-          "line": 589
+          "line": 590
         },
         {
           "name": "testClearedRestoreRequestIsNotAppliedAfterSwitchingTargetPage",
-          "line": 627
+          "line": 628
         }
       ]
     },
@@ -3233,19 +3251,19 @@
         },
         {
           "name": "testPageImageCacheRespectsPixelCapCountAndByteBudget",
-          "line": 199
+          "line": 215
         },
         {
           "name": "testPrefetchPagesWarmsNeighborCacheForInstantHits",
-          "line": 243
+          "line": 259
         },
         {
           "name": "testPDFLinkExtractorCachesAndInvalidatesOnRevisionOrClear",
-          "line": 276
+          "line": 292
         },
         {
           "name": "testSetCurrentPageDecouplesDocumentMutationAndPersistsOnSaveNow",
-          "line": 326
+          "line": 342
         }
       ]
     },
@@ -3629,11 +3647,15 @@
         },
         {
           "name": "testReadOnlyPDFSelectionTranslateInsertNoteAndFlashcard",
-          "line": 130
+          "line": 136
         },
         {
           "name": "testLibrarySettingsAIEntryAndPortraitSidebarToggle",
-          "line": 199
+          "line": 205
+        },
+        {
+          "name": "testInlineOpenAIAPIConfigAndCodexComposerModelPicker",
+          "line": 243
         }
       ]
     },

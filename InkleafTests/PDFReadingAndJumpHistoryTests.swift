@@ -109,7 +109,8 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         let boundsSize = CGSize(width: 820, height: 1020)
         let page2Frame = CGRect(x: 0, y: 1134, width: 820, height: 1100)
         let paperRect = ViewportPositionMath.verticalPaperRect(for: page2Frame)
-        XCTAssertEqual(paperRect, CGRect(x: 20, y: 1134, width: 780, height: 1100))
+        let margin = EditorCanvasMetrics.verticalHorizontalMargin
+        XCTAssertEqual(paperRect, CGRect(x: margin, y: 1134, width: 820 - margin * 2, height: 1100))
 
         let scale: CGFloat = 3.0
         let totalContent = CGSize(width: 820 * scale, height: 4600 * scale)

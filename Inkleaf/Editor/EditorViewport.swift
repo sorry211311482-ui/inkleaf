@@ -43,6 +43,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
     let isCurrentPage: Bool
     let paperSize: CGSize
     var isWhiteboard: Bool = false
+    var topFloatingInset: CGFloat = 0
     let requiresTwoFingerPan: Bool
     let fingerDrawingEnabled: Bool
     let canvasViewport: CanvasViewport
@@ -67,6 +68,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             isCurrentPage: isCurrentPage,
             paperSize: paperSize,
             isWhiteboard: isWhiteboard,
+            topFloatingInset: topFloatingInset,
             requiresTwoFingerPan: requiresTwoFingerPan,
             fingerDrawingEnabled: fingerDrawingEnabled,
             restoreRequest: restoreRequest
@@ -85,6 +87,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         private var pageID: UUID
         private var isCurrentPage = false
         private var isWhiteboard = false
+        private var topFloatingInset: CGFloat = 0
         private var targetPaperSize: CGSize = .zero
         private var appliedPaperSize: CGSize = .zero
         private var appliedBoundsSize: CGSize = .zero
@@ -155,7 +158,9 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
                 return pendingRestoreRequest.position
             }
             let scale = NotebookReadingPosition.clampedZoom(pageScroll.zoomScale)
-            if scale <= 1.005 {
+            let fitsViewportAtBaseScale = pageScroll.contentSize.width <= pageScroll.bounds.width + 2
+                && pageScroll.contentSize.height + topFloatingInset <= pageScroll.bounds.height + 2
+            if scale <= 1.005 && fitsViewportAtBaseScale {
                 return NotebookReadingPosition(
                     pageID: pageID,
                     zoomScale: 1.0,
@@ -176,7 +181,8 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         }
 
         func update(pageID: UUID, content: PageContent, isCurrentPage: Bool, paperSize: CGSize,
-                    isWhiteboard: Bool = false, requiresTwoFingerPan: Bool, fingerDrawingEnabled: Bool,
+                    isWhiteboard: Bool = false, topFloatingInset: CGFloat = 0,
+                    requiresTwoFingerPan: Bool, fingerDrawingEnabled: Bool,
                     restoreRequest: ViewportRestoreRequest?) {
             loadViewIfNeeded()
             if self.pageID != pageID {
@@ -187,6 +193,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             let leftCurrent = !isCurrentPage && self.isCurrentPage
             self.isCurrentPage = isCurrentPage
             self.isWhiteboard = isWhiteboard
+            self.topFloatingInset = max(0, topFloatingInset)
             self.targetPaperSize = paperSize
             let minScale: CGFloat = isWhiteboard ? 0.45 : 1.0
             if abs(pageScroll.minimumZoomScale - minScale) > 0.001 {
@@ -312,7 +319,9 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             pageScroll.setZoomScale(targetZoom, animated: false)
             updateCenteringInsets()
             let offset: CGPoint
-            if targetZoom <= 1.005 {
+            let isDefaultCenter = abs(targetCenter.x - NotebookReadingPosition.defaultCenter.x) < 0.002
+                && abs(targetCenter.y - NotebookReadingPosition.defaultCenter.y) < 0.002
+            if targetZoom <= 1.005 && isDefaultCenter {
                 offset = CGPoint(x: -pageScroll.contentInset.left, y: -pageScroll.contentInset.top)
             } else {
                 offset = ViewportPositionMath.horizontalContentOffset(
@@ -367,15 +376,39 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             guard boundsSize.width > 0, boundsSize.height > 0 else { return }
             let contentSize = pageScroll.contentSize
             let hInset = max(0, (boundsSize.width - contentSize.width) / 2)
-            let vInset = max(0, (boundsSize.height - contentSize.height) / 2)
-            let target = UIEdgeInsets(top: vInset, left: hInset, bottom: vInset, right: hInset)
-            if pageScroll.contentInset != target {
-                pageScroll.contentInset = target
+            let baseTopInset = topFloatingInset > 0 ? topFloatingInset : EditorCanvasMetrics.horizontalFitPageMargin
+            let topInset: CGFloat
+            let bottomInset: CGFloat
+            if contentSize.height + baseTopInset + EditorCanvasMetrics.verticalOuterPadding <= boundsSize.height {
+                let usableHeight = max(0, boundsSize.height - topFloatingInset)
+                let extraV = max(0, (usableHeight - contentSize.height) / 2)
+                topInset = topFloatingInset + extraV
+                bottomInset = extraV
+            } else {
+                topInset = baseTopInset
+                bottomInset = EditorCanvasMetrics.verticalOuterPadding
             }
-            let zoomed = isWhiteboard || pageScroll.zoomScale > 1.01 || pageScroll.isZooming || pageScroll.isZoomBouncing
+            let target = UIEdgeInsets(top: topInset, left: hInset, bottom: bottomInset, right: hInset)
+            let oldTopInset = pageScroll.contentInset.top
+            if pageScroll.contentInset != target {
+                let wasPinnedAtTop = !isApplyingProgrammaticPosition
+                    && !pageScroll.isDragging && !pageScroll.isDecelerating && !pageScroll.isZooming
+                    && abs(pageScroll.contentOffset.y + oldTopInset) <= 2
+                pageScroll.contentInset = target
+                if wasPinnedAtTop {
+                    isApplyingProgrammaticPosition = true
+                    pageScroll.contentOffset = CGPoint(x: pageScroll.contentOffset.x, y: -target.top)
+                    isApplyingProgrammaticPosition = false
+                }
+            }
+            let verticallyScrollable = contentSize.height + target.top + target.bottom > boundsSize.height + 2
+            let zoomed = isWhiteboard || verticallyScrollable || pageScroll.zoomScale > 1.01
+                || pageScroll.isZooming || pageScroll.isZoomBouncing
             pageScroll.bounces = zoomed
-            pageScroll.alwaysBounceVertical = isWhiteboard ? contentSize.height > boundsSize.height : pageScroll.zoomScale > 1.01
-            pageScroll.alwaysBounceHorizontal = contentSize.width > boundsSize.width
+            pageScroll.alwaysBounceVertical = isWhiteboard
+                ? contentSize.height > boundsSize.height
+                : (verticallyScrollable || pageScroll.zoomScale > 1.01)
+            pageScroll.alwaysBounceHorizontal = contentSize.width > boundsSize.width + 2
         }
 
         private func recordUserPosition() {
@@ -453,10 +486,23 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             if gestureRecognizer === panGestureRecognizer {
-                let exceedsBounds = contentSize.width > bounds.width + 2 || contentSize.height > bounds.height + 2
-                // 100% 整页适配状态下，将滑动手势直接交给外层横向翻页器以顺滑翻页与拉出末页虚影；无限白板则保持二维自由漫游。
+                let exceedsWidth = contentSize.width > bounds.width + 2
+                let exceedsHeight = contentSize.height + contentInset.top + contentInset.bottom > bounds.height + 2
+                let exceedsBounds = exceedsWidth || exceedsHeight
+                // 100% 适配状态下：若整页已完全容纳在视口内，所有拖动直接交给外层横向翻页器；
+                // 若「适应宽度」使纸张高于视口，则纵向拖动顺滑滚页、横向滑动交给外层翻页。
                 if !isWhiteboard && zoomScale <= 1.01 && !isZooming && !isZoomBouncing {
-                    return false
+                    if !exceedsHeight {
+                        return false
+                    }
+                    let velocity = panGestureRecognizer.velocity(in: self)
+                    let translation = panGestureRecognizer.translation(in: self)
+                    let useVelocity = abs(velocity.x) > 1 || abs(velocity.y) > 1
+                    let dx = abs(useVelocity ? velocity.x : translation.x)
+                    let dy = abs(useVelocity ? velocity.y : translation.y)
+                    if dx >= dy * 0.9 {
+                        return false
+                    }
                 }
                 if isWhiteboard && !exceedsBounds && !isZooming && !isZoomBouncing {
                     return false

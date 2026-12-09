@@ -117,9 +117,28 @@ struct PDFJumpHistory: Equatable {
 }
 
 /// 横向单页缩放与纵向文档缩放共用的归一化坐标换算与边界裁剪算法。
+/// 对齐 GoodNotes 的超窄画布留白常量，作为编辑器排版、位置锚点与单测的唯一真相源。
+enum EditorCanvasMetrics {
+    /// 纵向滚动单侧边距（左右共 12pt，使文献与笔记铺满 ~99% 屏幕宽度）。
+    static let verticalHorizontalMargin: CGFloat = 6
+    /// 纵向滚动相邻页间距。
+    static let verticalPageSpacing: CGFloat = 10
+    /// 纵向滚动顶部（专注/阅读态）与底部外边距。
+    static let verticalOuterPadding: CGFloat = 6
+    /// 横向翻页「适应宽度」模式单侧边距（左右共 12pt）。
+    static let horizontalFitWidthMargin: CGFloat = 6
+    /// 横向翻页「适应整页」模式单侧边距（四边各 4pt）。
+    static let horizontalFitPageMargin: CGFloat = 4
+    /// 编辑态悬浮 Row 3 胶囊栏的初始顶部避让高度；滚动时纸张可顺滑滑入胶囊下方直抵 Row 2。
+    static let floatingToolbarInset: CGFloat = 46
+}
+
 enum ViewportPositionMath {
-    /// 纵向 `LazyVStack` 中页面容器左右各留 20 pt 边距，这里提取真实纸面矩形。
-    static func verticalPaperRect(for pageFrame: CGRect, horizontalMargin: CGFloat = 20) -> CGRect {
+    /// 纵向 `LazyVStack` 中页面容器左右各留窄边距，这里提取真实纸面矩形。
+    static func verticalPaperRect(
+        for pageFrame: CGRect,
+        horizontalMargin: CGFloat = EditorCanvasMetrics.verticalHorizontalMargin
+    ) -> CGRect {
         guard pageFrame.width > horizontalMargin * 2 + 2 else { return pageFrame }
         return CGRect(
             x: pageFrame.minX + horizontalMargin,

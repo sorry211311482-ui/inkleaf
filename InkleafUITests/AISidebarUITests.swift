@@ -118,6 +118,12 @@ final class AISidebarUITests: XCTestCase {
         let successRow = app.descendants(matching: .any)["aiSettings.testResult.success"].firstMatch
         XCTAssertTrue(successRow.waitForExistence(timeout: 8), "连接测试应返回成功状态")
 
+        let refreshButton = app.buttons["aiSettings.refreshModels"]
+        XCTAssertTrue(refreshButton.waitForExistence(timeout: 5), "应提供在线拉取最新模型按钮")
+        refreshButton.tap()
+        let refreshFeedback = app.descendants(matching: .any)["aiSettings.refreshModelsFeedback"].firstMatch
+        XCTAssertTrue(refreshFeedback.waitForExistence(timeout: 8), "拉取模型后应展示同步数量反馈")
+
         app.buttons["aiSettings.save"].tap()
         captureIfRequested("03_ai_settings_gemini_connected")
         app.buttons["aiSettings.done"].tap()
@@ -217,6 +223,8 @@ final class AISidebarUITests: XCTestCase {
         app.buttons["settings.done"].tap()
 
         _ = openSeededPDF(pageCount: 2, in: app)
+        Thread.sleep(forTimeInterval: 0.5)
+        captureIfRequested("04_pdf_portrait_fitwidth")
         let aiButton = app.buttons["editor.aiSidebar"]
         XCTAssertTrue(aiButton.waitForExistence(timeout: 5))
         aiButton.tap()
@@ -228,5 +236,64 @@ final class AISidebarUITests: XCTestCase {
         XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
         closeButton.tap()
         XCTAssertFalse(sidebar.waitForExistence(timeout: 2), "点击关闭按钮应收起 AI 侧边栏")
+    }
+
+    // MARK: - 4. 页面主体框内直配 OpenAI API + Codex 风格对话框内嵌模型选择器
+
+    func testInlineOpenAIAPIConfigAndCodexComposerModelPicker() throws {
+        let app = launch([
+            "-resetLibrary", "-resetSettings",
+            "-seedPerformancePDF", "2",
+            "-mockAIService"
+        ], orientation: .landscapeLeft)
+
+        _ = openSeededPDF(pageCount: 2, in: app)
+
+        let aiButton = app.buttons["editor.aiSidebar"]
+        XCTAssertTrue(aiButton.waitForExistence(timeout: 5))
+        aiButton.tap()
+
+        let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+
+        // 验证模型选择器位于底部 Codex 风格对话框卡片内部
+        let composerCard = app.descendants(matching: .any)["aiSidebar.composerCard"].firstMatch
+        let modelMenu = app.buttons["aiSidebar.modelMenu"]
+        XCTAssertTrue(composerCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(modelMenu.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            composerCard.frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: modelMenu.frame.midX, y: modelMenu.frame.midY)),
+            "模型选择器应内嵌在底部对话框卡片内"
+        )
+
+        // 一键切到 OpenAI 页面：未配 API 时主体框内直接展示「配置 API」主按钮
+        let openAIPill = app.buttons["aiSidebar.providerPill.openAI"]
+        XCTAssertTrue(openAIPill.waitForExistence(timeout: 5))
+        openAIPill.tap()
+
+        let configureBtn = app.buttons["aiSidebar.configureAPIButton"]
+        XCTAssertTrue(configureBtn.waitForExistence(timeout: 5), "进入未配置 API 的 OpenAI 页面时，主体框应直接显示配置 API 按钮")
+        XCTAssertTrue(app.staticTexts["尚未配置 OpenAI API"].exists)
+
+        // 点击「配置 API」直接在页面主体框原地展开 API Key 与 Base URL 表单
+        configureBtn.tap()
+        let inlineCard = app.descendants(matching: .any)["aiSidebar.inlineAPICard"].firstMatch
+        XCTAssertTrue(inlineCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["aiSidebar.inlineBaseURL"].exists)
+
+        let inlineKeyField = app.descendants(matching: .any)["aiSidebar.inlineAPIKey"].firstMatch
+        XCTAssertTrue(inlineKeyField.waitForExistence(timeout: 5))
+        inlineKeyField.tap()
+        inlineKeyField.typeText("sk-test-openai-inline")
+
+        app.buttons["aiSidebar.inlineTestConnection"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["aiSidebar.inlineTestResult.success"].firstMatch.waitForExistence(timeout: 8),
+            "页面内嵌连接测试应成功"
+        )
+
+        app.buttons["aiSidebar.inlineSaveAPI"].tap()
+        XCTAssertFalse(configureBtn.waitForExistence(timeout: 2), "保存后应收起配置卡并进入可提问状态")
+        XCTAssertTrue(app.buttons["aiSidebar.quick.summarizePage"].waitForExistence(timeout: 3))
     }
 }

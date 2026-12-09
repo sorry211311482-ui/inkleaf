@@ -17,6 +17,7 @@ struct EditorMoreMenuView: View {
     var onRotatePage: (Bool) -> Void
     var onAddToOutline: () -> Void
     var onScrollDirectionChange: (ScrollDirection) -> Void
+    var onPageFitModeChange: ((PageFitMode) -> Void)? = nil
     var onFocus: (() -> Void)? = nil
     var onOpenSettings: () -> Void
     var onChangeTemplate: (PaperTemplate) -> Void
@@ -28,6 +29,7 @@ struct EditorMoreMenuView: View {
 
     @State private var showsTemplates = false
     @State private var showsScrollDirections = false
+    @State private var showsPageFitModes = false
     @State private var goToPageDraft = ""
     @Bindable private var layoutSettings = EditorLayoutSettings.shared
 
@@ -110,6 +112,29 @@ struct EditorMoreMenuView: View {
                               identifier: "editor.more.scrollDirection.\(direction.rawValue)") {
                         onScrollDirectionChange(direction)
                         withAnimation { showsScrollDirections = false }
+                    }
+                }
+            }
+            if settings.scrollDirection == .horizontal {
+                divider
+                menuRow(title: "页面适配", icon: "arrow.left.and.right.square",
+                        identifier: "editor.more.pageFitMode",
+                        trailing: settings.pageFitMode.title,
+                        trailingChevron: true,
+                        action: { withAnimation { showsPageFitModes.toggle() } })
+                if showsPageFitModes {
+                    ForEach(PageFitMode.allCases) { mode in
+                        optionRow(title: mode.title,
+                                  icon: mode == .fitWidth ? "rectangle.arrowtriangle.2.outward" : "rectangle.compress.vertical",
+                                  isSelected: mode == settings.pageFitMode,
+                                  identifier: "editor.more.pageFitMode.\(mode.rawValue)") {
+                            if let onPageFitModeChange {
+                                onPageFitModeChange(mode)
+                            } else {
+                                settings.pageFitMode = mode
+                            }
+                            withAnimation { showsPageFitModes = false }
+                        }
                     }
                 }
             }

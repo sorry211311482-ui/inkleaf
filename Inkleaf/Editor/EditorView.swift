@@ -398,7 +398,7 @@ struct EditorView: View {
                         } else {
                             pagesScrollView
                                 .ignoresSafeArea(.container, edges: .bottom)
-                                .safeAreaInset(edge: .top, spacing: 0) {
+                                .overlay(alignment: .top) {
                                     if !isFocusMode && !isReadOnlyMode { editorToolOptions }
                                 }
                                 .overlay(alignment: .bottom) {
@@ -671,6 +671,9 @@ struct EditorView: View {
         .onChange(of: settings.scrollDirection) { _, _ in
             prefetchNeighborPDFPages()
         }
+        .onChange(of: settings.pageFitMode) { _, _ in
+            prefetchNeighborPDFPages()
+        }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraseHighlighterOnly) { _, _ in applyEraserSettings() }
@@ -804,11 +807,15 @@ struct EditorView: View {
         renderedWidth(for: page, in: viewportSize)
     }
 
+    private var activeTopFloatingInset: CGFloat {
+        (!isFocusMode && !isReadOnlyMode) ? EditorCanvasMetrics.floatingToolbarInset : 0
+    }
+
     private func renderedWidth(for page: Page, in size: CGSize) -> CGFloat {
         guard size.width > 1 else { return 600 }
         switch settings.scrollDirection {
         case .vertical:
-            return max(1, size.width - 40)
+            return max(1, size.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
         case .horizontal:
             return horizontalPageWidth(for: page, in: size)
         }
@@ -906,6 +913,7 @@ struct EditorView: View {
                     }
                 },
                 onScrollDirectionChange: { settings.scrollDirection = $0 },
+                onPageFitModeChange: { settings.pageFitMode = $0 },
                 onFocus: {
                     closeMoreMenuThen {
                         closeFind()
@@ -1445,12 +1453,14 @@ struct EditorView: View {
         frames.reserveCapacity(model.pages.count)
         switch settings.scrollDirection {
         case .vertical:
-            let paperWidth = max(1, size.width - 40)
-            var y: CGFloat = 16
+            let paperWidth = max(1, size.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
+            var y: CGFloat = activeTopFloatingInset > 0
+                ? activeTopFloatingInset
+                : EditorCanvasMetrics.verticalOuterPadding
             for page in model.pages {
                 let height = page.height(forWidth: paperWidth)
                 frames[page.id] = CGRect(x: 0, y: y, width: size.width, height: height)
-                y += height + 18
+                y += height + EditorCanvasMetrics.verticalPageSpacing
             }
         case .horizontal:
             for (index, page) in model.pages.enumerated() {
@@ -1544,9 +1554,13 @@ struct EditorView: View {
     private func pagesContent(in size: CGSize) -> some View {
         switch settings.scrollDirection {
         case .vertical:
-            LazyVStack(spacing: 18) {
+            let verticalWidth = max(1, size.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
+            let topPad = activeTopFloatingInset > 0
+                ? activeTopFloatingInset
+                : EditorCanvasMetrics.verticalOuterPadding
+            LazyVStack(spacing: EditorCanvasMetrics.verticalPageSpacing) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                    pageView(page: page, index: index, width: max(1, size.width - 40))
+                    pageView(page: page, index: index, width: verticalWidth)
                         .reportEditorPageFrame(page.id)
                 }
 
@@ -1559,13 +1573,15 @@ struct EditorView: View {
                             .padding(.vertical, 22)
                             .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, EditorCanvasMetrics.verticalHorizontalMargin)
                     .accessibilityIdentifier("editor.addPageInline")
                 }
             }
-            .padding(.vertical, 16)
+            .padding(.top, topPad)
+            .padding(.bottom, EditorCanvasMetrics.verticalOuterPadding)
         case .horizontal:
             let activePageID = scrollPageID ?? model.currentPageID
+            let floatingInset = activeTopFloatingInset
             LazyHStack(spacing: 0) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
                     let isBoard = page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard
@@ -1576,6 +1592,7 @@ struct EditorView: View {
                         isCurrentPage: activePageID == page.id,
                         paperSize: paperSize,
                         isWhiteboard: isBoard,
+                        topFloatingInset: floatingInset,
                         requiresTwoFingerPan: singleFingerOverlayActive,
                         fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                         canvasViewport: canvasViewport,
@@ -1597,23 +1614,39 @@ struct EditorView: View {
         }
     }
 
-    /// 横向翻页时按宽高比把整页放进槽位，对齐 GoodNotes 紧贴顶栏与屏幕底边的比例；
-    /// 无限白板继续提供宽幅自由二维画布。
-    static func horizontalPageWidth(for page: Page, in size: CGSize, isWhiteboard: Bool = false) -> CGFloat {
+    /// 横向翻页页面宽度计算：
+    /// - `fitWidth`（默认）：铺满 iPad 视口宽度（左右仅留 6pt GoodNotes 级窄边框），消除竖屏与横屏下文献四周的大片空边；
+    /// - `fitPage`：整页缩放至完全可见（四边仅留 4pt 窄边框），方便一屏总览；
+    /// - 无限白板继续提供宽幅自由二维画布。
+    static func horizontalPageWidth(
+        for page: Page,
+        in size: CGSize,
+        isWhiteboard: Bool = false,
+        fitMode: PageFitMode = .fitWidth,
+        topFloatingInset: CGFloat = 0
+    ) -> CGFloat {
         if isWhiteboard || page.paperFormat.size == .whiteboard {
             return max(2200, size.width * 2.2)
         }
-        let maximumWidth = max(1, size.width - 16)
-        let maximumHeight = max(1, size.height - 16)
-        let aspectRatio = page.effectiveAspectRatio
-        return max(1, min(maximumWidth, maximumHeight * aspectRatio))
+        switch fitMode {
+        case .fitWidth:
+            return max(1, size.width - EditorCanvasMetrics.horizontalFitWidthMargin * 2)
+        case .fitPage:
+            let margin = EditorCanvasMetrics.horizontalFitPageMargin * 2
+            let maximumWidth = max(1, size.width - margin)
+            let maximumHeight = max(1, size.height - max(0, topFloatingInset) - margin)
+            let aspectRatio = page.effectiveAspectRatio
+            return max(1, min(maximumWidth, maximumHeight * aspectRatio))
+        }
     }
 
     private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
         Self.horizontalPageWidth(
             for: page,
             in: size,
-            isWhiteboard: page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard
+            isWhiteboard: page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard,
+            fitMode: settings.pageFitMode,
+            topFloatingInset: activeTopFloatingInset
         )
     }
 
@@ -2968,6 +3001,14 @@ struct WritingSettingsSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.scrollDirection")
+
+                    Picker("横向页面适配", selection: $settings.pageFitMode) {
+                        ForEach(PageFitMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.pageFitMode")
                 }
             }
             .navigationTitle("书写设置")

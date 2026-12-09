@@ -7,8 +7,8 @@ enum GoodNotesChromeMetrics {
     static let selectedPill = Color(red: 0.90, green: 0.95, blue: 1.0)
     static let selectedInk = Color(red: 19.0 / 255, green: 41.0 / 255, blue: 66.0 / 255)
     static let white = Color.white.opacity(0.94)
-    static let tabBarHeight: CGFloat = 38
-    static let mainBarHeight: CGFloat = 48
+    static let tabBarHeight: CGFloat = 34
+    static let mainBarHeight: CGFloat = 44
     static var totalHeight: CGFloat { tabBarHeight + mainBarHeight }
 }
 

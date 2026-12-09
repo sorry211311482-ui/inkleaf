@@ -9,6 +9,16 @@ struct EditorAISidebarView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var isPresentingSettings = false
+    @State private var isEditingInlineAPI = false
+    @State private var inlineAPIKeyInput = ""
+    @State private var inlineBaseURLInput = ""
+    @State private var inlineAPIFormat: AIAPIFormat = .openAICompatible
+    @State private var isInlineKeyVisible = false
+    @State private var isInlineKeyDirty = false
+    @State private var inlineTestResult: AIConnectionTestResult?
+    @State private var isRunningInlineTest = false
+    @State private var showingCustomModelAlert = false
+    @State private var customModelDraft = ""
     @State private var isCapturingScreenshot = false
     @State private var activeQuickAction: AIQuickAction?
     @State private var transientNotice: String?
@@ -120,6 +130,19 @@ struct EditorAISidebarView: View {
         .sheet(isPresented: $isPresentingSettings) {
             AISettingsSheet(controller: controller)
         }
+        .alert("自定义模型名称", isPresented: $showingCustomModelAlert) {
+            TextField("例如：gpt-4.1 / o3-mini / deepseek-reasoner", text: $customModelDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("aiSidebar.customModelField")
+            Button("取消", role: .cancel) {}
+            Button("添加并使用") {
+                applyCustomModelDraft()
+            }
+            .accessibilityIdentifier("aiSidebar.customModelConfirm")
+        } message: {
+            Text("输入当前服务商支持的任意模型 ID，保存后将加入底部对话框模型列表。")
+        }
         .onDisappear {
             noticeTask?.cancel()
         }
@@ -127,34 +150,61 @@ struct EditorAISidebarView: View {
         .accessibilityIdentifier("aiSidebar.container")
     }
 
-    // MARK: - 极简单行顶栏
+    // MARK: - 极简单行顶栏（服务商直切 + 页面内嵌 API 开关）
 
     private var header: some View {
-        HStack(spacing: 4) {
-            modelQuickSwitchMenu
+        HStack(spacing: 6) {
+            providerQuickSwitchMenu
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
+
+            Button {
+                withAnimation(.spring(duration: 0.22)) {
+                    if isEditingInlineAPI {
+                        isEditingInlineAPI = false
+                    } else {
+                        openInlineAPIConfig()
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "key.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text("API")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(isEditingInlineAPI || needsAPIKeySetup ? sidebarAccent : secondaryText)
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(
+                    (isEditingInlineAPI || needsAPIKeySetup ? sidebarAccent.opacity(0.14) : Color.primary.opacity(0.05)),
+                    in: Capsule()
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("在当前页面配置 API")
+            .accessibilityIdentifier("aiSidebar.inlineConfigToggle")
 
             sessionsMenu
 
             Button {
                 isPresentingSettings = true
             } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 14.5, weight: .regular))
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 13.5, weight: .regular))
                     .foregroundStyle(secondaryText)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("AI 助手设置")
+            .accessibilityLabel("AI 助手高级设置")
             .accessibilityIdentifier("aiSidebar.settingsButton")
 
             Button(action: callbacks.onCloseSidebar) {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(secondaryText)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -166,45 +216,36 @@ struct EditorAISidebarView: View {
         .frame(height: 46)
     }
 
-    private var modelQuickSwitchMenu: some View {
+    private var providerQuickSwitchMenu: some View {
         Menu {
-            Section("当前服务商模型 · \(controller.configuration.provider.shortTitle)") {
-                ForEach(controller.configuration.availableModels, id: \.self) { modelName in
-                    Button {
-                        controller.switchModel(modelName)
-                    } label: {
-                        if modelName == controller.configuration.model {
-                            Label(modelName, systemImage: "checkmark")
-                        } else {
-                            Text(modelName)
-                        }
-                    }
-                }
-            }
-
-            Menu {
+            Section("选择 AI 服务商") {
                 ForEach(AIProviderPreset.allCases) { preset in
                     Button {
-                        controller.switchProvider(preset)
+                        selectProviderOnPage(preset)
                     } label: {
-                        let suffix = preset.requiresAPIKey && !controller.hasAPIKey(for: preset) ? "（未配 Key）" : ""
+                        let ready = !preset.requiresAPIKey || controller.hasAPIKey(for: preset)
+                        let status = ready ? "" : "（未配 API）"
                         if preset == controller.configuration.provider {
-                            Label("\(preset.title)\(suffix)", systemImage: "checkmark")
+                            Label("\(preset.title)\(status)", systemImage: "checkmark")
                         } else {
-                            Label("\(preset.title)\(suffix)", systemImage: preset.systemImage)
+                            Label("\(preset.title)\(status)", systemImage: preset.systemImage)
                         }
                     }
                 }
-            } label: {
-                Label("切换服务商", systemImage: "arrow.triangle.2.circlepath")
             }
 
             Divider()
 
             Button {
+                openInlineAPIConfig()
+            } label: {
+                Label("配置 \(controller.configuration.provider.shortTitle) API…", systemImage: "key.fill")
+            }
+
+            Button {
                 isPresentingSettings = true
             } label: {
-                Label("AI 助手设置…", systemImage: "slider.horizontal.3")
+                Label("用量统计与高级设置…", systemImage: "slider.horizontal.3")
             }
         } label: {
             HStack(spacing: 6) {
@@ -214,11 +255,10 @@ struct EditorAISidebarView: View {
                           : Color(red: 0.30, green: 0.84, blue: 0.58))
                     .frame(width: 6.5, height: 6.5)
 
-                Text(Self.compactModelName(controller.configuration.model))
+                Text(controller.configuration.provider.title)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(primaryText)
                     .lineLimit(1)
-                    .truncationMode(.tail)
 
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9.5, weight: .semibold))
@@ -230,8 +270,8 @@ struct EditorAISidebarView: View {
         }
         .buttonStyle(.plain)
         .tint(primaryText)
-        .accessibilityLabel("切换模型，当前为 \(Self.compactModelName(controller.configuration.model))")
-        .accessibilityIdentifier("aiSidebar.modelMenu")
+        .accessibilityLabel("切换服务商，当前为 \(controller.configuration.provider.title)")
+        .accessibilityIdentifier("aiSidebar.providerMenu")
     }
 
     private var sessionsMenu: some View {
@@ -304,12 +344,19 @@ struct EditorAISidebarView: View {
     private var messageArea: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if isEditingInlineAPI {
+                        inlineAPIConfigCard
+                            .id("aiSidebar.inlineAPICard")
+                    }
+
                     if messages.isEmpty && !controller.isStreaming {
-                        if needsAPIKeySetup {
-                            onboardingCard
-                        } else {
-                            welcomeEmptyState
+                        if !isEditingInlineAPI {
+                            if needsAPIKeySetup {
+                                onboardingCard
+                            } else {
+                                welcomeEmptyState
+                            }
                         }
                     } else {
                         ForEach(messages) { message in
@@ -365,68 +412,378 @@ struct EditorAISidebarView: View {
         }
     }
 
-    // MARK: - 空状态：未配置 API Key 引导卡
+    // MARK: - 主体框未配置态与页面内嵌 API 配置卡片
 
-    private var onboardingCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(sidebarAccent)
-                    .frame(width: 36, height: 36)
-                    .background(sidebarAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("连接 Google Gemini")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(primaryText)
-                    Text("推荐使用 Google Gemini（支持官方免费额度），密钥仅保存在本机钥匙串")
-                        .font(.caption)
-                        .foregroundStyle(secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Text("粘贴 Google AI Studio API Key 即可开箱即用，也兼容 OpenRouter、DeepSeek、OpenAI、Claude 与本地 Ollama，支持划词翻译、推导公式与一键生成闪卡。")
-                .font(.footnote)
-                .foregroundStyle(secondaryText)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(spacing: 8) {
-                Button {
-                    isPresentingSettings = true
-                } label: {
-                    Text("前往配置 API Key")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("aiSidebar.openSettings")
-
-                if let geminiKeyURL = AIProviderPreset.gemini.apiKeyURL {
-                    Link(destination: geminiKeyURL) {
-                        HStack(spacing: 4) {
-                            Text("获取 Google AI Studio Key")
-                            Image(systemName: "arrow.up.right")
-                                .font(.system(size: 10.5, weight: .semibold))
+    private var inlineProviderStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach([AIProviderPreset.openAI, .gemini, .deepSeek, .anthropic, .openRouter, .custom]) { preset in
+                    let selected = controller.configuration.provider == preset
+                    let configured = !preset.requiresAPIKey || controller.hasAPIKey(for: preset)
+                    Button {
+                        selectProviderOnPage(preset)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(configured ? Color(red: 0.30, green: 0.84, blue: 0.58) : Color.orange.opacity(0.85))
+                                .frame(width: 5.5, height: 5.5)
+                            Text(preset.shortTitle)
+                                .font(.caption.weight(selected ? .semibold : .medium))
                         }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(sidebarAccent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            selected ? primaryButtonFill : (colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.05)),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(selected ? Color.white : primaryText)
                     }
-                    .accessibilityIdentifier("aiSidebar.getGeminiKeyLink")
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("aiSidebar.providerPill.\(preset.rawValue)")
                 }
             }
         }
-        .padding(16)
-        .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .padding(.top, 12)
+    }
+
+    private var onboardingCard: some View {
+        let provider = controller.configuration.provider
+        return VStack(alignment: .leading, spacing: 16) {
+            inlineProviderStrip
+
+            VStack(spacing: 14) {
+                Image(systemName: provider.systemImage)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(sidebarAccent)
+                    .frame(width: 52, height: 52)
+                    .background(sidebarAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                VStack(spacing: 5) {
+                    Text("尚未配置 \(provider.title) API")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(primaryText)
+                        .multilineTextAlignment(.center)
+
+                    Text("无需跳转深层设置，直接在当前页面填入 \(provider.shortTitle) API Key（及可选 Base URL）即可开始对话。")
+                        .font(.caption)
+                        .foregroundStyle(secondaryText)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button {
+                    withAnimation(.spring(duration: 0.22)) {
+                        openInlineAPIConfig()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "key.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text("配置 API")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.configureAPIButton")
+
+                HStack(spacing: 14) {
+                    if let portalURL = provider.apiKeyURL {
+                        Link(destination: portalURL) {
+                            HStack(spacing: 3) {
+                                Text("获取 \(provider.apiKeyPortalTitle) Key")
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(sidebarAccent)
+                        }
+                        .accessibilityIdentifier(provider == .gemini ? "aiSidebar.getGeminiKeyLink" : "aiSidebar.getPortalKeyLink")
+                    }
+
+                    Button {
+                        isPresentingSettings = true
+                    } label: {
+                        Text("高级设置…")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("aiSidebar.openSettings")
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity)
+            .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(hairlineDivider, lineWidth: 0.8)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("aiSidebar.unconfiguredCard")
+        }
+        .padding(.top, 8)
+    }
+
+    private var inlineAPIConfigCard: some View {
+        let provider = controller.configuration.provider
+        let keySource = controller.apiKeySource(for: provider)
+        return VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Label("配置 \(provider.title) API", systemImage: "key.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(primaryText)
+                Spacer()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isEditingInlineAPI = false
+                    }
+                } label: {
+                    Text("收起")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(secondaryText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.inlineCloseConfig")
+            }
+
+            inlineProviderStrip
+
+            // 1. API Key 输入
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("API Key")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(secondaryText)
+                    Spacer()
+                    if keySource == .keychain {
+                        Label("已保存至钥匙串", systemImage: "checkmark.shield.fill")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.green)
+                    } else if keySource == .localBuildConfig {
+                        Text("已加载本机配置")
+                            .font(.caption2)
+                            .foregroundStyle(secondaryText)
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Group {
+                        if isInlineKeyVisible {
+                            TextField(
+                                provider.requiresAPIKey ? "粘贴 \(provider.shortTitle) API Key（如 sk-...）" : "可选（本地服务可留空）",
+                                text: $inlineAPIKeyInput
+                            )
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(.footnote, design: .monospaced))
+                            .accessibilityLabel("API Key")
+                            .accessibilityIdentifier("aiSidebar.inlineAPIKey")
+                        } else {
+                            SecureField(
+                                provider.requiresAPIKey ? "粘贴 \(provider.shortTitle) API Key（如 sk-...）" : "可选（本地服务可留空）",
+                                text: $inlineAPIKeyInput
+                            )
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(.footnote, design: .monospaced))
+                            .accessibilityLabel("API Key")
+                            .accessibilityIdentifier("aiSidebar.inlineAPIKey")
+                        }
+                    }
+                    .onChange(of: inlineAPIKeyInput) { _, _ in
+                        isInlineKeyDirty = true
+                    }
+
+                    Button {
+                        isInlineKeyVisible.toggle()
+                    } label: {
+                        Image(systemName: isInlineKeyVisible ? "eye.slash" : "eye")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(secondaryText)
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isInlineKeyVisible ? "隐藏密钥" : "显示密钥")
+
+                    Button {
+                        if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !clip.isEmpty {
+                            inlineAPIKeyInput = clip
+                            isInlineKeyDirty = true
+                        }
+                    } label: {
+                        Text("粘贴")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(sidebarAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(sidebarAccent.opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("aiSidebar.inlinePasteKey")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(sidebarBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(hairlineDivider, lineWidth: 0.9)
+                }
+            }
+
+            // 2. Base URL 输入（直摆明面，方便中转与自定义网关）
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Base URL")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(secondaryText)
+                    Spacer()
+                    if inlineBaseURLInput.trimmingCharacters(in: .whitespacesAndNewlines) != provider.defaultBaseURL {
+                        Button("恢复默认") {
+                            inlineBaseURLInput = provider.defaultBaseURL
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(sidebarAccent)
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                TextField(provider.defaultBaseURL, text: $inlineBaseURLInput)
+                    .font(.system(.caption, design: .monospaced))
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(sidebarBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(hairlineDivider, lineWidth: 0.9)
+                    }
+                    .accessibilityIdentifier("aiSidebar.inlineBaseURL")
+            }
+
+            if provider == .custom {
+                Picker("协议", selection: $inlineAPIFormat) {
+                    ForEach(AIAPIFormat.allCases) { fmt in
+                        Text(fmt.title).tag(fmt)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            if let result = inlineTestResult {
+                switch result {
+                case .success(let ms, _):
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Text("连接成功 · \(ms) ms")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                    }
+                    .accessibilityIdentifier("aiSidebar.inlineTestResult.success")
+                case .failure(let msg):
+                    HStack(alignment: .top, spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityIdentifier("aiSidebar.inlineTestResult.failure")
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    runInlineConnectionTest()
+                } label: {
+                    HStack(spacing: 5) {
+                        if isRunningInlineTest || controller.isTestingConnection {
+                            ProgressView().controlSize(.mini)
+                            Text("测试中…")
+                        } else {
+                            Image(systemName: "antenna.radiowaves.left.and.right")
+                            Text("测试连接")
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(sidebarAccent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(sidebarAccent.opacity(0.13), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isRunningInlineTest || controller.isTestingConnection)
+                .accessibilityIdentifier("aiSidebar.inlineTestConnection")
+
+                Button {
+                    saveInlineAPISettings(closeOnSuccess: true)
+                } label: {
+                    Text("保存并启用")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.inlineSaveAPI")
+            }
+
+            HStack {
+                if let portalURL = provider.apiKeyURL {
+                    Link(destination: portalURL) {
+                        HStack(spacing: 3) {
+                            Text("获取 \(provider.apiKeyPortalTitle) Key")
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(sidebarAccent)
+                    }
+                    .accessibilityIdentifier(provider == .gemini ? "aiSidebar.getGeminiKeyLink" : "aiSidebar.getPortalKeyLink")
+                }
+                Spacer()
+                if keySource == .keychain {
+                    Button("清除 Key", role: .destructive) {
+                        controller.clearAPIKey(for: provider)
+                        inlineAPIKeyInput = ""
+                        isInlineKeyDirty = false
+                        inlineTestResult = nil
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    isPresentingSettings = true
+                } label: {
+                    Text("高级设置…")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(secondaryText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.openSettings")
+            }
+        }
+        .padding(14)
+        .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(sidebarAccent.opacity(0.28), lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("aiSidebar.inlineAPICard")
     }
 
     // MARK: - 空状态：克制欢迎态
@@ -704,11 +1061,13 @@ struct EditorAISidebarView: View {
 
                 if needsAPIKeySetup {
                     Button {
-                        isPresentingSettings = true
+                        withAnimation(.spring(duration: 0.22)) {
+                            openInlineAPIConfig()
+                        }
                     } label: {
-                        Text("检查设置")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(secondaryText)
+                        Text("配置 API")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(sidebarAccent)
                     }
                     .buttonStyle(.plain)
                 }
@@ -736,7 +1095,7 @@ struct EditorAISidebarView: View {
         .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    // MARK: - 极简悬浮输入区
+    // MARK: - Codex 风格双层悬浮对话框（输入框 + 对话框内嵌模型选择器）
 
     private var composerArea: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -748,61 +1107,187 @@ struct EditorAISidebarView: View {
                 pendingImageCard(image)
             }
 
-            HStack(alignment: .bottom, spacing: 8) {
-                composerQuickMenu
-
-                TextField("向 AI 提问…", text: draftBinding, axis: .vertical)
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("向 \(controller.configuration.provider.shortTitle) 提问…", text: draftBinding, axis: .vertical)
                     .font(.subheadline)
-                    .lineLimit(1...5)
-                    .padding(.vertical, 6)
+                    .lineLimit(1...6)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
                     .accessibilityLabel("AI 对话输入框")
                     .accessibilityIdentifier("aiSidebar.input")
 
-                if controller.isStreaming {
-                    Button {
-                        controller.stopStreaming()
-                    } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(Color.red, in: Circle())
+                HStack(alignment: .center, spacing: 6) {
+                    composerQuickMenu
+
+                    composerModelMenu
+
+                    if needsAPIKeySetup {
+                        Button {
+                            withAnimation(.spring(duration: 0.22)) {
+                                openInlineAPIConfig()
+                            }
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Circle()
+                                    .fill(Color.orange)
+                                    .frame(width: 5.5, height: 5.5)
+                                Text("未配 API")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(Color.orange)
+                            .padding(.horizontal, 8)
+                            .frame(height: 26)
+                            .background(Color.orange.opacity(0.13), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("aiSidebar.composer.configureAPI")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("停止生成")
-                    .accessibilityIdentifier("aiSidebar.stop")
-                } else {
-                    Button {
-                        controller.sendDraft()
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(canSend ? Color.white : tertiaryText)
-                            .frame(width: 30, height: 30)
-                            .background(
-                                canSend
-                                    ? primaryButtonFill
-                                    : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)),
-                                in: Circle()
-                            )
+
+                    Spacer(minLength: 4)
+
+                    if controller.isStreaming {
+                        Button {
+                            controller.stopStreaming()
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .background(Color.red, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("停止生成")
+                        .accessibilityIdentifier("aiSidebar.stop")
+                    } else {
+                        Button {
+                            controller.sendDraft()
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(canSend ? Color.white : tertiaryText)
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    canSend
+                                        ? primaryButtonFill
+                                        : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)),
+                                    in: Circle()
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canSend)
+                        .accessibilityLabel("发送消息")
+                        .accessibilityIdentifier("aiSidebar.send")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!canSend)
-                    .accessibilityLabel("发送消息")
-                    .accessibilityIdentifier("aiSidebar.send")
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(hairlineDivider, lineWidth: 0.75)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(hairlineDivider, lineWidth: 0.85)
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("aiSidebar.composerCard")
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
         .padding(.bottom, 12)
+    }
+
+    /// Codex 风格对话框内嵌模型选择胶囊。
+    private var composerModelMenu: some View {
+        Menu {
+            Section("\(controller.configuration.provider.shortTitle) 模型") {
+                ForEach(
+                    controller.configuration.availableModels(
+                        including: controller.fetchedModels(for: controller.configuration.provider)
+                    ),
+                    id: \.self
+                ) { modelName in
+                    Button {
+                        controller.switchModel(modelName)
+                    } label: {
+                        if modelName == controller.configuration.model {
+                            Label(modelName, systemImage: "checkmark")
+                        } else {
+                            Text(modelName)
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            Button {
+                refreshModelsFromMenu()
+            } label: {
+                Label(
+                    controller.isFetchingModels ? "正在刷新模型列表…" : "从接口刷新可用模型",
+                    systemImage: "arrow.clockwise"
+                )
+            }
+            .disabled(controller.isFetchingModels)
+
+            Button {
+                customModelDraft = ""
+                showingCustomModelAlert = true
+            } label: {
+                Label("输入自定义模型名…", systemImage: "plus.circle")
+            }
+
+            Menu {
+                ForEach(AIProviderPreset.allCases) { preset in
+                    Button {
+                        selectProviderOnPage(preset)
+                    } label: {
+                        let suffix = preset.requiresAPIKey && !controller.hasAPIKey(for: preset) ? "（未配 API）" : ""
+                        if preset == controller.configuration.provider {
+                            Label("\(preset.title)\(suffix)", systemImage: "checkmark")
+                        } else {
+                            Label("\(preset.title)\(suffix)", systemImage: preset.systemImage)
+                        }
+                    }
+                }
+            } label: {
+                Label("切换服务商（\(controller.configuration.provider.shortTitle)）", systemImage: "arrow.triangle.2.circlepath")
+            }
+
+            Button {
+                withAnimation(.spring(duration: 0.22)) {
+                    openInlineAPIConfig()
+                }
+            } label: {
+                Label("配置 \(controller.configuration.provider.shortTitle) API…", systemImage: "key.fill")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(sidebarAccent)
+
+                Text(Self.compactModelName(controller.configuration.model))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(tertiaryText)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(
+                colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.05),
+                in: Capsule()
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .tint(primaryText)
+        .accessibilityLabel("选择模型，当前为 \(Self.compactModelName(controller.configuration.model))")
+        .accessibilityIdentifier("aiSidebar.modelMenu")
     }
 
     /// 底部输入框左侧统一「+」菜单：收纳本页快捷指令与附带截图，保持顶部零杂乱。
@@ -940,6 +1425,88 @@ struct EditorAISidebarView: View {
     }
 
     // MARK: - 交互动作
+
+    private func selectProviderOnPage(_ preset: AIProviderPreset) {
+        if preset != controller.configuration.provider {
+            controller.switchProvider(preset)
+        }
+        inlineTestResult = nil
+        if isEditingInlineAPI {
+            syncInlineDraftFromController()
+        }
+    }
+
+    private func openInlineAPIConfig() {
+        syncInlineDraftFromController()
+        inlineTestResult = nil
+        isEditingInlineAPI = true
+    }
+
+    private func syncInlineDraftFromController() {
+        let cfg = controller.configuration
+        inlineBaseURLInput = cfg.baseURL
+        inlineAPIFormat = cfg.apiFormat
+        let source = controller.apiKeySource(for: cfg.provider)
+        inlineAPIKeyInput = source == .keychain ? controller.apiKey(for: cfg.provider) : ""
+        isInlineKeyDirty = false
+    }
+
+    private func saveInlineAPISettings(closeOnSuccess: Bool) {
+        var cfg = controller.configuration
+        let trimmedURL = inlineBaseURLInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        cfg.baseURL = trimmedURL.isEmpty ? cfg.provider.defaultBaseURL : trimmedURL
+        if cfg.provider == .custom {
+            cfg.apiFormat = inlineAPIFormat
+        }
+        let keyToSave: String? = isInlineKeyDirty ? inlineAPIKeyInput : nil
+        controller.saveSettings(configuration: cfg, apiKey: keyToSave)
+        isInlineKeyDirty = false
+        if closeOnSuccess {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isEditingInlineAPI = false
+            }
+            showTransientNotice("\(cfg.provider.shortTitle) API 配置已保存")
+        }
+    }
+
+    private func runInlineConnectionTest() {
+        guard !isRunningInlineTest, !controller.isTestingConnection else { return }
+        saveInlineAPISettings(closeOnSuccess: false)
+        isRunningInlineTest = true
+        inlineTestResult = nil
+        Task { @MainActor in
+            let res = await controller.testConnection()
+            inlineTestResult = res
+            if case .success = res {
+                _ = await controller.refreshAvailableModels()
+            }
+            isRunningInlineTest = false
+        }
+    }
+
+    private func refreshModelsFromMenu() {
+        Task { @MainActor in
+            let result = await controller.refreshAvailableModels()
+            switch result {
+            case .success(let models):
+                showTransientNotice("已刷新 \(models.count) 个可用模型")
+            case .failure(let err):
+                showTransientNotice(err.localizedDescription)
+            }
+        }
+    }
+
+    private func applyCustomModelDraft() {
+        let trimmed = customModelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var cfg = controller.configuration
+        if !cfg.customModels.contains(trimmed) {
+            cfg.customModels.insert(trimmed, at: 0)
+        }
+        cfg.model = trimmed
+        controller.saveSettings(configuration: cfg, apiKey: nil)
+        customModelDraft = ""
+    }
 
     private func runPageQuickAction(_ action: AIQuickAction) {
         guard !controller.isStreaming, activeQuickAction == nil else { return }

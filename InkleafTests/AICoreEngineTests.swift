@@ -6,11 +6,56 @@ final class AICoreEngineTests: XCTestCase {
     func testDefaultConfigurationUsesGeminiAndGoogleAIStudio() throws {
         let configuration = AIConfiguration.default
         XCTAssertEqual(configuration.provider, .gemini)
-        XCTAssertEqual(configuration.model, "gemini-2.5-flash")
+        XCTAssertEqual(configuration.model, "gemini-4-hydrogen")
         XCTAssertEqual(configuration.baseURL, AIProviderPreset.gemini.defaultBaseURL)
         XCTAssertEqual(configuration.apiFormat, .openAICompatible)
         XCTAssertEqual(try XCTUnwrap(configuration.provider.apiKeyURL).absoluteString, "https://aistudio.google.com/apikey")
         XCTAssertEqual(configuration.provider.apiKeyPortalTitle, "Google AI Studio")
+        XCTAssertEqual(AIProviderPreset.gemini.recommendedModels, [
+            "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash"
+        ])
+        XCTAssertEqual(AIProviderPreset.openAI.defaultModel, "gpt-6.2-sol")
+        XCTAssertEqual(AIProviderPreset.anthropic.defaultModel, "claude-sonnet-5-5")
+        XCTAssertEqual(AIProviderPreset.deepSeek.defaultModel, "deepseek-flash")
+    }
+
+    func testRetiredBuiltInDefaultModelMigratesUnlessExplicitlyCustom() throws {
+        let suite = try DefaultsFixture()
+        let store = AIConfigurationStore(defaults: suite.defaults)
+
+        var legacy = AIConfiguration.default
+        legacy.model = "gemini-2.5-flash"
+        store.save(legacy)
+        XCTAssertEqual(store.load().model, "gemini-4-hydrogen")
+
+        var custom = AIConfiguration.default
+        custom.model = "gemini-2.5-flash"
+        custom.customModels = ["gemini-2.5-flash"]
+        store.save(custom)
+        XCTAssertEqual(store.load().model, "gemini-2.5-flash")
+    }
+
+    @MainActor
+    func testRefreshAvailableModelsFetchesStripsPrefixFiltersNonChatAndSorts() async throws {
+        let fixture = try ChatFixture(provider: .gemini, localGeminiAPIKeyProvider: { "test-gemini-key" }) { _, _ in
+            .init(
+                contentType: "application/json",
+                chunks: [
+                    Data(#"{"data":[{"id":"models/text-embedding-004"},{"id":"models/gemini-3.8-flash"},{"id":"models/imagen-4"},{"id":"models/gemini-4-neon"},{"id":"models/gemini-4-hydrogen"}]}"#.utf8)
+                ]
+            )
+        }
+        let controller = fixture.controller
+        let result = await controller.refreshAvailableModels()
+        guard case .success(let models) = result else {
+            return XCTFail("应成功拉取并清洗模型列表：\(result)")
+        }
+        XCTAssertEqual(models, ["gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash"])
+        XCTAssertEqual(controller.fetchedModels(for: .gemini), models)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        XCTAssertEqual(fixture.http.requests[0].method, "GET")
+        XCTAssertTrue(fixture.http.requests[0].path.hasSuffix("/models"))
+        XCTAssertEqual(fixture.http.requests[0].headers["authorization"], "Bearer test-gemini-key")
     }
 
     func testLocalSecretsSanitizeIgnoresEmptyPlaceholderAndUnexpandedValues() {

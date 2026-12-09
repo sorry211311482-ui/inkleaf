@@ -17,6 +17,9 @@ struct AISettingsSheet: View {
     @State private var hasLoadedInitialState: Bool = false
     @State private var isRunningLocalTest: Bool = false
     @State private var localTestResult: AIConnectionTestResult?
+    @State private var isRefreshingModels: Bool = false
+    @State private var modelRefreshFeedback: String?
+    @State private var modelRefreshIsError: Bool = false
     @State private var didShowSavedBanner: Bool = false
     @State private var savedBannerTask: Task<Void, Never>?
 
@@ -159,6 +162,8 @@ struct AISettingsSheet: View {
                 guard newPreset != draftConfig.provider else { return }
                 draftConfig.applyPreset(newPreset)
                 localTestResult = nil
+                modelRefreshFeedback = nil
+                modelRefreshIsError = false
                 loadKeyState(for: newPreset)
             }
         )
@@ -250,13 +255,46 @@ struct AISettingsSheet: View {
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
-    // MARK: - 卡片一：API Keys
+    // MARK: - 卡片一：服务商直切与 API Keys
+
+    private var topProviderQuickBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach([AIProviderPreset.openAI, .gemini, .deepSeek, .anthropic, .openRouter, .custom]) { preset in
+                    let selected = draftConfig.provider == preset
+                    let configured = !preset.requiresAPIKey || controller.hasAPIKey(for: preset)
+                    Button {
+                        providerSelectionBinding.wrappedValue = preset
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(configured ? Color.green : Color.orange)
+                                .frame(width: 6, height: 6)
+                            Text(preset.shortTitle)
+                                .font(.subheadline.weight(selected ? .semibold : .medium))
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(
+                            selected ? pillSelectedBackground : pillUnselectedBackground,
+                            in: Capsule()
+                        )
+                        .foregroundStyle(selected ? Color.white : primaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("aiSettings.providerPill.\(preset.rawValue)")
+                }
+            }
+        }
+    }
 
     private var apiKeysSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("API Keys")
+            Text("服务商与 API 配置")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(primaryText)
+
+            topProviderQuickBar
 
             apiKeySubtitleRow
 
@@ -264,6 +302,12 @@ struct AISettingsSheet: View {
                 apiKeyInputRow
                     .padding(.horizontal, 16)
                     .padding(.vertical, 13)
+
+                cardDivider
+
+                baseURLBlock
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
 
                 cardDivider
 
@@ -443,15 +487,52 @@ struct AISettingsSheet: View {
         }
     }
 
+    private var displayedModelOptions: [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        let candidates = controller.fetchedModels(for: draftConfig.provider) + draftConfig.provider.recommendedModels
+        for item in candidates {
+            let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+            result.append(trimmed)
+        }
+        return result
+    }
+
     private var recommendedModelsRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("推荐模型")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(secondaryText)
+            HStack(spacing: 8) {
+                Text("推荐模型")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(secondaryText)
+
+                Spacer(minLength: 8)
+
+                Button {
+                    runRefreshModels()
+                } label: {
+                    HStack(spacing: 4) {
+                        if isRefreshingModels || controller.isFetchingModels {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("拉取中…")
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("拉取最新")
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(linkTint)
+                }
+                .buttonStyle(.plain)
+                .disabled(isRefreshingModels || controller.isFetchingModels)
+                .accessibilityIdentifier("aiSettings.refreshModels")
+            }
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(draftConfig.provider.recommendedModels, id: \.self) { modelName in
+                    ForEach(displayedModelOptions, id: \.self) { modelName in
                         let isSelected = draftConfig.model
                             .trimmingCharacters(in: .whitespacesAndNewlines) == modelName
                         Button {
@@ -474,6 +555,14 @@ struct AISettingsSheet: View {
                     }
                 }
                 .padding(.vertical, 1)
+            }
+
+            if let feedback = modelRefreshFeedback {
+                Text(feedback)
+                    .font(.caption2)
+                    .foregroundStyle(modelRefreshIsError ? Color.red : secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("aiSettings.refreshModelsFeedback")
             }
         }
     }
@@ -735,7 +824,6 @@ struct AISettingsSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     providerPickerBlock
                     cardDivider
-                    baseURLBlock
                     apiFormatBlock
                     modelNameBlock
                     cardDivider
@@ -1057,6 +1145,25 @@ struct AISettingsSheet: View {
             let result = await controller.testConnection()
             localTestResult = result
             isRunningLocalTest = false
+        }
+    }
+
+    private func runRefreshModels() {
+        persistDraftSettings(showFeedback: false)
+        isRefreshingModels = true
+        modelRefreshFeedback = nil
+        modelRefreshIsError = false
+        Task { @MainActor in
+            let result = await controller.refreshAvailableModels()
+            switch result {
+            case .success(let models):
+                modelRefreshIsError = false
+                modelRefreshFeedback = "已同步 \(models.count) 个在线可用模型"
+            case .failure(let error):
+                modelRefreshIsError = true
+                modelRefreshFeedback = error.localizedDescription
+            }
+            isRefreshingModels = false
         }
     }
 }

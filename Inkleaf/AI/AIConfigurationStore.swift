@@ -8,10 +8,39 @@ struct AIConfigurationStore {
         self.defaults = defaults
     }
 
+    private static let retiredDefaultModels: [AIProviderPreset: [String: String]] = [
+        .gemini: [
+            "gemini-2.5-flash": "gemini-4-hydrogen",
+            "gemini-2.5-pro": "gemini-4-neon",
+            "gemini-2.5-flash-lite": "gemini-3.8-flash",
+            "gemini-2.0-flash": "gemini-4-hydrogen"
+        ],
+        .openRouter: [
+            "google/gemini-2.5-flash": "google/gemini-4-neon",
+            "openai/gpt-4o-mini": "openai/gpt-6.2-astra",
+            "deepseek/deepseek-chat-v3-0324": "deepseek/deepseek-v4-flash",
+            "anthropic/claude-3.5-haiku": "anthropic/claude-opus-5.5"
+        ],
+        .openAI: [
+            "gpt-4o-mini": "gpt-6.2-sol",
+            "gpt-4.1-mini": "gpt-6.2-sol",
+            "gpt-4o": "gpt-6.2-astra"
+        ],
+        .anthropic: [
+            "claude-3-5-haiku-latest": "claude-haiku-5-5",
+            "claude-sonnet-4-20250514": "claude-sonnet-5-5",
+            "claude-3-7-sonnet-latest": "claude-sonnet-5-5"
+        ]
+    ]
+
     func load() -> AIConfiguration {
         guard let data = defaults.data(forKey: Self.storageKey),
-              let configuration = try? JSONDecoder().decode(AIConfiguration.self, from: data) else {
+              var configuration = try? JSONDecoder().decode(AIConfiguration.self, from: data) else {
             return .default
+        }
+        if !configuration.customModels.contains(configuration.model),
+           let replacement = Self.retiredDefaultModels[configuration.provider]?[configuration.model] {
+            configuration.model = replacement
         }
         return Self.normalized(configuration)
     }

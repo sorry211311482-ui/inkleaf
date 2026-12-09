@@ -111,6 +111,23 @@ enum ScrollDirection: String, CaseIterable, Identifiable {
     }
 }
 
+/// 横向翻页模式下的页面铺排方式：
+/// - `fitWidth`：铺满视口宽度（仅留 GoodNotes 级窄边框），纸张更高时页内纵向顺滑滚动、左右滑动翻页；
+/// - `fitPage`：整页缩放至完全可见，适合一屏总览。
+enum PageFitMode: String, CaseIterable, Identifiable {
+    case fitWidth
+    case fitPage
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fitWidth: return "适应宽度"
+        case .fitPage: return "适应整页"
+        }
+    }
+}
+
 /// 最近使用的自定义颜色。
 struct RecentInkColor: Codable, Identifiable, Equatable {
     let id: UUID
@@ -208,6 +225,7 @@ final class AppSettings {
         static let pencilDoubleTap = "settings.pencilDoubleTap"
         static let pencilSqueeze = "settings.pencilSqueeze"
         static let scrollDirection = "settings.scrollDirection"
+        static let pageFitMode = "settings.pageFitMode"
         static let favoritePens = "settings.favoritePens"
         static let appearance = "settings.appearance"
         static let eraserSize = "settings.eraserSize"
@@ -239,6 +257,11 @@ final class AppSettings {
     /// 编辑器滚动方向。
     var scrollDirection: ScrollDirection {
         didSet { defaults.set(scrollDirection.rawValue, forKey: Key.scrollDirection) }
+    }
+
+    /// 横向翻页时的页面铺排方式（默认适应宽度，最大化 iPad 文献阅读与书写视野）。
+    var pageFitMode: PageFitMode {
+        didSet { defaults.set(pageFitMode.rawValue, forKey: Key.pageFitMode) }
     }
 
     /// 橡皮擦大小。
@@ -361,6 +384,8 @@ final class AppSettings {
         appearance = AppAppearance(rawValue: appearanceRaw) ?? .system
         let scrollDirectionRaw = defaults.string(forKey: Key.scrollDirection) ?? ""
         scrollDirection = ScrollDirection(rawValue: scrollDirectionRaw) ?? .horizontal
+        let pageFitModeRaw = defaults.string(forKey: Key.pageFitMode) ?? ""
+        pageFitMode = PageFitMode(rawValue: pageFitModeRaw) ?? .fitWidth
         let eraserRaw = defaults.string(forKey: Key.eraserSize) ?? ""
         eraserSize = EraserSize(rawValue: eraserRaw) ?? .medium
         let modeRaw = defaults.string(forKey: Key.eraserMode) ?? ""
