@@ -179,7 +179,7 @@ struct AISettingsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 20) {
                     if didShowSavedBanner {
                         savedConfirmationBanner
                     }
@@ -191,8 +191,8 @@ struct AISettingsSheet: View {
                 .frame(maxWidth: 680, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 32)
+                .padding(.top, 14)
+                .padding(.bottom, 28)
             }
             .background(pageBackground.ignoresSafeArea())
             .scrollDismissesKeyboard(.interactively)
@@ -450,7 +450,7 @@ struct AISettingsSheet: View {
                 .foregroundStyle(secondaryText)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     ForEach(draftConfig.provider.recommendedModels, id: \.self) { modelName in
                         let isSelected = draftConfig.model
                             .trimmingCharacters(in: .whitespacesAndNewlines) == modelName
@@ -461,7 +461,7 @@ struct AISettingsSheet: View {
                                 .font(.caption.weight(isSelected ? .semibold : .medium))
                                 .lineLimit(1)
                                 .foregroundStyle(isSelected ? Color.white : primaryText)
-                                .padding(.horizontal, 12)
+                                .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(
                                     isSelected ? pillSelectedBackground : pillUnselectedBackground,

@@ -83,15 +83,33 @@ final class AISidebarUITests: XCTestCase {
 
         let openSettings = app.buttons["aiSidebar.openSettings"]
         XCTAssertTrue(openSettings.waitForExistence(timeout: 5), "未配置 Key 时应展示前往配置引导")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["aiSidebar.getGeminiKeyLink"].firstMatch.waitForExistence(timeout: 3),
+            "空态引导卡应包含 Google AI Studio 获取外链"
+        )
+        captureIfRequested("01_ai_sidebar_onboarding")
         openSettings.tap()
 
         let sheet = app.descendants(matching: .any)["aiSettings.sheet"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 5), "应弹出 AI 设置表单")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["aiSettings.apiKeyPortalLink"].firstMatch.waitForExistence(timeout: 3),
+            "设置页顶部应包含 Google AI Studio 直达链接"
+        )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["aiSettings.usageCard"].firstMatch.waitForExistence(timeout: 3),
+            "设置页应展示本机用量统计卡片"
+        )
+        XCTAssertTrue(
+            app.buttons["aiSettings.advancedToggle"].waitForExistence(timeout: 3),
+            "设置页应提供其他服务商与高级设置折叠入口"
+        )
+        captureIfRequested("02_ai_settings_gemini_empty")
 
         let keyField = app.descendants(matching: .any)["aiSettings.apiKey"].firstMatch
         XCTAssertTrue(keyField.waitForExistence(timeout: 5), "设置表单应包含 API Key 输入框")
         keyField.tap()
-        keyField.typeText("sk-test-openrouter-123456")
+        keyField.typeText("AIza-test-gemini-123456")
 
         let testButton = app.buttons["aiSettings.testConnection"]
         XCTAssertTrue(testButton.waitForExistence(timeout: 5))
@@ -101,6 +119,7 @@ final class AISidebarUITests: XCTestCase {
         XCTAssertTrue(successRow.waitForExistence(timeout: 8), "连接测试应返回成功状态")
 
         app.buttons["aiSettings.save"].tap()
+        captureIfRequested("03_ai_settings_gemini_connected")
         app.buttons["aiSettings.done"].tap()
         XCTAssertFalse(sheet.waitForExistence(timeout: 2), "完成设置后应关闭表单")
         XCTAssertFalse(openSettings.waitForExistence(timeout: 2), "保存密钥后不应再提示未配置引导")

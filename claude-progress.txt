@@ -541,3 +541,14 @@ Inkleaf 进度日志
   - Task B（PDF 渲染/缓存/翻页）：`245.0s → 289.0s`（`+18.0%`，因末轮汇报推理耗时 `104s` vs `71s`），步数 `14 → 12`，检索 `7 → 3`，读文件 `34 → 32`（唯一文件 `29 → 24`）；
   - Task C（AI 侧栏/SSE/回写）：`280.0s → 165.0s`（`-41.1%`），步数 `12 → 11`，检索 `7 → 5`，读文件 `34 → 29`（唯一文件 `25 → 23`）；
   - 3 任务汇总：总耗时 `789.0s → 635.0s`（`-154.0s / -19.5%`）、模型步数 `41 → 35`（`-14.6%`）、检索命令 `23 → 11`（`-52.2%`）、唯一文件 `72 → 62`（`-13.9%`）、未命中缓存输入 Token `-23.0%`。详见 `docs/codebase-index-pilot-report.md`（结果仅代表只读定位阶段）。
+
+
+## 2026-12-09 · AI 侧边栏极简重构与内置 Gemini API Key 体验（#146）
+
+- **右侧 AI 侧边栏极简编辑化重构（`2028fd9`、`4859fcd`）**：移除常驻顶部 4 枚重复快捷芯片条、消除 AI 回复外层重边框卡片与胶囊按钮，将 PDF 划词预设长提示词折叠为简洁短语（`EditorAISidebarView.displayContent(for:)`），把「总结本页 / 翻译本页 / 生成闪卡 / 附带本页截图」收拢至底部输入框 `+` 菜单，并实现无边框拖拽分隔线；深浅色模拟器截图实拍复核通过。
+- **#146 并行前后端交付（Codex `5212d2c` + Gemini `41f1b29` + 协调者契约 `4d37aea` & 终轮微调）**：
+  - **共享契约（`Inkleaf/AI/AIContracts.swift`）**：将默认服务商调整为 `.gemini`（`gemini-2.5-flash`），补齐 `AIProviderPreset.apiKeyURL` / `apiKeyPortalTitle`、`AIAPIKeySource`、`AIUsageSummary` 及 `AIChatSessionProviding` 扩展方法。
+  - **后端（Codex `5212d2c`）**：新增 `Config/BuildConfig.xcconfig`（可选 `#include? "LocalSecrets.xcconfig"`）、`Config/LocalSecrets.xcconfig.example` 与 `.gitignore` 规则，接入 `project.yml`（将 XcodeGen 生成 Info.plist 重定向至 `build/Inkleaf-Info.plist` 保持仓库干净）；新增 `AILocalSecrets.swift`（清洗空白与未展开 `$(...)` 占位符）与 `AIUsageStore.swift`（线程安全按日分桶近 7 天滚动统计 + 中英文/图片 Token 估算）；在 `AIChatController` 实现 Keychain 最高优先级覆盖 `.localBuildConfig` 回退与实时用量更新；在 `AIModuleBootstrap` 为 `-mockAIService` 隔离本机编译配置并同步 `-seedMockAIKey`；`AICoreEngineTests` 扩充至 20/20。
+  - **前端（Gemini `41f1b29` + 协调者微调）**：按用户参考图极简 iPadOS 卡片美学重构 `AISettingsSheet.swift`（顶部 `API Keys` 卡片 + `Google AI Studio` 直达链接 + `Gemini API Key` 单行输入与 `.localBuildConfig` 不暴露保护 + 4 枚推荐模型胶囊无裁切单行排布 + 一键连接测试；双行圆环 `本机用量统计` 卡片与重置；默认折叠 `其他服务商与高级设置` 且完整保留全部 `accessibilityIdentifier`）；微调 `EditorAISidebarView.swift` 空态引导卡增加 `Google AI Studio` 获取外链；`AIMarkdownMathTests` 扩充至 19/19。
+- **验证结果**：`generic/platform=iOS` 编译 0 错误、AI 模块 0 警告；全量 `InkleafTests` **275/275 通过**；iPad Pro 11-inch (M5) iPadOS 27.2 模拟器通过 `AISidebarUITests`（3/3，含新增 #146 入口断言）并在浅色与深色两种外观下实拍审图通过（全部胶囊无裁切、高对比度清晰）；公开仓库零真实密钥。真实 Google AI Studio 在线密钥请求与真机体验待用户填入个人 Key 后复核。
+- 标注通过：#146。

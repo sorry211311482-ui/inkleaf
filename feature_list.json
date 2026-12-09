@@ -1737,6 +1737,7 @@
       "设置页顶部升级为极简 Gemini API Key 单行输入卡片 + Google AI Studio 一键获取链接 + 本机今日/本周调用次数与估算 Token 用量卡片，将其他服务商、Base URL、协议和提示词收纳进可折叠高级设置区",
       "通过单元测试与端到端 UI 测试覆盖默认 Gemini 预设、本地编译注入与 Keychain 优先级、本机用量统计与重置、以及设置页/侧边栏深浅色视觉验收"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：generic/platform=iOS 构建 0 错误、AI 文件 0 警告；全量 InkleafTests 275/275 通过（含 AICoreEngineTests 20/20 覆盖默认 Gemini 预设、本地 BuildConfig 注入与占位清洗、Keychain 最高优先级覆盖、近 7 天本机用量统计与零密钥泄露，以及 AIMarkdownMathTests 19/19 覆盖 Token 格式化与三种 Key 来源深浅色渲染）；AISidebarUITests 3/3 通过，浅色与深色模式模拟器实拍截图核验顶部 Gemini API Key 卡片、Google AI Studio 链接、推荐模型胶囊无裁切、双行圆环用量卡片与空态侧边栏清晰易读。真实 Google AI Studio 线上密钥调用与真机实测待用户填入个人 Key 后验证。"
   }
 ]
