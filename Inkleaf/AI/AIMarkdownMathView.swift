@@ -1963,7 +1963,7 @@ struct AIMarkdownMathView: View {
                 blockView(block)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -1973,6 +1973,8 @@ struct AIMarkdownMathView: View {
             let size = headingFontSize(level)
             Text(buildAttributedInlines(inlines, baseSize: size, defaultWeight: .semibold))
                 .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
                 .padding(.top, level <= 2 ? 4 : 2)
 
@@ -1980,6 +1982,7 @@ struct AIMarkdownMathView: View {
             Text(buildAttributedInlines(inlines, baseSize: fontSize, defaultWeight: .regular))
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
 
         case .unorderedList(let items):
@@ -2239,6 +2242,7 @@ private struct AICodeBlockCardView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .background(
             colorScheme == .dark
                 ? Color(uiColor: UIColor(red: 0.08, green: 0.085, blue: 0.095, alpha: 1))
@@ -2319,6 +2323,7 @@ private struct AIMarkdownTableView: View {
                     .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -2353,6 +2358,7 @@ private struct AIMathBlockCardView: View {
                     mathContent
                 }
             }
+            .frame(minWidth: 0, maxWidth: .infinity)
 
             Button {
                 UIPasteboard.general.string = latex
@@ -2389,7 +2395,7 @@ private struct AIMathBlockCardView: View {
             .padding(6)
             .accessibilityLabel(didCopy ? "已复制 LaTeX 公式" : "复制 LaTeX 公式")
         }
-        .frame(maxWidth: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity)
         .background(
             colorScheme == .dark
                 ? Color.white.opacity(0.055)
@@ -2400,6 +2406,7 @@ private struct AIMathBlockCardView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("数学公式：\(AILaTeXFormatter.format(latex))")
     }

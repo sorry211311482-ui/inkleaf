@@ -266,6 +266,36 @@ final class AISidebarUITests: XCTestCase {
             "模型选择器应内嵌在底部对话框卡片内"
         )
 
+        // 验证顶部服务商菜单已净化：仅保留服务商切换列表，不包含用量统计与重复配置入口
+        let providerMenu = app.buttons["aiSidebar.providerMenu"]
+        XCTAssertTrue(providerMenu.waitForExistence(timeout: 5))
+        providerMenu.tap()
+        let customProviderItem = app.buttons["自定义 / Ollama"]
+        XCTAssertTrue(customProviderItem.waitForExistence(timeout: 3), "点开顶部服务商菜单应展示服务商列表")
+        XCTAssertFalse(app.buttons["用量统计与高级设置…"].exists, "顶部服务商菜单不应包含「用量统计与高级设置…」")
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "API…")).firstMatch.exists,
+            "顶部服务商菜单不应包含重复的「配置 … API…」入口"
+        )
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+        XCTAssertFalse(customProviderItem.waitForExistence(timeout: 2), "点击空白处后应收起服务商菜单")
+
+        // 验证底部模型选择菜单已净化：仅保留模型列表与在线刷新，不包含自定义模型名与服务商重复项
+        modelMenu.tap()
+        let refreshModelsItem = app.buttons["从接口刷新可用模型"]
+        XCTAssertTrue(refreshModelsItem.waitForExistence(timeout: 3), "点开底部模型菜单应展示「从接口刷新可用模型」")
+        XCTAssertFalse(app.buttons["输入自定义模型名…"].exists, "底部模型菜单不应包含「输入自定义模型名…」")
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "切换服务商（")).firstMatch.exists,
+            "底部模型菜单不应混入「切换服务商（…）」子菜单"
+        )
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "API…")).firstMatch.exists,
+            "底部模型菜单不应混入「配置 … API…」入口"
+        )
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+        XCTAssertFalse(refreshModelsItem.waitForExistence(timeout: 2), "点击空白处后应收起模型菜单")
+
         // 一键切到 OpenAI 页面：未配 API 时主体框内直接展示「配置 API」主按钮
         let openAIPill = app.buttons["aiSidebar.providerPill.openAI"]
         XCTAssertTrue(openAIPill.waitForExistence(timeout: 5))
@@ -279,6 +309,8 @@ final class AISidebarUITests: XCTestCase {
         configureBtn.tap()
         let inlineCard = app.descendants(matching: .any)["aiSidebar.inlineAPICard"].firstMatch
         XCTAssertTrue(inlineCard.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(inlineCard.frame.minX, sidebar.frame.minX - 1, "内嵌 API 配置卡左侧不应被裁切出侧边栏")
+        XCTAssertLessThanOrEqual(inlineCard.frame.maxX, sidebar.frame.maxX + 1, "内嵌 API 配置卡右侧不应超出侧边栏")
         XCTAssertTrue(app.textFields["aiSidebar.inlineBaseURL"].exists)
 
         let inlineKeyField = app.descendants(matching: .any)["aiSidebar.inlineAPIKey"].firstMatch

@@ -17,8 +17,6 @@ struct EditorAISidebarView: View {
     @State private var isInlineKeyDirty = false
     @State private var inlineTestResult: AIConnectionTestResult?
     @State private var isRunningInlineTest = false
-    @State private var showingCustomModelAlert = false
-    @State private var customModelDraft = ""
     @State private var isCapturingScreenshot = false
     @State private var activeQuickAction: AIQuickAction?
     @State private var transientNotice: String?
@@ -120,28 +118,17 @@ struct EditorAISidebarView: View {
 
             if let notice = transientNotice {
                 transientNoticeBanner(notice)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
                     .padding(.bottom, 6)
             }
 
             composerArea
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(sidebarBackground)
+        .clipped()
         .sheet(isPresented: $isPresentingSettings) {
             AISettingsSheet(controller: controller)
-        }
-        .alert("自定义模型名称", isPresented: $showingCustomModelAlert) {
-            TextField("例如：gpt-4.1 / o3-mini / deepseek-reasoner", text: $customModelDraft)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("aiSidebar.customModelField")
-            Button("取消", role: .cancel) {}
-            Button("添加并使用") {
-                applyCustomModelDraft()
-            }
-            .accessibilityIdentifier("aiSidebar.customModelConfirm")
-        } message: {
-            Text("输入当前服务商支持的任意模型 ID，保存后将加入底部对话框模型列表。")
         }
         .onDisappear {
             noticeTask?.cancel()
@@ -180,6 +167,7 @@ struct EditorAISidebarView: View {
                     (isEditingInlineAPI || needsAPIKeySetup ? sidebarAccent.opacity(0.14) : Color.primary.opacity(0.05)),
                     in: Capsule()
                 )
+                .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("在当前页面配置 API")
@@ -233,20 +221,6 @@ struct EditorAISidebarView: View {
                     }
                 }
             }
-
-            Divider()
-
-            Button {
-                openInlineAPIConfig()
-            } label: {
-                Label("配置 \(controller.configuration.provider.shortTitle) API…", systemImage: "key.fill")
-            }
-
-            Button {
-                isPresentingSettings = true
-            } label: {
-                Label("用量统计与高级设置…", systemImage: "slider.horizontal.3")
-            }
         } label: {
             HStack(spacing: 6) {
                 Circle()
@@ -259,6 +233,7 @@ struct EditorAISidebarView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(primaryText)
                     .lineLimit(1)
+                    .truncationMode(.tail)
 
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9.5, weight: .semibold))
@@ -343,8 +318,8 @@ struct EditorAISidebarView: View {
 
     private var messageArea: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if isEditingInlineAPI {
                         inlineAPIConfigCard
                             .id("aiSidebar.inlineAPICard")
@@ -380,10 +355,13 @@ struct EditorAISidebarView: View {
                         .frame(height: 4)
                         .id(Self.bottomAnchorID)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
                 .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { _, _ in
                 scrollToBottom(proxy: proxy, animated: true)
@@ -429,6 +407,7 @@ struct EditorAISidebarView: View {
                                 .frame(width: 5.5, height: 5.5)
                             Text(preset.shortTitle)
                                 .font(.caption.weight(selected ? .semibold : .medium))
+                                .lineLimit(1)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -443,31 +422,33 @@ struct EditorAISidebarView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var onboardingCard: some View {
         let provider = controller.configuration.provider
-        return VStack(alignment: .leading, spacing: 16) {
+        return VStack(alignment: .leading, spacing: 14) {
             inlineProviderStrip
 
             VStack(spacing: 14) {
                 Image(systemName: provider.systemImage)
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(sidebarAccent)
-                    .frame(width: 52, height: 52)
-                    .background(sidebarAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(width: 48, height: 48)
+                    .background(sidebarAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
 
                 VStack(spacing: 5) {
                     Text("尚未配置 \(provider.title) API")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(primaryText)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text("无需跳转深层设置，直接在当前页面填入 \(provider.shortTitle) API Key（及可选 Base URL）即可开始对话。")
                         .font(.caption)
                         .foregroundStyle(secondaryText)
                         .multilineTextAlignment(.center)
-                        .lineSpacing(2)
+                        .lineSpacing(2.5)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -484,59 +465,87 @@ struct EditorAISidebarView: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.vertical, 10.5)
+                    .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("aiSidebar.configureAPIButton")
 
-                HStack(spacing: 14) {
-                    if let portalURL = provider.apiKeyURL {
-                        Link(destination: portalURL) {
-                            HStack(spacing: 3) {
-                                Text("获取 \(provider.apiKeyPortalTitle) Key")
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 10, weight: .semibold))
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(sidebarAccent)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) {
+                        if let portalURL = provider.apiKeyURL {
+                            portalKeyLink(provider: provider, url: portalURL, font: .caption.weight(.medium))
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .accessibilityIdentifier(provider == .gemini ? "aiSidebar.getGeminiKeyLink" : "aiSidebar.getPortalKeyLink")
+
+                        onboardingAdvancedSettingsButton
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
-                    Button {
-                        isPresentingSettings = true
-                    } label: {
-                        Text("高级设置…")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(secondaryText)
+                    VStack(spacing: 8) {
+                        if let portalURL = provider.apiKeyURL {
+                            portalKeyLink(provider: provider, url: portalURL, font: .caption.weight(.medium))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+
+                        onboardingAdvancedSettingsButton
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("aiSidebar.openSettings")
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 18)
             .frame(maxWidth: .infinity)
-            .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(hairlineDivider, lineWidth: 0.8)
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("aiSidebar.unconfiguredCard")
         }
-        .padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
+    }
+
+    private func portalKeyLink(provider: AIProviderPreset, url: URL, font: Font) -> some View {
+        Link(destination: url) {
+            HStack(spacing: 3) {
+                Text("获取 \(provider.apiKeyPortalTitle) Key")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 9.5, weight: .semibold))
+            }
+            .font(font)
+            .foregroundStyle(sidebarAccent)
+        }
+        .accessibilityIdentifier(provider == .gemini ? "aiSidebar.getGeminiKeyLink" : "aiSidebar.getPortalKeyLink")
+    }
+
+    private var onboardingAdvancedSettingsButton: some View {
+        Button {
+            isPresentingSettings = true
+        } label: {
+            Text("高级设置…")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(secondaryText)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("aiSidebar.openSettings")
     }
 
     private var inlineAPIConfigCard: some View {
         let provider = controller.configuration.provider
         let keySource = controller.apiKeySource(for: provider)
-        return VStack(alignment: .leading, spacing: 13) {
-            HStack {
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
                 Label("配置 \(provider.title) API", systemImage: "key.fill")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(primaryText)
-                Spacer()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) {
                         isEditingInlineAPI = false
@@ -548,6 +557,7 @@ struct EditorAISidebarView: View {
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(Color.primary.opacity(0.06), in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("aiSidebar.inlineCloseConfig")
@@ -557,19 +567,22 @@ struct EditorAISidebarView: View {
 
             // 1. API Key 输入
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(spacing: 6) {
                     Text("API Key")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(secondaryText)
-                    Spacer()
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
                     if keySource == .keychain {
                         Label("已保存至钥匙串", systemImage: "checkmark.shield.fill")
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.green)
+                            .lineLimit(1)
                     } else if keySource == .localBuildConfig {
                         Text("已加载本机配置")
                             .font(.caption2)
                             .foregroundStyle(secondaryText)
+                            .lineLimit(1)
                     }
                 }
 
@@ -597,6 +610,7 @@ struct EditorAISidebarView: View {
                             .accessibilityIdentifier("aiSidebar.inlineAPIKey")
                         }
                     }
+                    .frame(minWidth: 0, maxWidth: .infinity)
                     .onChange(of: inlineAPIKeyInput) { _, _ in
                         isInlineKeyDirty = true
                     }
@@ -625,6 +639,7 @@ struct EditorAISidebarView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(sidebarAccent.opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("aiSidebar.inlinePasteKey")
@@ -640,11 +655,12 @@ struct EditorAISidebarView: View {
 
             // 2. Base URL 输入（直摆明面，方便中转与自定义网关）
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(spacing: 6) {
                     Text("Base URL")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(secondaryText)
-                    Spacer()
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
                     if inlineBaseURLInput.trimmingCharacters(in: .whitespacesAndNewlines) != provider.defaultBaseURL {
                         Button("恢复默认") {
                             inlineBaseURLInput = provider.defaultBaseURL
@@ -652,6 +668,7 @@ struct EditorAISidebarView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(sidebarAccent)
                         .buttonStyle(.plain)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
 
@@ -660,6 +677,7 @@ struct EditorAISidebarView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .frame(minWidth: 0, maxWidth: .infinity)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(sidebarBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -717,10 +735,12 @@ struct EditorAISidebarView: View {
                         }
                     }
                     .font(.caption.weight(.semibold))
+                    .lineLimit(1)
                     .foregroundStyle(sidebarAccent)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 11)
                     .padding(.vertical, 9)
                     .background(sidebarAccent.opacity(0.13), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
                 .disabled(isRunningInlineTest || controller.isTestingConnection)
@@ -731,6 +751,7 @@ struct EditorAISidebarView: View {
                 } label: {
                     Text("保存并启用")
                         .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
@@ -740,50 +761,64 @@ struct EditorAISidebarView: View {
                 .accessibilityIdentifier("aiSidebar.inlineSaveAPI")
             }
 
-            HStack {
-                if let portalURL = provider.apiKeyURL {
-                    Link(destination: portalURL) {
-                        HStack(spacing: 3) {
-                            Text("获取 \(provider.apiKeyPortalTitle) Key")
-                            Image(systemName: "arrow.up.right")
-                                .font(.system(size: 9.5, weight: .semibold))
-                        }
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(sidebarAccent)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    if let portalURL = provider.apiKeyURL {
+                        portalKeyLink(provider: provider, url: portalURL, font: .caption2.weight(.medium))
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .accessibilityIdentifier(provider == .gemini ? "aiSidebar.getGeminiKeyLink" : "aiSidebar.getPortalKeyLink")
+                    Spacer(minLength: 6)
+                    inlineConfigFooterActions(provider: provider, keySource: keySource)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                Spacer()
-                if keySource == .keychain {
-                    Button("清除 Key", role: .destructive) {
-                        controller.clearAPIKey(for: provider)
-                        inlineAPIKeyInput = ""
-                        isInlineKeyDirty = false
-                        inlineTestResult = nil
+
+                VStack(alignment: .leading, spacing: 8) {
+                    if let portalURL = provider.apiKeyURL {
+                        portalKeyLink(provider: provider, url: portalURL, font: .caption2.weight(.medium))
                     }
-                    .font(.caption2)
-                    .foregroundStyle(.red)
-                    .buttonStyle(.plain)
+                    HStack(spacing: 12) {
+                        Spacer(minLength: 0)
+                        inlineConfigFooterActions(provider: provider, keySource: keySource)
+                    }
                 }
-                Button {
-                    isPresentingSettings = true
-                } label: {
-                    Text("高级设置…")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(secondaryText)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("aiSidebar.openSettings")
             }
+            .padding(.top, 2)
         }
         .padding(14)
-        .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(sidebarAccent.opacity(0.28), lineWidth: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("aiSidebar.inlineAPICard")
+    }
+
+    private func inlineConfigFooterActions(provider: AIProviderPreset, keySource: AIAPIKeySource) -> some View {
+        HStack(spacing: 12) {
+            if keySource == .keychain {
+                Button("清除 Key", role: .destructive) {
+                    controller.clearAPIKey(for: provider)
+                    inlineAPIKeyInput = ""
+                    isInlineKeyDirty = false
+                    inlineTestResult = nil
+                }
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.red)
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                isPresentingSettings = true
+            } label: {
+                Text("高级设置…")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(secondaryText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("aiSidebar.openSettings")
+        }
     }
 
     // MARK: - 空状态：克制欢迎态
@@ -805,9 +840,10 @@ struct EditorAISidebarView: View {
                     .font(.caption)
                     .foregroundStyle(secondaryText)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 24)
+            .padding(.top, 20)
 
             VStack(spacing: 0) {
                 welcomeActionRow(
@@ -853,6 +889,10 @@ struct EditorAISidebarView: View {
                 }
             }
             .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(hairlineDivider, lineWidth: 0.75)
+            }
         }
     }
 
@@ -880,6 +920,7 @@ struct EditorAISidebarView: View {
                     .font(.subheadline)
                     .foregroundStyle(primaryText)
                     .lineLimit(1)
+                    .truncationMode(.tail)
 
                 Spacer(minLength: 4)
 
@@ -947,7 +988,7 @@ struct EditorAISidebarView: View {
     private func userMessageBubble(_ message: AIMessage) -> some View {
         let displayText = Self.displayContent(for: message)
         return HStack {
-            Spacer(minLength: 36)
+            Spacer(minLength: 32)
 
             VStack(alignment: .leading, spacing: 6) {
                 if let quote = message.quote {
@@ -1133,11 +1174,13 @@ struct EditorAISidebarView: View {
                                     .frame(width: 5.5, height: 5.5)
                                 Text("未配 API")
                                     .font(.system(size: 11, weight: .semibold))
+                                    .lineLimit(1)
                             }
                             .foregroundStyle(Color.orange)
                             .padding(.horizontal, 8)
                             .frame(height: 26)
                             .background(Color.orange.opacity(0.13), in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("aiSidebar.composer.configureAPI")
@@ -1182,9 +1225,9 @@ struct EditorAISidebarView: View {
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 9)
-            .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(hairlineDivider, lineWidth: 0.85)
             }
             .accessibilityElement(children: .contain)
@@ -1228,38 +1271,6 @@ struct EditorAISidebarView: View {
                 )
             }
             .disabled(controller.isFetchingModels)
-
-            Button {
-                customModelDraft = ""
-                showingCustomModelAlert = true
-            } label: {
-                Label("输入自定义模型名…", systemImage: "plus.circle")
-            }
-
-            Menu {
-                ForEach(AIProviderPreset.allCases) { preset in
-                    Button {
-                        selectProviderOnPage(preset)
-                    } label: {
-                        let suffix = preset.requiresAPIKey && !controller.hasAPIKey(for: preset) ? "（未配 API）" : ""
-                        if preset == controller.configuration.provider {
-                            Label("\(preset.title)\(suffix)", systemImage: "checkmark")
-                        } else {
-                            Label("\(preset.title)\(suffix)", systemImage: preset.systemImage)
-                        }
-                    }
-                }
-            } label: {
-                Label("切换服务商（\(controller.configuration.provider.shortTitle)）", systemImage: "arrow.triangle.2.circlepath")
-            }
-
-            Button {
-                withAnimation(.spring(duration: 0.22)) {
-                    openInlineAPIConfig()
-                }
-            } label: {
-                Label("配置 \(controller.configuration.provider.shortTitle) API…", systemImage: "key.fill")
-            }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "sparkles")
@@ -1496,18 +1507,6 @@ struct EditorAISidebarView: View {
         }
     }
 
-    private func applyCustomModelDraft() {
-        let trimmed = customModelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        var cfg = controller.configuration
-        if !cfg.customModels.contains(trimmed) {
-            cfg.customModels.insert(trimmed, at: 0)
-        }
-        cfg.model = trimmed
-        controller.saveSettings(configuration: cfg, apiKey: nil)
-        customModelDraft = ""
-    }
-
     private func runPageQuickAction(_ action: AIQuickAction) {
         guard !controller.isStreaming, activeQuickAction == nil else { return }
         activeQuickAction = action
@@ -1630,7 +1629,7 @@ private struct AIAssistantMessageView: View {
     }
 
     private var actionRow: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             ghostActionButton(
                 title: copyFeedback ? "已复制" : "复制",
                 systemImage: copyFeedback ? "checkmark" : "doc.on.doc",
@@ -1736,6 +1735,7 @@ private struct AIAssistantMessageView: View {
             .foregroundStyle(tint)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
+            .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
