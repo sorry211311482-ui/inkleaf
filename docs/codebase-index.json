@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "4d37aea0018b2dd433fac000e64c1d45c761fbf9",
-  "codeBaselineShort": "4d37aea",
+  "codeBaselineCommit": "28e4ff6434e3ab47658046bba8dfce9d0e0ac6ca",
+  "codeBaselineShort": "28e4ff6",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -10,10 +10,10 @@
     "project.yml"
   ],
   "stats": {
-    "sourceFiles": 80,
-    "sourceLines": 31996,
+    "sourceFiles": 82,
+    "sourceLines": 32683,
     "unitTestFiles": 32,
-    "unitTestMethods": 268,
+    "unitTestMethods": 276,
     "uiTestFiles": 25,
     "uiTestMethods": 124
   },
@@ -277,11 +277,11 @@
             },
             {
               "label": "triggerQuickAction",
-              "line": 193
+              "line": 222
             },
             {
               "label": "send",
-              "line": 286
+              "line": 315
             }
           ]
         },
@@ -438,7 +438,7 @@
     "AI": [
       {
         "file": "Inkleaf/AI/AIChatController.swift",
-        "lines": 417,
+        "lines": 453,
         "types": [
           {
             "kind": "class",
@@ -597,6 +597,17 @@
         ]
       },
       {
+        "file": "Inkleaf/AI/AILocalSecrets.swift",
+        "lines": 20,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "AILocalSecrets",
+            "line": 3
+          }
+        ]
+      },
+      {
         "file": "Inkleaf/AI/AIMarkdownMathView.swift",
         "lines": 2513,
         "types": [
@@ -649,7 +660,7 @@
       },
       {
         "file": "Inkleaf/AI/AIModuleBootstrap.swift",
-        "lines": 185,
+        "lines": 188,
         "types": [
           {
             "kind": "enum",
@@ -671,7 +682,7 @@
       },
       {
         "file": "Inkleaf/AI/AISettingsSheet.swift",
-        "lines": 569,
+        "lines": 1062,
         "types": [
           {
             "kind": "struct",
@@ -702,8 +713,19 @@
         ]
       },
       {
+        "file": "Inkleaf/AI/AIUsageStore.swift",
+        "lines": 116,
+        "types": [
+          {
+            "kind": "class",
+            "name": "AIUsageStore",
+            "line": 4
+          }
+        ]
+      },
+      {
         "file": "Inkleaf/AI/EditorAISidebarView.swift",
-        "lines": 1255,
+        "lines": 1274,
         "types": [
           {
             "kind": "struct",
@@ -2304,60 +2326,84 @@
       "class": "AICoreEngineTests",
       "methods": [
         {
+          "name": "testDefaultConfigurationUsesGeminiAndGoogleAIStudio",
+          "line": 6
+        },
+        {
+          "name": "testLocalSecretsSanitizeIgnoresEmptyPlaceholderAndUnexpandedValues",
+          "line": 16
+        },
+        {
+          "name": "testGeminiKeychainOverridesLocalBuildAndClearRestoresFallback",
+          "line": 25
+        },
+        {
           "name": "testSettingsNormalizeAndStoreKeysSeparatelyPerProvider",
-          "line": 7
+          "line": 61
+        },
+        {
+          "name": "testUsageEstimatesMixedTextQuotesAndImages",
+          "line": 121
+        },
+        {
+          "name": "testUsageStoreAggregatesLocalCalendarDaysAndPrunesOnReadAndWrite",
+          "line": 133
+        },
+        {
+          "name": "testControllerCountsActualChatHistoryAndRestoresAndResetsUsageWithoutStoringKeysOrText",
+          "line": 177
         },
         {
           "name": "testBaseURLValidationAndDefaultFallback",
-          "line": 55
+          "line": 230
         },
         {
           "name": "testOpenAISSEHandlesFragmentedUTF8CRLFCommentsAndDone",
-          "line": 76
+          "line": 251
         },
         {
           "name": "testAnthropicSSEIgnoresNonTextAndMapsInStreamErrors",
-          "line": 95
+          "line": 270
         },
         {
           "name": "testOpenRouterMultimodalRequestAndStream",
-          "line": 113
+          "line": 288
         },
         {
           "name": "testAnthropicMultimodalRequestAndStream",
-          "line": 148
+          "line": 323
         },
         {
           "name": "testProbeSuccessIsLightweightForBothFormatsAndAllowsKeylessCustom",
-          "line": 182
+          "line": 357
         },
         {
           "name": "testProbeAndStreamClassifyHTTPAndTransportFailures",
-          "line": 212
+          "line": 387
         },
         {
           "name": "testConversationStoreAndControllerNeverWriteReadOnlyNotebook",
-          "line": 253
+          "line": 428
         },
         {
           "name": "testControllerStopsAndPersistsPartialThenRetriesAndRegeneratesInPlace",
-          "line": 304
+          "line": 479
         },
         {
           "name": "testControllerNetworkFailureRetriesWithoutDuplicatingUserAndSwitchStopsStream",
-          "line": 363
+          "line": 542
         },
         {
           "name": "testMarkingActiveNotebookReadOnlyStopsStreamBeforeWritingPartial",
-          "line": 394
+          "line": 574
         },
         {
           "name": "testControllerUpdatesConnectionTestAndClearsItOnModelChange",
-          "line": 413
+          "line": 593
         },
         {
           "name": "testQuickActionsTemplatesPageContextAndFlashcardDrafts",
-          "line": 428
+          "line": 609
         }
       ]
     },
@@ -2434,8 +2480,16 @@
           "line": 363
         },
         {
+          "name": "testFormattedTokenCountBoundaryValues",
+          "line": 396
+        },
+        {
+          "name": "testSettingsAndSidebarRenderAcrossKeySourcesUsageAndColorSchemes",
+          "line": 410
+        },
+        {
           "name": "testConnection",
-          "line": 419
+          "line": 526
         }
       ]
     },
@@ -3575,11 +3629,11 @@
         },
         {
           "name": "testReadOnlyPDFSelectionTranslateInsertNoteAndFlashcard",
-          "line": 111
+          "line": 130
         },
         {
           "name": "testLibrarySettingsAIEntryAndPortraitSidebarToggle",
-          "line": 180
+          "line": 199
         }
       ]
     },
