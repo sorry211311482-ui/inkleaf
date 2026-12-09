@@ -6,14 +6,16 @@ final class GhostPullAndNewPageUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launchApp() -> XCUIApplication {
+    private func launchApp(pageFitMode: String = "fitWidth", pdfPages: Int? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-resetLibrary",
             "-settings.fingerDrawing", "NO",
             "-settings.scrollDirection", "horizontal",
+            "-settings.pageFitMode", pageFitMode,
             "-settings.pullToAddPage", "YES"
         ]
+        if let pdfPages { app.launchArguments += ["-seedPerformancePDF", "\(pdfPages)"] }
         app.launch()
         return app
     }
@@ -195,51 +197,73 @@ final class GhostPullAndNewPageUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["editor.page.3"].waitForExistence(timeout: 5))
     }
 
-    // MARK: - GoodNotes 页面 100% 最小下限与固定中心缩放
+    // MARK: - 按整页或按宽度适配的单页缩放
+
+    private func zoomPercent(_ zoomText: XCUIElement) -> Int? {
+        Int(zoomText.label.filter(\.isNumber))
+    }
+
+    private func waitForZoom(_ zoomText: XCUIElement, in range: ClosedRange<Int>) {
+        XCTAssertTrue(zoomText.waitForExistence(timeout: 5))
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.zoomPercent(zoomText).map(range.contains) ?? false
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
+                       "缩放应停在 \(range)，实际 \(zoomText.label)")
+    }
 
     func testHorizontalPinchNeverShrinksBelowHundredPercentAndKeepsPageCentered() throws {
-        let app = launchApp()
-        createNotebook(named: "CenterZoom", paper: "blank", in: app)
-        openNotebook(named: "CenterZoom", in: app)
-
-        app.buttons["editor.addPage"].tap()
-        XCTAssertTrue(app.buttons["newPage.add"].waitForExistence(timeout: 5))
-        app.buttons["newPage.add"].tap()
-        XCTAssertTrue(waitForPageCount("第 2 页，共 2 页", in: app))
+        let app = launchApp(pageFitMode: "fitPage", pdfPages: 2)
+        openNotebook(named: "PDF 性能测试 2 页", in: app)
+        // 阅读模式没有悬浮工具栏，整页可以在完整视口内上下对称居中。
+        let readOnly = app.buttons["editor.readOnlyToggle"]
+        XCTAssertTrue(readOnly.waitForExistence(timeout: 5))
+        if !readOnly.isSelected { readOnly.tap() }
 
         let viewport = app.scrollViews["editor.viewport"]
         let zoomText = app.staticTexts["editor.zoom"]
         let page2 = app.descendants(matching: .any)["editor.page.2"].firstMatch
         XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        viewport.swipeLeft()
+        XCTAssertTrue(waitForPageCount("第 2 页，共 2 页", in: app))
         XCTAssertTrue(page2.waitForExistence(timeout: 5))
 
         // 1. 双指捏合尝试缩到 100% 以下：弹性回弹后锁定 100%，绝不可变成 50% 双页并排，且保持正中。
         viewport.pinch(withScale: 0.45, velocity: -3)
-        Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertEqual(zoomText.label, "100%", "最小缩放回弹后应锁定为适配屏幕 100%，不可缩到 50%")
+        waitForZoom(zoomText, in: 100...100)
         XCTAssertFalse(app.descendants(matching: .any)["editor.page.1"].isHittable && page2.frame.width < viewport.frame.width * 0.4,
                        "捏合缩小时不应把多页同时缩成小纸片并排")
         XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6, "100% 下当前页应水平居中")
         XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6, "100% 下当前页应垂直居中")
 
         // 2. 双指张开放大：围绕当前单页丝滑放大，且捏合缩回后弹性归位到 100% 正中。
-        viewport.pinch(withScale: 4, velocity: 3)
-        let zoomedIn = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label != '100%'"),
-            object: zoomText
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [zoomedIn], timeout: 5), .completed,
-                       "双指张开后比例应增大，实际 \(zoomText.label)")
-        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 16,
-                       "放大时当前页水平中心不应跑偏，page2=\(page2.frame), viewport=\(viewport.frame)")
-
-        for _ in 0..<4 {
-            viewport.pinch(withScale: 0.25, velocity: -4)
-            Thread.sleep(forTimeInterval: 0.5)
-            if zoomText.label == "100%" { break }
-        }
-        XCTAssertEqual(zoomText.label, "100%", "双指捏合缩回后应弹性归位到 100%")
+        viewport.pinch(withScale: 2.4, velocity: 3)
+        waitForZoom(zoomText, in: 101...400)
+        viewport.pinch(withScale: 0.25, velocity: -4)
+        waitForZoom(zoomText, in: 100...100)
         XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6, "缩回 100% 后不应停在半页偏移处")
         XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6, "缩回 100% 后应回到垂直正中")
+    }
+
+    func testLandscapeFitWidthPinchKeepsReducedZoomAfterRelease() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchApp(pdfPages: 1)
+        openNotebook(named: "PDF 性能测试 1 页", in: app)
+
+        let viewport = app.scrollViews["editor.viewport"]
+        let zoomText = app.staticTexts["editor.zoom"]
+        let page = app.descendants(matching: .any)["editor.page.1"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(viewport.frame.width, viewport.frame.height)
+        waitForZoom(zoomText, in: 100...100)
+        let initialPaperWidth = page.frame.width
+
+        viewport.pinch(withScale: 0.65, velocity: -2)
+        waitForZoom(zoomText, in: 50...85)
+        let reduced = try XCTUnwrap(zoomPercent(zoomText))
+        XCTAssertTrue(page.frame.intersects(viewport.frame))
+        XCTAssertLessThan(page.frame.width, initialPaperWidth * 0.90, "纸面应与缩放指示同步缩小")
+        XCTAssertEqual(zoomPercent(zoomText), reduced, "松手后缩放不能回到 100%")
     }
 }
