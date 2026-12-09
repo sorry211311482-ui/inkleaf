@@ -619,6 +619,7 @@ struct DrawingCanvas: UIViewRepresentable {
             page.addInteraction(interaction)
             context.coordinator.pencilInteraction = interaction
         }
+        view.disableInteractiveZoom()
         return page
     }
 
@@ -656,6 +657,7 @@ struct DrawingCanvas: UIViewRepresentable {
         coordinator.activeStrokeStyle = activeStrokeStyle
         coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                          tool: tool, fingerDrawingEnabled: fingerDrawingEnabled)
+        view.disableInteractiveZoom()
     }
 
     // 选中笔迹时更新 SwiftUI 界面，应保留 PencilKit 正在处理的选区。
@@ -668,6 +670,12 @@ struct DrawingCanvas: UIViewRepresentable {
     final class PageCanvasView: PKCanvasView {
         private let pageUndoManager = UndoManager()
         override var undoManager: UndoManager? { pageUndoManager }
+
+        // The outer viewport owns the pinch. PencilKit only uses zoom for backing resolution.
+        func disableInteractiveZoom() {
+            bouncesZoom = false
+            pinchGestureRecognizer?.isEnabled = false
+        }
     }
 
     final class PageDrawingView: UIView {
@@ -854,6 +862,8 @@ struct DrawingCanvas: UIViewRepresentable {
                 canvas.maximumZoomScale = scale
                 canvas.minimumZoomScale = scale
             }
+            // Changing the programmatic zoom range can re-enable UIKit's recognizer.
+            canvas.disableInteractiveZoom()
             canvas.contentSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
             canvas.contentOffset = CGPoint(x: region.minX * scale, y: region.minY * scale)
             renderedRegion = region

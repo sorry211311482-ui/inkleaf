@@ -20,6 +20,13 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         XCTAssertEqual(tooSmall.normalizedCenter.x, 0.0, accuracy: 0.0001)
         XCTAssertEqual(tooSmall.normalizedCenter.y, 0.0, accuracy: 0.0001)
 
+        let zoomedOut = NotebookReadingPosition(pageID: pageID, zoomScale: 0.6, minimum: 0.42)
+        XCTAssertEqual(zoomedOut.zoomScale, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(NotebookReadingPosition.clampedZoom(0.1, minimum: 0.1), 0.25, accuracy: 0.0001)
+        XCTAssertTrue(PDFJumpHistory.shouldRecordOrigin(
+            zoomedOut, targetPageID: pageID, verticalSamePageWillScroll: false
+        ))
+
         let tooLarge = NotebookReadingPosition(
             pageID: pageID,
             zoomScale: 9.5,
@@ -428,6 +435,159 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
             foundCanvas,
             "放大平移后在空白公式区 hitTest 必须命中 PKCanvasView，实际链：\(chain), point=\(testPointInScroll), scrollBounds=\(scroll.bounds), canvasFrame=\(String(describing: viewport.canvas(for: pageID)?.frame)), pageFrame=\(String(describing: viewport.page(for: pageID)?.frame))"
         )
+    }
+
+    @MainActor
+    func testLandscapeFitWidthPinchSettlesAndRestoresWithoutPencilKitZoomGestures() throws {
+        let pageID = UUID()
+        let viewport = CanvasViewport()
+        let canvasController = CanvasController()
+        let paperSize = CGSize(width: 1182, height: 1673)
+        let boundsSize = CGSize(width: 1194, height: 760)
+        let topInset = EditorCanvasMetrics.floatingToolbarInset
+        var reportedZoom: CGFloat = 1
+
+        func content(size: CGSize, zoom: CGFloat) -> AnyView {
+            AnyView(DrawingCanvas(
+                pageID: pageID,
+                initialDrawing: PKDrawing(),
+                drawingLoaded: true,
+                tool: PKInkingTool(.pen, color: .black, width: 3),
+                adjustsSelection: false,
+                viewportZoom: zoom,
+                viewport: viewport,
+                isRoll: false,
+                fingerDrawingEnabled: true,
+                controller: canvasController
+            ) { _ in }
+                .frame(width: size.width, height: size.height))
+        }
+
+        let host = HorizontalPageZoomContainer<AnyView>.Controller(
+            pageID: pageID, content: content(size: paperSize, zoom: 1)
+        )
+        host.canvasViewport = viewport
+        host.onZoomChanged = { reportedZoom = $0 }
+        let window = UIWindow(frame: CGRect(origin: .zero, size: boundsSize))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func update(size: CGSize, zoom: CGFloat, restore: ViewportRestoreRequest? = nil) {
+            host.update(
+                pageID: pageID, content: content(size: size, zoom: zoom), isCurrentPage: true,
+                paperSize: size, topFloatingInset: topInset, requiresTwoFingerPan: false,
+                fingerDrawingEnabled: true, restoreRequest: restore
+            )
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            host.view.layoutIfNeeded()
+        }
+
+        host.view.frame = window.bounds
+        update(size: paperSize, zoom: 1)
+        let scroll = try XCTUnwrap(host.view as? UIScrollView)
+        let canvas = try XCTUnwrap(viewport.canvas(for: pageID))
+        let zoomView = host.viewForZooming(in: scroll)
+        let expectedFloor = (boundsSize.height - topInset - 2 * EditorCanvasMetrics.horizontalFitPageMargin) / paperSize.height
+        XCTAssertEqual(scroll.minimumZoomScale, expectedFloor, accuracy: 0.0001)
+        XCTAssertEqual(scroll.zoomScale, 1, accuracy: 0.0001)
+        XCTAssertFalse(canvas.bouncesZoom)
+        XCTAssertNotEqual(canvas.pinchGestureRecognizer?.isEnabled, true)
+
+        host.scrollViewWillBeginZooming(scroll, with: zoomView)
+        scroll.setZoomScale(2.4, animated: false)
+        host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 2.4)
+        update(size: paperSize, zoom: 2.4)
+        XCTAssertEqual(scroll.zoomScale, 2.4, accuracy: 0.001)
+        XCTAssertEqual(reportedZoom, 2.4, accuracy: 0.001)
+        XCTAssertEqual(canvas.zoomScale, 2.4, accuracy: 0.001, "实际切换了 PencilKit 背板分辨率")
+        XCTAssertFalse(canvas.bouncesZoom)
+        XCTAssertNotEqual(canvas.pinchGestureRecognizer?.isEnabled, true)
+
+        // 在基准比例轻捏后，纵向还有可滚区域，不能跳回页顶。
+        scroll.setZoomScale(1, animated: false)
+        scroll.contentOffset.y = 250
+        host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 1)
+        XCTAssertEqual(scroll.contentOffset.y, 250, accuracy: 0.5)
+
+        host.scrollViewWillBeginZooming(scroll, with: zoomView)
+        scroll.setZoomScale(0.6, animated: false)
+        scroll.contentOffset.y = 175
+        host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 0.6)
+        update(size: paperSize, zoom: 0.6)
+        XCTAssertEqual(scroll.zoomScale, 0.6, accuracy: 0.001)
+        XCTAssertEqual(reportedZoom, 0.6, accuracy: 0.001)
+        XCTAssertEqual(scroll.contentOffset.x, -scroll.contentInset.left, accuracy: 0.5)
+        XCTAssertEqual(scroll.contentOffset.y, 175, accuracy: 0.5)
+        let captured = try XCTUnwrap(host.currentReadingPosition())
+        XCTAssertEqual(captured.zoomScale, 0.6, accuracy: 0.001)
+        XCTAssertEqual(captured.normalizedCenter.y, (175 + boundsSize.height / 2) / (paperSize.height * 0.6), accuracy: 0.002)
+
+        window.frame.size.width = 1050
+        host.view.frame = window.bounds
+        let resizedPaper = CGSize(width: 1038, height: paperSize.height * 1038 / paperSize.width)
+        update(size: resizedPaper, zoom: 0.6)
+        XCTAssertEqual(scroll.zoomScale, 0.6, accuracy: 0.001)
+        let resized = try XCTUnwrap(host.currentReadingPosition())
+        XCTAssertEqual(resized.normalizedCenter.y, captured.normalizedCenter.y, accuracy: 0.004)
+
+        scroll.setZoomScale(1, animated: false)
+        update(size: resizedPaper, zoom: 0.6, restore: ViewportRestoreRequest(position: captured))
+        let restored = try XCTUnwrap(host.currentReadingPosition())
+        XCTAssertEqual(restored.zoomScale, 0.6, accuracy: 0.001)
+        XCTAssertEqual(restored.normalizedCenter.y, captured.normalizedCenter.y, accuracy: 0.004)
+
+        scroll.setZoomScale(0.2, animated: false)
+        host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 0.2)
+        XCTAssertEqual(scroll.zoomScale, scroll.minimumZoomScale, accuracy: 0.001)
+        XCTAssertEqual(reportedZoom, scroll.minimumZoomScale, accuracy: 0.001)
+        XCTAssertEqual(scroll.contentOffset.y, -scroll.contentInset.top, accuracy: 0.5)
+        XCTAssertFalse(canvas.bouncesZoom)
+        XCTAssertNotEqual(canvas.pinchGestureRecognizer?.isEnabled, true)
+    }
+
+    @MainActor
+    func testLandscapeVerticalViewportRetainsSubHundredPercentAndCentersDocument() throws {
+        let pageID = UUID()
+        let size = CGSize(width: 1194, height: 760)
+        let pageHeight: CGFloat = 1673
+        let content = AnyView(Color.white.frame(width: size.width, height: pageHeight).reportEditorPageFrame(pageID))
+        let host = EditorViewport<AnyView>.Controller(content: content, scrollDirection: .vertical)
+        var reportedZoom: CGFloat = 1
+        host.onZoomChanged = { reportedZoom = $0 }
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        host.view.frame = window.bounds
+        host.update(
+            content: content, pageID: pageID, scrollDirection: .vertical,
+            requiresTwoFingerPan: false, fingerDrawingEnabled: false,
+            lastPagePaperSize: nil, pageCount: 1, currentPageNumber: 1,
+            expectedPageFrames: [pageID: CGRect(x: 0, y: 0, width: size.width, height: pageHeight)],
+            restoreRequest: nil, pullToAddEnabled: false, floatingPageNumberEnabled: false,
+            onThreeFingerSwipeDown: nil
+        )
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.view.layoutIfNeeded()
+
+        let scroll = try XCTUnwrap(host.view as? UIScrollView)
+        let expectedFloor = (size.height - 2 * EditorCanvasMetrics.verticalOuterPadding) / pageHeight
+        XCTAssertEqual(scroll.minimumZoomScale, expectedFloor, accuracy: 0.001)
+        let zoomView = host.viewForZooming(in: scroll)
+        host.scrollViewWillBeginZooming(scroll, with: zoomView)
+        scroll.setZoomScale(0.6, animated: false)
+        host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 0.6)
+        XCTAssertEqual(scroll.zoomScale, 0.6, accuracy: 0.001)
+        XCTAssertEqual(reportedZoom, 0.6, accuracy: 0.001)
+        XCTAssertEqual(scroll.contentSize.width, size.width * 0.6, accuracy: 0.5)
+        XCTAssertEqual(scroll.contentOffset.x, -scroll.contentInset.left, accuracy: 0.5)
+        let position = try XCTUnwrap(host.currentReadingPosition())
+        XCTAssertEqual(position.zoomScale, 0.6, accuracy: 0.001)
     }
 
     @MainActor

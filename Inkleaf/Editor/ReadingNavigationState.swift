@@ -8,12 +8,13 @@ import UIKit
 /// 并在横竖翻页、侧栏收起或屏幕旋转后映射回有效页内范围。
 struct NotebookReadingPosition: Equatable, Hashable {
     static let minimumZoom: CGFloat = 1.0
+    static let absoluteMinimumZoom: CGFloat = 0.25
     static let maximumZoom: CGFloat = 4.0
     static let defaultCenter = CGPoint(x: 0.5, y: 0.5)
 
     /// 稳定页面 ID；插页或重排其他页后仍指向同一页。
     let pageID: UUID
-    /// 缩放倍率，范围锁定在 `1.0...4.0`。
+    /// 缩放倍率，默认范围为 `1.0...4.0`，视口可传入整页适配下限。
     let zoomScale: CGFloat
     /// 视口中心落在纸面坐标系中的归一化坐标 `(0...1, 0...1)`。
     let normalizedCenter: CGPoint
@@ -21,16 +22,18 @@ struct NotebookReadingPosition: Equatable, Hashable {
     init(
         pageID: UUID,
         zoomScale: CGFloat = 1.0,
-        normalizedCenter: CGPoint = defaultCenter
+        normalizedCenter: CGPoint = defaultCenter,
+        minimum: CGFloat = minimumZoom
     ) {
         self.pageID = pageID
-        self.zoomScale = Self.clampedZoom(zoomScale)
+        self.zoomScale = Self.clampedZoom(zoomScale, minimum: minimum)
         self.normalizedCenter = Self.clampedNormalizedPoint(normalizedCenter)
     }
 
-    static func clampedZoom(_ zoom: CGFloat) -> CGFloat {
-        guard zoom.isFinite else { return minimumZoom }
-        return min(max(zoom, minimumZoom), maximumZoom)
+    static func clampedZoom(_ zoom: CGFloat, minimum: CGFloat = minimumZoom) -> CGFloat {
+        let lowerBound = minimum.isFinite ? min(max(minimum, absoluteMinimumZoom), maximumZoom) : minimumZoom
+        guard zoom.isFinite else { return lowerBound }
+        return min(max(zoom, lowerBound), maximumZoom)
     }
 
     static func clampedNormalizedPoint(_ point: CGPoint) -> CGPoint {
@@ -79,7 +82,7 @@ struct PDFJumpHistory: Equatable {
         targetPageID: UUID,
         verticalSamePageWillScroll: Bool
     ) -> Bool {
-        origin.pageID != targetPageID || origin.zoomScale > 1.02 || verticalSamePageWillScroll
+        origin.pageID != targetPageID || abs(origin.zoomScale - 1.0) > 0.02 || verticalSamePageWillScroll
     }
 
     /// 记录一次跳转前的位置。
@@ -168,7 +171,7 @@ enum ViewportPositionMath {
         contentInset: UIEdgeInsets
     ) -> CGPoint {
         let clampedPoint = NotebookReadingPosition.clampedNormalizedPoint(normalizedCenter)
-        let scale = NotebookReadingPosition.clampedZoom(zoomScale)
+        let scale = NotebookReadingPosition.clampedZoom(zoomScale, minimum: NotebookReadingPosition.absoluteMinimumZoom)
         let targetInUnzoomed = CGPoint(
             x: paperRect.minX + clampedPoint.x * paperRect.width,
             y: paperRect.minY + clampedPoint.y * paperRect.height
