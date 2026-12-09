@@ -45,6 +45,7 @@ enum AIModuleBootstrap {
 
         let keychain = InMemoryAIKeychainStore()
         if arguments.contains("-seedMockAIKey") {
+            keychain.saveAPIKey("AIza-mock-gemini-key", for: .gemini)
             keychain.saveAPIKey("sk-mock-openrouter-key", for: .openRouter)
         }
 
@@ -60,7 +61,9 @@ enum AIModuleBootstrap {
             keychain: keychain,
             configurationStore: AIConfigurationStore(defaults: defaults),
             client: AIStreamingClient(session: mockSession),
-            conversationStore: AIConversationStore()
+            conversationStore: AIConversationStore(),
+            usageStore: AIUsageStore(defaults: defaults),
+            localGeminiAPIKeyProvider: { nil }
         )
     }
 }

@@ -3,15 +3,76 @@ import XCTest
 @testable import Inkleaf
 
 final class AICoreEngineTests: XCTestCase {
+    func testDefaultConfigurationUsesGeminiAndGoogleAIStudio() throws {
+        let configuration = AIConfiguration.default
+        XCTAssertEqual(configuration.provider, .gemini)
+        XCTAssertEqual(configuration.model, "gemini-2.5-flash")
+        XCTAssertEqual(configuration.baseURL, AIProviderPreset.gemini.defaultBaseURL)
+        XCTAssertEqual(configuration.apiFormat, .openAICompatible)
+        XCTAssertEqual(try XCTUnwrap(configuration.provider.apiKeyURL).absoluteString, "https://aistudio.google.com/apikey")
+        XCTAssertEqual(configuration.provider.apiKeyPortalTitle, "Google AI Studio")
+    }
+
+    func testLocalSecretsSanitizeIgnoresEmptyPlaceholderAndUnexpandedValues() {
+        XCTAssertNil(AILocalSecrets.sanitize(nil))
+        for value in ["", " \t\n", "$(INKLEAF_GEMINI_API_KEY)", "prefix$(UNEXPANDED)", " YOUR_GEMINI_API_KEY ", "AIza...", "AIza…"] {
+            XCTAssertNil(AILocalSecrets.sanitize(value), value)
+        }
+        XCTAssertEqual(AILocalSecrets.sanitize("\n gemini-local-key-fixture \t"), "gemini-local-key-fixture")
+    }
+
+    @MainActor
+    func testGeminiKeychainOverridesLocalBuildAndClearRestoresFallback() throws {
+        let suite = try DefaultsFixture()
+        let keys = InMemoryAIKeychainStore()
+        let controller = AIChatController(
+            keychain: keys,
+            configurationStore: AIConfigurationStore(defaults: suite.defaults),
+            usageStore: AIUsageStore(defaults: suite.defaults),
+            localGeminiAPIKeyProvider: { " \n local-gemini-key-fixture " }
+        )
+        keys.saveAPIKey(" \n ", for: .gemini)
+        XCTAssertEqual(controller.apiKeySource(for: .gemini), .localBuildConfig)
+        XCTAssertEqual(controller.apiKey(for: .gemini), "local-gemini-key-fixture")
+        XCTAssertTrue(controller.hasActiveAPIKey)
+
+        controller.saveSettings(configuration: controller.configuration, apiKey: "  keychain-gemini-key-fixture  ")
+        XCTAssertEqual(controller.apiKeySource(for: .gemini), .keychain)
+        XCTAssertEqual(controller.apiKey(for: .gemini), "keychain-gemini-key-fixture")
+        XCTAssertTrue(controller.hasActiveAPIKey)
+
+        controller.clearAPIKey(for: .gemini)
+        XCTAssertNil(keys.loadAPIKey(for: .gemini))
+        XCTAssertEqual(controller.apiKeySource(for: .gemini), .localBuildConfig)
+        XCTAssertEqual(controller.apiKey(for: .gemini), "local-gemini-key-fixture")
+        XCTAssertTrue(controller.hasActiveAPIKey)
+
+        for provider in AIProviderPreset.allCases where provider != .gemini {
+            controller.switchProvider(provider)
+            XCTAssertEqual(controller.apiKeySource(for: provider), .none)
+            XCTAssertEqual(controller.apiKey(for: provider), "")
+            XCTAssertFalse(controller.hasActiveAPIKey)
+        }
+        controller.switchProvider(.gemini)
+        XCTAssertTrue(controller.hasActiveAPIKey)
+    }
+
     @MainActor
     func testSettingsNormalizeAndStoreKeysSeparatelyPerProvider() throws {
         let suite = try DefaultsFixture()
         let store = AIConfigurationStore(defaults: suite.defaults)
         let keys = InMemoryAIKeychainStore()
-        let controller = AIChatController(keychain: keys, configurationStore: store)
+        let usageStore = AIUsageStore(defaults: suite.defaults)
+        let controller = AIChatController(keychain: keys, configurationStore: store, usageStore: usageStore,
+                                          localGeminiAPIKeyProvider: { nil })
         XCTAssertEqual(controller.configuration, .default)
         XCTAssertFalse(controller.hasActiveAPIKey)
+        XCTAssertEqual(controller.apiKeySource(for: .gemini), .none)
+        controller.saveSettings(configuration: controller.configuration, apiKey: "distinct-test-gemini-key")
+        XCTAssertEqual(controller.apiKey(for: .gemini), "distinct-test-gemini-key")
 
+        controller.switchProvider(.openRouter)
+        XCTAssertFalse(controller.hasActiveAPIKey)
         var configuration = controller.configuration
         configuration.baseURL = "  router.example/api/v1/// \n"
         configuration.model = "  "
@@ -26,11 +87,9 @@ final class AICoreEngineTests: XCTestCase {
         XCTAssertEqual(controller.configuration.targetLanguage, "日本語")
         XCTAssertEqual(controller.configuration.temperature, AIConfiguration.default.temperature)
         XCTAssertEqual(controller.configuration.maxHistoryMessages, AIConfiguration.default.maxHistoryMessages)
-        XCTAssertEqual(AIChatController(keychain: keys, configurationStore: store).configuration, controller.configuration)
-        let defaults = try XCTUnwrap(suite.defaults.persistentDomain(forName: suite.name))
-        XCTAssertEqual(defaults.count, 1)
-        let encoded = try XCTUnwrap(defaults.values.first as? Data)
-        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("distinct-test-router-key"))
+        let reloaded = AIChatController(keychain: keys, configurationStore: store, usageStore: usageStore,
+                                        localGeminiAPIKeyProvider: { nil })
+        XCTAssertEqual(reloaded.configuration, controller.configuration)
 
         controller.switchProvider(.anthropic)
         XCTAssertFalse(controller.hasActiveAPIKey)
@@ -42,14 +101,130 @@ final class AICoreEngineTests: XCTestCase {
         controller.switchProvider(.openRouter)
         XCTAssertEqual(controller.apiKey(for: .anthropic), "distinct-test-claude-key")
         XCTAssertEqual(controller.apiKey(for: .openRouter), "distinct-test-router-key")
+        XCTAssertEqual(controller.apiKey(for: .gemini), "distinct-test-gemini-key")
+        let defaults = try XCTUnwrap(suite.defaults.persistentDomain(forName: suite.name))
+        XCTAssertEqual(defaults.count, 1)
+        let encoded = try XCTUnwrap(defaults.values.first as? Data)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("distinct-test-"))
+
         controller.saveSettings(configuration: controller.configuration, apiKey: " ")
         XCTAssertNil(keys.loadAPIKey(for: .openRouter))
         controller.clearAPIKey(for: .anthropic)
         XCTAssertNil(keys.loadAPIKey(for: .anthropic))
+        XCTAssertEqual(keys.loadAPIKey(for: .gemini), "distinct-test-gemini-key")
 
         let settingsKey = try XCTUnwrap(defaults.keys.first)
         suite.defaults.set(Data("corrupt".utf8), forKey: settingsKey)
         XCTAssertEqual(store.load(), .default)
+    }
+
+    func testUsageEstimatesMixedTextQuotesAndImages() {
+        XCTAssertEqual(AIUsageStore.estimateTokens(for: ""), 0)
+        XCTAssertEqual(AIUsageStore.estimateTokens(for: "a"), 1)
+        XCTAssertEqual(AIUsageStore.estimateTokens(for: "aaaaa中文🚀"), 5)
+        let messages = [
+            AIMessage(role: .user, content: "text中文", quote: sampleQuote),
+            AIMessage(role: .assistant, content: "答案")
+        ]
+        XCTAssertEqual(AIUsageStore.estimateInputTokens(messages: messages, hasImage: false), 7)
+        XCTAssertEqual(AIUsageStore.estimateInputTokens(messages: messages, hasImage: true), 265)
+    }
+
+    func testUsageStoreAggregatesLocalCalendarDaysAndPrunesOnReadAndWrite() throws {
+        let suite = try DefaultsFixture()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let first = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 23, minute: 55)))
+        let second = try XCTUnwrap(calendar.date(byAdding: .minute, value: 10, to: first))
+        let clock = LockedValues<Date>()
+        clock.append(first)
+        let store = AIUsageStore(defaults: suite.defaults, calendar: calendar, now: { clock.values.last ?? first })
+        let reloaded = AIUsageStore(defaults: suite.defaults, calendar: calendar, now: { clock.values.last ?? first })
+        XCTAssertEqual(store.summary(), .empty)
+
+        _ = store.record(inputTokens: 12, outputTokens: 3)
+        XCTAssertEqual(store.record(inputTokens: 5, outputTokens: 7), AIUsageSummary(
+            requestsToday: 2, requestsThisWeek: 2, estimatedInputTokensWeek: 17,
+            estimatedOutputTokensWeek: 10, lastUpdatedAt: first
+        ))
+        clock.append(second)
+        XCTAssertEqual(reloaded.summary().requestsToday, 0)
+        XCTAssertEqual(reloaded.record(inputTokens: 6, outputTokens: 4), AIUsageSummary(
+            requestsToday: 1, requestsThisWeek: 3, estimatedInputTokensWeek: 23,
+            estimatedOutputTokensWeek: 14, lastUpdatedAt: second
+        ))
+        XCTAssertEqual(store.summary(), reloaded.summary())
+
+        clock.append(try XCTUnwrap(calendar.date(byAdding: .day, value: 5, to: second)))
+        XCTAssertEqual(store.summary().requestsThisWeek, 3) // Includes March 7, the seventh day.
+        let seventhDay = try XCTUnwrap(calendar.date(byAdding: .day, value: 6, to: second))
+        clock.append(seventhDay)
+        XCTAssertEqual(store.record(inputTokens: 7, outputTokens: 1), AIUsageSummary(
+            requestsToday: 1, requestsThisWeek: 2, estimatedInputTokensWeek: 13,
+            estimatedOutputTokensWeek: 5, lastUpdatedAt: seventhDay
+        ))
+        clock.append(try XCTUnwrap(calendar.date(byAdding: .day, value: 7, to: second)))
+        XCTAssertEqual(reloaded.summary(), AIUsageSummary(
+            requestsToday: 0, requestsThisWeek: 1, estimatedInputTokensWeek: 7,
+            estimatedOutputTokensWeek: 1, lastUpdatedAt: seventhDay
+        ))
+        clock.append(try XCTUnwrap(calendar.date(byAdding: .day, value: 7, to: seventhDay)))
+        XCTAssertEqual(reloaded.summary(), .empty)
+        XCTAssertTrue(suite.defaults.persistentDomain(forName: suite.name)?.isEmpty ?? true)
+    }
+
+    @MainActor
+    func testControllerCountsActualChatHistoryAndRestoresAndResetsUsageWithoutStoringKeysOrText() async throws {
+        let localKey = "gemini-local-auth-fixture"
+        let savedKey = "gemini-keychain-auth-fixture"
+        let fixture = try ChatFixture(provider: .gemini, localGeminiAPIKeyProvider: { localKey }) { _, _ in
+            .stream("答案abcd")
+        }
+        let controller = fixture.controller
+        XCTAssertEqual(controller.usageSummary, .empty)
+        controller.loadNotebook(id: UUID(), name: "课堂笔记", isReadOnlyDocument: false)
+        controller.draftInput = "abcd中文"
+        controller.pendingQuote = sampleQuote
+        controller.pendingImage = AIImageAttachment(jpegData: Data([0xff, 0xd8, 0xff, 0xd9]), label: "Mock page")
+        controller.sendDraft()
+        try await waitUntil { !controller.isStreaming }
+        XCTAssertEqual(fixture.http.requests.first?.headers["authorization"], "Bearer \(localKey)")
+        XCTAssertEqual(controller.usageSummary.requestsToday, 1)
+        XCTAssertEqual(controller.usageSummary.requestsThisWeek, 1)
+        XCTAssertEqual(controller.usageSummary.estimatedInputTokensWeek, 263)
+        XCTAssertEqual(controller.usageSummary.estimatedOutputTokensWeek, 3)
+        XCTAssertNotNil(controller.usageSummary.lastUpdatedAt)
+
+        controller.saveSettings(configuration: controller.configuration, apiKey: savedKey)
+        controller.draftInput = "more"
+        controller.sendDraft()
+        try await waitUntil { !controller.isStreaming }
+        XCTAssertEqual(fixture.http.requests.last?.headers["authorization"], "Bearer \(savedKey)")
+        XCTAssertEqual(controller.usageSummary.requestsToday, 2)
+        XCTAssertEqual(controller.usageSummary.requestsThisWeek, 2)
+        XCTAssertEqual(controller.usageSummary.estimatedInputTokensWeek, 272) // Adds the first quoted turn, reply and follow-up.
+        XCTAssertEqual(controller.usageSummary.estimatedOutputTokensWeek, 6)
+
+        let suite = fixture.defaults
+        let snapshot = try XCTUnwrap(suite.defaults.persistentDomain(forName: suite.name))
+        XCTAssertEqual(snapshot.count, 2) // AI configuration and daily usage.
+        for value in snapshot.values {
+            let json = String(decoding: try XCTUnwrap(value as? Data), as: UTF8.self)
+            for excluded in [localKey, savedKey, sampleQuote.text, "abcd中文", "答案abcd"] {
+                XCTAssertFalse(json.contains(excluded))
+            }
+        }
+
+        let configurationStore = AIConfigurationStore(defaults: suite.defaults)
+        let reloadedStore = AIUsageStore(defaults: suite.defaults)
+        let reloaded = AIChatController(keychain: InMemoryAIKeychainStore(), configurationStore: configurationStore,
+                                        usageStore: reloadedStore, localGeminiAPIKeyProvider: { nil })
+        XCTAssertEqual(reloaded.usageSummary, controller.usageSummary)
+        reloaded.resetUsageStats()
+        XCTAssertEqual(reloaded.usageSummary, .empty)
+        XCTAssertEqual(reloadedStore.summary(), .empty)
+        XCTAssertEqual(suite.defaults.persistentDomain(forName: suite.name)?.count, 1)
+        XCTAssertEqual(configurationStore.load(), controller.configuration)
     }
 
     func testBaseURLValidationAndDefaultFallback() {
@@ -326,6 +501,9 @@ final class AICoreEngineTests: XCTestCase {
         XCTAssertEqual(controller.streamingContent, "")
         let partial = try XCTUnwrap(controller.activeConversation?.messages.last)
         XCTAssertEqual(partial.content, "收到部分🚀")
+        XCTAssertEqual(controller.usageSummary.requestsToday, 1)
+        XCTAssertEqual(controller.usageSummary.estimatedInputTokensWeek, 261)
+        XCTAssertEqual(controller.usageSummary.estimatedOutputTokensWeek, 5)
         XCTAssertEqual(fixture.store.load(notebookID: notebook).first?.messages.last, partial)
         let file = try String(contentsOf: fixture.store.fileURL(for: notebook), encoding: .utf8)
         XCTAssertFalse(file.replacingOccurrences(of: #"\/"#, with: "/").contains(jpeg.base64EncodedString()))
@@ -357,6 +535,7 @@ final class AICoreEngineTests: XCTestCase {
         XCTAssertFalse(controller.isStreaming)
         XCTAssertTrue(controller.lastErrorMessage?.contains("重新附加图片") == true)
         XCTAssertEqual(fixture.http.requests.count, 4)
+        XCTAssertEqual(controller.usageSummary.requestsToday, 4)
     }
 
     @MainActor
@@ -375,6 +554,7 @@ final class AICoreEngineTests: XCTestCase {
         try await waitUntil { !controller.isStreaming }
         XCTAssertEqual(controller.lastErrorMessage, AIError.rateLimited("").localizedDescription)
         XCTAssertEqual(controller.activeConversation?.messages.map(\.role), [.user])
+        XCTAssertEqual(controller.usageSummary, .empty)
         controller.retryLastMessage()
         try await waitUntil { !controller.isStreaming }
         XCTAssertNil(controller.lastErrorMessage)
@@ -419,6 +599,7 @@ final class AICoreEngineTests: XCTestCase {
         guard case .success(_, "OK") = result else { return XCTFail("Unexpected probe result: \(result)") }
         XCTAssertEqual(controller.lastConnectionTest, result)
         XCTAssertFalse(controller.isTestingConnection)
+        XCTAssertEqual(controller.usageSummary, .empty)
         controller.switchModel("another-model")
         XCTAssertNil(controller.lastConnectionTest)
         XCTAssertEqual(fixture.http.requests.count, 1)
@@ -528,21 +709,31 @@ private final class DefaultsFixture {
 
 @MainActor
 private final class ChatFixture {
-    private let defaults: DefaultsFixture
+    let defaults: DefaultsFixture
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     let http: HTTPFixture
     let store: AIConversationStore
     let controller: AIChatController
 
-    init(handler: @escaping HTTPFixture.Handler = { _, _ in .stream("普通回答") }) throws {
+    convenience init(handler: @escaping HTTPFixture.Handler = { _, _ in .stream("普通回答") }) throws {
+        try self.init(provider: .custom, localGeminiAPIKeyProvider: { nil }, handler: handler)
+    }
+
+    init(
+        provider: AIProviderPreset,
+        localGeminiAPIKeyProvider: @escaping @Sendable () -> String?,
+        handler: @escaping HTTPFixture.Handler
+    ) throws {
         defaults = try DefaultsFixture()
         http = HTTPFixture(handler: handler)
         store = AIConversationStore(rootDirectory: root)
         controller = AIChatController(keychain: InMemoryAIKeychainStore(),
                                       configurationStore: AIConfigurationStore(defaults: defaults.defaults),
                                       client: AIStreamingClient(session: http.session),
-                                      conversationStore: store)
-        controller.configuration = http.configuration(.custom)
+                                      conversationStore: store,
+                                      usageStore: AIUsageStore(defaults: defaults.defaults),
+                                      localGeminiAPIKeyProvider: localGeminiAPIKeyProvider)
+        controller.configuration = http.configuration(provider)
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }
