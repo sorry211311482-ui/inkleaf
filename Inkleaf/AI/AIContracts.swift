@@ -239,14 +239,27 @@ struct AIConfiguration: Codable, Equatable, Sendable {
         customModels: []
     )
 
-    /// 当前服务商可选模型列表（当前模型 + 自定义 + 在线拉取 + 推荐模型去重）。
+    /// 当前服务商可选模型列表（当前模型 + 在线拉取 + 推荐模型去重）。
+    ///
+    /// `customModels` 是历史遗留的跨服务商扁平数组，仅对自定义服务商生效，
+    /// 避免切换内置服务商后残留其他服务商的裸模型（如 OpenRouter 下出现 `gemini-4-neon`）。
     func availableModels(including fetchedModels: [String]) -> [String] {
         var seen: Set<String> = []
         var result: [String] = []
-        let candidates = [model] + customModels + fetchedModels + provider.recommendedModels
+        var candidates = [model]
+        if provider == .custom {
+            candidates += customModels
+        }
+        candidates += fetchedModels
+        candidates += provider.recommendedModels
         for item in candidates {
             let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !seen.contains(trimmed) else { continue }
+            if provider != .custom,
+               !provider.recommendedModels.contains(trimmed),
+               !AIConfigurationStore.modelBelongsToProvider(trimmed, provider: provider) {
+                continue
+            }
             seen.insert(trimmed)
             result.append(trimmed)
         }
@@ -263,6 +276,9 @@ struct AIConfiguration: Codable, Equatable, Sendable {
         baseURL = preset.defaultBaseURL
         model = preset.defaultModel
         apiFormat = preset.apiFormat
+        if preset != .custom {
+            customModels.removeAll()
+        }
     }
 }
 

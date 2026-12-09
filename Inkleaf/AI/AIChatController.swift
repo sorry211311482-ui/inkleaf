@@ -124,7 +124,18 @@ final class AIChatController: AIChatSessionProviding {
                 return
             }
         }
-        self.configuration = AIConfigurationStore.normalized(configuration)
+        var cleaned = configuration
+        // 为当前激活服务商新保存非空 Key 且尚未拉取过模型时，保持模型归属干净一致；
+        // 仅做本地归一化，不触发网络请求，测试中也不会阻塞主流程。
+        if let apiKey,
+           !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           configuration.provider == self.configuration.provider,
+           fetchedModels(for: configuration.provider).isEmpty,
+           !cleaned.customModels.contains(cleaned.model),
+           !AIConfigurationStore.modelBelongsToProvider(cleaned.model, provider: cleaned.provider) {
+            cleaned.model = cleaned.provider.defaultModel
+        }
+        self.configuration = AIConfigurationStore.normalized(cleaned)
         lastConnectionTest = nil
     }
 
@@ -140,8 +151,10 @@ final class AIChatController: AIChatSessionProviding {
     }
 
     func switchModel(_ model: String) {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         var settings = configuration
-        settings.model = model
+        settings.model = trimmed
         saveSettings(configuration: settings, apiKey: nil)
     }
 
@@ -149,6 +162,17 @@ final class AIChatController: AIChatSessionProviding {
         guard preset != configuration.provider else { return }
         var settings = configuration
         settings.applyPreset(preset)
+        let cached = fetchedModels(for: preset)
+        if !cached.isEmpty {
+            let preferred = preset.defaultModel
+            let usable = cached.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            if !cached.contains(preferred),
+               !preset.recommendedModels.contains(preferred),
+               let fallback = usable.first,
+               AIConfigurationStore.modelBelongsToProvider(fallback, provider: preset) {
+                settings.model = fallback
+            }
+        }
         saveSettings(configuration: settings, apiKey: nil)
     }
 

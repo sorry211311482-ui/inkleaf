@@ -58,6 +58,14 @@ struct AIConfigurationStore {
         // 不把非空但无效的地址悄悄替换为另一个主机，连接测试会给出地址错误。
         configuration.baseURL = normalizedBaseURL(candidate)?.absoluteString ?? candidate
         configuration.model = nonEmpty(configuration.model, or: configuration.provider.defaultModel)
+        // 内置服务商下若残留其他服务商的专属裸模型（且不在推荐/自定义白名单中），
+        // 安全回退到该服务商默认模型，杜绝跨服务商污染。
+        if configuration.provider != .custom,
+           !configuration.provider.recommendedModels.contains(configuration.model),
+           !configuration.customModels.contains(configuration.model),
+           !modelBelongsToProvider(configuration.model, provider: configuration.provider) {
+            configuration.model = configuration.provider.defaultModel
+        }
         configuration.targetLanguage = nonEmpty(configuration.targetLanguage, or: defaults.targetLanguage)
         configuration.translationPrompt = nonEmpty(configuration.translationPrompt, or: defaults.translationPrompt)
         configuration.explainPrompt = nonEmpty(configuration.explainPrompt, or: defaults.explainPrompt)
@@ -69,6 +77,29 @@ struct AIConfigurationStore {
             configuration.maxHistoryMessages = defaults.maxHistoryMessages
         }
         return configuration
+    }
+
+    /// 判断一个模型名是否可归属于指定服务商（用于剔除跨服务商残留的裸模型）。
+    ///
+    /// 带 `/` 前缀的聚合型模型 ID（如 `google/gemini-4-neon`）视为合法；
+    /// 裸模型仅当没有其他内置服务商专属前缀，或前缀恰好属于当前服务商时合法。
+    static func modelBelongsToProvider(_ model: String, provider: AIProviderPreset) -> Bool {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if provider == .custom { return true }
+        if provider.recommendedModels.contains(trimmed) { return true }
+        if trimmed.contains("/") { return true }
+        guard let owner = builtInFamilyOwner(of: trimmed) else { return true }
+        return owner == provider
+    }
+
+    private static func builtInFamilyOwner(of model: String) -> AIProviderPreset? {
+        let lowered = model.lowercased()
+        if lowered.hasPrefix("gemini-") { return .gemini }
+        if lowered.hasPrefix("gpt-") || lowered.hasPrefix("o1-") || lowered.hasPrefix("o3-") { return .openAI }
+        if lowered.hasPrefix("claude-") { return .anthropic }
+        if lowered.hasPrefix("deepseek-") { return .deepSeek }
+        return nil
     }
 
     static func normalizedBaseURL(_ raw: String) -> URL? {
