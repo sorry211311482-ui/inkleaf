@@ -36,6 +36,99 @@ final class AICoreEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomModelsDoNotLeakAcrossBuiltInProviders() throws {
+        let suite = try DefaultsFixture()
+        let controller = AIChatController(
+            keychain: InMemoryAIKeychainStore(),
+            configurationStore: AIConfigurationStore(defaults: suite.defaults),
+            usageStore: AIUsageStore(defaults: suite.defaults),
+            localGeminiAPIKeyProvider: { nil }
+        )
+
+        var gemini = controller.configuration
+        gemini.model = "gemini-4-neon"
+        gemini.customModels = ["gemini-4-neon", "gemini-experimental-1"]
+        controller.saveSettings(configuration: gemini, apiKey: nil)
+        XCTAssertEqual(controller.configuration.customModels, ["gemini-4-neon", "gemini-experimental-1"])
+        XCTAssertTrue(controller.configuration.availableModels(including: []).contains("gemini-4-neon"))
+
+        controller.switchProvider(.openRouter)
+        XCTAssertEqual(controller.configuration.provider, .openRouter)
+        XCTAssertEqual(controller.configuration.model, AIProviderPreset.openRouter.defaultModel)
+        XCTAssertTrue(controller.configuration.customModels.isEmpty)
+        let routerModels = controller.configuration.availableModels(including: ["google/gemini-4-neon"])
+        XCTAssertFalse(routerModels.contains("gemini-4-neon"))
+        XCTAssertFalse(routerModels.contains("gemini-experimental-1"))
+
+        controller.switchProvider(.openAI)
+        XCTAssertEqual(controller.configuration.provider, .openAI)
+        XCTAssertEqual(controller.configuration.model, AIProviderPreset.openAI.defaultModel)
+        let openAIModels = controller.configuration.availableModels(including: [])
+        XCTAssertFalse(openAIModels.contains("gemini-4-neon"))
+        XCTAssertFalse(openAIModels.contains("claude-sonnet-5-5"))
+        XCTAssertFalse(openAIModels.contains("deepseek-flash"))
+    }
+
+    func testNormalizationRejectsForeignBareModel() throws {
+        var pollutedOpenAI = AIConfiguration.default
+        pollutedOpenAI.provider = .openAI
+        pollutedOpenAI.model = "claude-sonnet-5-5"
+        pollutedOpenAI.customModels = []
+        XCTAssertEqual(AIConfigurationStore.normalized(pollutedOpenAI).model, AIProviderPreset.openAI.defaultModel)
+
+        var pollutedRouter = AIConfiguration.default
+        pollutedRouter.provider = .openRouter
+        pollutedRouter.model = "gemini-4-neon"
+        pollutedRouter.customModels = []
+        XCTAssertEqual(AIConfigurationStore.normalized(pollutedRouter).model,
+                       AIProviderPreset.openRouter.defaultModel)
+        let routerModels = AIConfigurationStore.normalized(pollutedRouter).availableModels(including: [])
+        XCTAssertFalse(routerModels.contains("gemini-4-neon"))
+
+        var whitelisted = pollutedRouter
+        whitelisted.customModels = ["gemini-4-neon"]
+        XCTAssertEqual(AIConfigurationStore.normalized(whitelisted).model, "gemini-4-neon")
+    }
+
+    @MainActor
+    func testSwitchModelIgnoresBlankInput() throws {
+        let suite = try DefaultsFixture()
+        let controller = AIChatController(
+            keychain: InMemoryAIKeychainStore(),
+            configurationStore: AIConfigurationStore(defaults: suite.defaults),
+            usageStore: AIUsageStore(defaults: suite.defaults),
+            localGeminiAPIKeyProvider: { nil }
+        )
+        let original = controller.configuration.model
+        controller.switchModel("   \n\t ")
+        XCTAssertEqual(controller.configuration.model, original)
+        controller.switchModel("  gemini-4-carbon  ")
+        XCTAssertEqual(controller.configuration.model, "gemini-4-carbon")
+    }
+
+    func testLegacyConfigurationWithCustomModelsDecodesLosslessly() throws {
+        let json = """
+        {
+          "provider": "gemini",
+          "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "model": "gemini-4-neon",
+          "apiFormat": "openAICompatible",
+          "targetLanguage": "简体中文",
+          "translationPrompt": "翻译",
+          "explainPrompt": "解释",
+          "systemPrompt": "系统",
+          "temperature": 0.3,
+          "maxHistoryMessages": 16,
+          "customModels": ["gemini-4-neon", "my-private-model"]
+        }
+        """
+        let decoded = try JSONDecoder().decode(AIConfiguration.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.provider, .gemini)
+        XCTAssertEqual(decoded.model, "gemini-4-neon")
+        XCTAssertEqual(decoded.customModels, ["gemini-4-neon", "my-private-model"])
+    }
+
+    @MainActor
     func testRefreshAvailableModelsFetchesStripsPrefixFiltersNonChatAndSorts() async throws {
         let fixture = try ChatFixture(provider: .gemini, localGeminiAPIKeyProvider: { "test-gemini-key" }) { _, _ in
             .init(

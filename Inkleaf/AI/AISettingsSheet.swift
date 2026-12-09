@@ -1092,7 +1092,8 @@ struct AISettingsSheet: View {
         let trimmedModel = cleaned.model.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned.model = trimmedModel.isEmpty ? cleaned.provider.defaultModel : trimmedModel
 
-        if !cleaned.provider.recommendedModels.contains(cleaned.model),
+        if cleaned.provider == .custom,
+           !cleaned.provider.recommendedModels.contains(cleaned.model),
            !cleaned.customModels.contains(cleaned.model) {
             cleaned.customModels.insert(cleaned.model, at: 0)
             if cleaned.customModels.count > 8 {
