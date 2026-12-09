@@ -365,6 +365,14 @@ final class AIMarkdownMathTests: XCTestCase {
         XCTAssertEqual(EditorAISidebarView.compactModelName("deepseek-chat"), "deepseek-chat")
         XCTAssertEqual(EditorAISidebarView.compactModelName("   "), "选择模型")
 
+        let translateMsg = AIMessage(
+            role: .user,
+            content: AIConfiguration.defaultTranslationPrompt.replacingOccurrences(of: "{targetLanguage}", with: "简体中文")
+        )
+        XCTAssertEqual(EditorAISidebarView.displayContent(for: translateMsg), "翻译选中内容")
+        let customMsg = AIMessage(role: .user, content: "推导一下 Attention 的缩放因子")
+        XCTAssertEqual(EditorAISidebarView.displayContent(for: customMsg), "推导一下 Attention 的缩放因子")
+
         let controller: any AIChatSessionProviding = MockAISessionController()
         let sidebarHost = UIHostingController(
             rootView: EditorAISidebarView(controller: controller, callbacks: AINotebookActionCallbacks())

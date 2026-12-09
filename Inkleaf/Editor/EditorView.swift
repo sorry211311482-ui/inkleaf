@@ -1190,41 +1190,44 @@ struct EditorView: View {
                 .frame(width: width)
         }
         .frame(maxHeight: .infinity)
-        .background(Color(uiColor: .systemBackground))
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(.black.opacity(0.16))
-                .frame(width: 0.5)
-                .allowsHitTesting(false)
-        }
+        .background(
+            Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.094, green: 0.102, blue: 0.118, alpha: 1)
+                    : UIColor(red: 0.976, green: 0.978, blue: 0.984, alpha: 1)
+            })
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("editor.aiSidebar.docked")
     }
 
     @MainActor
     private var aiSidebarResizeHandle: some View {
-        Rectangle()
-            .fill(Color.primary.opacity(0.06))
-            .frame(width: 8)
-            .overlay {
-                Capsule()
-                    .fill(Color.primary.opacity(0.22))
-                    .frame(width: 2, height: 34)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        if aiResizeStartWidth == nil { aiResizeStartWidth = clampedAISidebarWidth }
-                        let proposed = (aiResizeStartWidth ?? clampedAISidebarWidth) - value.translation.width
-                        storedAISidebarWidth = Double(
-                            min(max(proposed, AISidebarMetrics.minWidth), AISidebarMetrics.maxWidth)
-                        )
-                    }
-                    .onEnded { _ in aiResizeStartWidth = nil }
-            )
-            .accessibilityLabel("调整 AI 侧边栏宽度")
-            .accessibilityIdentifier("editor.aiSidebar.resizeHandle")
+        ZStack(alignment: .leading) {
+            Color.clear
+            Rectangle()
+                .fill(Color.primary.opacity(0.10))
+                .frame(width: 0.5)
+            Capsule()
+                .fill(Color.primary.opacity(0.16))
+                .frame(width: 2, height: 24)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(width: 8)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { value in
+                    if aiResizeStartWidth == nil { aiResizeStartWidth = clampedAISidebarWidth }
+                    let proposed = (aiResizeStartWidth ?? clampedAISidebarWidth) - value.translation.width
+                    storedAISidebarWidth = Double(
+                        min(max(proposed, AISidebarMetrics.minWidth), AISidebarMetrics.maxWidth)
+                    )
+                }
+                .onEnded { _ in aiResizeStartWidth = nil }
+        )
+        .accessibilityLabel("调整 AI 侧边栏宽度")
+        .accessibilityIdentifier("editor.aiSidebar.resizeHandle")
     }
 
     @MainActor
