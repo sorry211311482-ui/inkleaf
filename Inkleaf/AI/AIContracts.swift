@@ -20,11 +20,11 @@ enum AIAPIFormat: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// 预设大模型服务商；优先内置低成本与一站式多模型渠道。
+/// 预设大模型服务商；默认优先内置 Google Gemini（支持官方免费额度），同时兼容一站式与自建渠道。
 enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
+    case gemini
     case openRouter
     case deepSeek
-    case gemini
     case openAI
     case anthropic
     case custom
@@ -110,6 +110,7 @@ enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
             return [
                 "gemini-2.5-flash",
                 "gemini-2.5-pro",
+                "gemini-2.5-flash-lite",
                 "gemini-2.0-flash"
             ]
         case .openAI:
@@ -144,6 +145,58 @@ enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .custom: return "兼容任意 OpenAI 协议中转或本地 Ollama"
         }
     }
+
+    /// 官方 API Key 获取页面地址（用于设置页直达引导）。
+    var apiKeyURL: URL? {
+        switch self {
+        case .gemini: return URL(string: "https://aistudio.google.com/apikey")
+        case .openRouter: return URL(string: "https://openrouter.ai/keys")
+        case .deepSeek: return URL(string: "https://platform.deepseek.com/api_keys")
+        case .openAI: return URL(string: "https://platform.openai.com/api-keys")
+        case .anthropic: return URL(string: "https://console.anthropic.com/settings/keys")
+        case .custom: return nil
+        }
+    }
+
+    /// API Key 获取门户展示名称。
+    var apiKeyPortalTitle: String {
+        switch self {
+        case .gemini: return "Google AI Studio"
+        case .openRouter: return "OpenRouter Keys"
+        case .deepSeek: return "DeepSeek 开放平台"
+        case .openAI: return "OpenAI API Keys"
+        case .anthropic: return "Anthropic Console"
+        case .custom: return "自定义服务端"
+        }
+    }
+}
+
+/// 当前生效 API Key 的来源，供设置页区分钥匙串手填与本机编译注入配置。
+enum AIAPIKeySource: String, Equatable, Sendable {
+    case none
+    case keychain
+    case localBuildConfig
+}
+
+/// 本机估算的 AI 调用次数与 Token 用量摘要（纯客户端统计，非服务商官方账单）。
+struct AIUsageSummary: Codable, Equatable, Sendable {
+    var requestsToday: Int
+    var requestsThisWeek: Int
+    var estimatedInputTokensWeek: Int
+    var estimatedOutputTokensWeek: Int
+    var lastUpdatedAt: Date?
+
+    static let empty = AIUsageSummary(
+        requestsToday: 0,
+        requestsThisWeek: 0,
+        estimatedInputTokensWeek: 0,
+        estimatedOutputTokensWeek: 0,
+        lastUpdatedAt: nil
+    )
+
+    var totalEstimatedTokensWeek: Int {
+        estimatedInputTokensWeek + estimatedOutputTokensWeek
+    }
 }
 
 // MARK: - AI 配置
@@ -172,10 +225,10 @@ struct AIConfiguration: Codable, Equatable, Sendable {
         "你是嵌入在 Inkleaf iPad 笔记与 PDF 阅读应用中的学术与学习助手。回答应结构清晰、简洁准确；翻译忠实流畅；数学公式统一使用 $...$（行内）与 $$...$$（块级）LaTeX 格式。"
 
     static let `default` = AIConfiguration(
-        provider: .openRouter,
-        baseURL: AIProviderPreset.openRouter.defaultBaseURL,
-        model: AIProviderPreset.openRouter.defaultModel,
-        apiFormat: AIProviderPreset.openRouter.apiFormat,
+        provider: .gemini,
+        baseURL: AIProviderPreset.gemini.defaultBaseURL,
+        model: AIProviderPreset.gemini.defaultModel,
+        apiFormat: AIProviderPreset.gemini.apiFormat,
         targetLanguage: "简体中文",
         translationPrompt: defaultTranslationPrompt,
         explainPrompt: defaultExplainPrompt,
@@ -468,14 +521,17 @@ protocol AIChatSessionProviding: AnyObject {
     var pendingImage: AIImageAttachment? { get set }
     var isTestingConnection: Bool { get }
     var lastConnectionTest: AIConnectionTestResult? { get }
+    var usageSummary: AIUsageSummary { get }
 
     func apiKey(for provider: AIProviderPreset) -> String
     func hasAPIKey(for provider: AIProviderPreset) -> Bool
+    func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource
     func saveSettings(configuration: AIConfiguration, apiKey: String?)
     func clearAPIKey(for provider: AIProviderPreset)
     func switchModel(_ model: String)
     func switchProvider(_ preset: AIProviderPreset)
     func testConnection() async -> AIConnectionTestResult
+    func resetUsageStats()
 
     func loadNotebook(id: UUID, name: String, isReadOnlyDocument: Bool)
     func createNewConversation()
@@ -493,6 +549,16 @@ protocol AIChatSessionProviding: AnyObject {
     func regenerateMessage(_ messageID: UUID)
     func clearError()
     func buildFlashcardDraft(from assistantMessage: AIMessage) -> AIFlashcardDraft
+}
+
+extension AIChatSessionProviding {
+    var usageSummary: AIUsageSummary { .empty }
+
+    func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource {
+        hasAPIKey(for: provider) ? .keychain : .none
+    }
+
+    func resetUsageStats() {}
 }
 
 /// 供编辑器与设置页解耦挂载 AI 模块；合并集成后由根入口统一绑定正式实现。

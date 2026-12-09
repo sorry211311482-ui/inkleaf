@@ -1727,5 +1727,16 @@
     ],
     "passes": true,
     "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PDFRenderingAndPerformanceTests 9/9、PDFCoreTests 10/10 与全量 InkleafTests 267/267 通过；PDFTextSearchPerfUITests 3/3（200 页 PDF 三次冷开 0.29–0.32s、20 次快滑峰值内存 132.6 MB、活动画布 3 个）与 ScrollDirectionUITests 1/1（横向逐页滑动与切回纵向）全部通过。真机 120Hz ProMotion 实际滑动手感待实体 iPad 确认。"
+  },
+  {
+    "id": 146,
+    "category": "AI 助手",
+    "description": "内置极简 Google Gemini API Key 入口、安全本地编译注入与本机用量统计卡片",
+    "steps": [
+      "默认首选服务商调整为 Google Gemini（含 gemini-2.5-flash / gemini-2.5-pro / gemini-2.5-flash-lite 等预设），支持通过 .gitignore 忽略的本机编译配置（Config/LocalSecrets.xcconfig）安全注入个人 Gemini Key（公开仓库零泄露），且 App 内 Keychain 密钥始终优先覆盖",
+      "设置页顶部升级为极简 Gemini API Key 单行输入卡片 + Google AI Studio 一键获取链接 + 本机今日/本周调用次数与估算 Token 用量卡片，将其他服务商、Base URL、协议和提示词收纳进可折叠高级设置区",
+      "通过单元测试与端到端 UI 测试覆盖默认 Gemini 预设、本地编译注入与 Keychain 优先级、本机用量统计与重置、以及设置页/侧边栏深浅色视觉验收"
+    ],
+    "passes": false
   }
 ]
