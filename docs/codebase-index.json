@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "2028fd96ca8408324489f7500ca471bae8601764",
-  "codeBaselineShort": "2028fd9",
+  "codeBaselineCommit": "4d37aea0018b2dd433fac000e64c1d45c761fbf9",
+  "codeBaselineShort": "4d37aea",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,7 +11,7 @@
   ],
   "stats": {
     "sourceFiles": 80,
-    "sourceLines": 31930,
+    "sourceLines": 31996,
     "unitTestFiles": 32,
     "unitTestMethods": 268,
     "uiTestFiles": 25,
@@ -234,11 +234,11 @@
           "symbols": [
             {
               "label": "AIQuickAction / AIQuoteContext",
-              "line": 213
+              "line": 266
             },
             {
               "label": "AIModuleHooks",
-              "line": 499
+              "line": 565
             }
           ]
         },
@@ -460,7 +460,7 @@
       },
       {
         "file": "Inkleaf/AI/AIContracts.swift",
-        "lines": 555,
+        "lines": 621,
         "types": [
           {
             "kind": "enum",
@@ -473,89 +473,99 @@
             "line": 24
           },
           {
+            "kind": "enum",
+            "name": "AIAPIKeySource",
+            "line": 175
+          },
+          {
+            "kind": "struct",
+            "name": "AIUsageSummary",
+            "line": 182
+          },
+          {
             "kind": "struct",
             "name": "AIConfiguration",
-            "line": 152
+            "line": 205
           },
           {
             "kind": "enum",
             "name": "AIQuickAction",
-            "line": 213
+            "line": 266
           },
           {
             "kind": "struct",
             "name": "AIQuoteContext",
-            "line": 247
+            "line": 300
           },
           {
             "kind": "enum",
             "name": "SourceKind",
-            "line": 248
+            "line": 301
           },
           {
             "kind": "struct",
             "name": "AIImageAttachment",
-            "line": 282
+            "line": 335
           },
           {
             "kind": "enum",
             "name": "AIMessageRole",
-            "line": 296
+            "line": 349
           },
           {
             "kind": "struct",
             "name": "AIMessage",
-            "line": 303
+            "line": 356
           },
           {
             "kind": "struct",
             "name": "AIConversation",
-            "line": 335
+            "line": 388
           },
           {
             "kind": "struct",
             "name": "AIPageContextSnapshot",
-            "line": 358
+            "line": 411
           },
           {
             "kind": "struct",
             "name": "AIFlashcardDraft",
-            "line": 367
+            "line": 420
           },
           {
             "kind": "enum",
             "name": "AIConnectionTestResult",
-            "line": 373
+            "line": 426
           },
           {
             "kind": "enum",
             "name": "AIError",
-            "line": 379
+            "line": 432
           },
           {
             "kind": "enum",
             "name": "AISidebarMetrics",
-            "line": 419
+            "line": 472
           },
           {
             "kind": "protocol",
             "name": "AIKeychainStoring",
-            "line": 428
+            "line": 481
           },
           {
             "kind": "struct",
             "name": "AINotebookActionCallbacks",
-            "line": 435
+            "line": 488
           },
           {
             "kind": "protocol",
             "name": "AIChatSessionProviding",
-            "line": 457
+            "line": 510
           },
           {
             "kind": "enum",
             "name": "AIModuleHooks",
-            "line": 499
+            "line": 565
           }
         ]
       },

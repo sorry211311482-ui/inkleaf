@@ -4,8 +4,8 @@
 
 ## 1. Git 基线与刷新方式
 
-- **代码基线提交**：`2028fd96ca8408324489f7500ca471bae8601764`（短哈希 `2028fd9`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（80 文件 / 31930 行）、`InkleafTests/`（32 文件 / 268 用例）、`InkleafUITests/`（25 文件 / 124 用例）
+- **代码基线提交**：`4d37aea0018b2dd433fac000e64c1d45c761fbf9`（短哈希 `4d37aea`，分支 `sorry211311482-ui/指挥分支`）
+- **覆盖范围**：`Inkleaf/`（80 文件 / 31996 行）、`InkleafTests/`（32 文件 / 268 用例）、`InkleafUITests/`（25 文件 / 124 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -25,7 +25,7 @@
 | `Inkleaf/Elements/` | 文本框、图片裁剪变换、形状拟合、混合选区与剪贴板 | 12 | `PageLassoSelection.swift` (PageLassoSelection, LassoTransformPreview, PageLassoMoveSurface)；`PageElementsView.swift` (PageElementsView, TapeElementsView, ShapeDrawingSurface)；`TextBoxEditor.swift` (TextBoxLabel, TextBoxSelection, TextBoxEditor) |
 | `Inkleaf/PDF/` | PDF 导入、满幅渲染变换、高清页位图 LRU 缓存/预渲染、目录链接与划词选择 | 7 | `PDFTextSelectionView.swift` (PDFTextSelectionInteractionMode, PDFSelectionHandleKind, PDFSelectionOverlayLayout)；`PDFDocumentCache.swift` (PDFPageRenderRequest, PDFDocumentCache)；`PDFPageView.swift` (PDFPageRenderer, PDFPageView, TiledPDFView) |
 | `Inkleaf/Search/` | 全文搜索（PDF/文本/手写）、Vision 手写 OCR 与增量索引协调器 | 4 | `NotebookTextIndex.swift` (NotebookTextIndex, Entry, PageState)；`FindIndexer.swift` (FindIndexer)；`NotebookSearchIndexCoordinator.swift` (NotebookSearchIndexCoordinator) |
-| `Inkleaf/AI/` | 原生 AI 侧边栏、OpenAI/Anthropic SSE 流式客户端、Keychain、Markdown/LaTeX 与回写桥接 | 11 | `AIMarkdownMathView.swift` (AITableAlignment, AIMarkdownListItem, AIMarkdownBlock)；`EditorAISidebarView.swift` (EditorAISidebarView)；`AISettingsSheet.swift` (AISettingsSheet) |
+| `Inkleaf/AI/` | 原生 AI 侧边栏、OpenAI/Anthropic SSE 流式客户端、Keychain、Markdown/LaTeX 与回写桥接 | 11 | `AIMarkdownMathView.swift` (AITableAlignment, AIMarkdownListItem, AIMarkdownBlock)；`EditorAISidebarView.swift` (EditorAISidebarView)；`AIContracts.swift` (AIAPIFormat, AIProviderPreset, AIAPIKeySource) |
 | `Inkleaf/Export/` | PDF / PNG / 原生 .inkleaf 导出与系统分享 | 2 | `PageExporter.swift` (PageExporter)；`ShareSheet.swift` (ExportedFile, ShareSheet) |
 | `Inkleaf/Storage/` | NotebookStore 磁盘持久化、Page/PaperFormat 模型与 iCloud 镜像 | 3 | `NotebookStore.swift` (Page, NotebookDocument, NotebookStore)；`PaperFormat.swift` (PaperSize, PaperColor, PaperFormat)；`CloudSync.swift` (CloudSync) |
 | `Inkleaf/Settings/` | 书写、翻页与 AI 偏好设置视图 | 1 | `SettingsView.swift` (SettingsView) |
@@ -47,7 +47,7 @@
 - `Inkleaf/Storage/NotebookStore.swift` — `hasDrawingFile / loadDrawingWithByteCount`:L232
 
 ### 3.3 原生 AI 侧边栏、流式对话引擎与笔记/闪卡回写
-- `Inkleaf/AI/AIContracts.swift` — `AIQuickAction / AIQuoteContext`:L213, `AIModuleHooks`:L499
+- `Inkleaf/AI/AIContracts.swift` — `AIQuickAction / AIQuoteContext`:L266, `AIModuleHooks`:L565
 - `Inkleaf/AI/AIModuleBootstrap.swift` — `AIModuleBootstrap.install`:L9
 - `Inkleaf/AI/AIStreamingClient.swift` — `AISSEParser`:L4, `AIStreamingClient`:L90, `streamChat`:L139
 - `Inkleaf/AI/AIChatController.swift` — `AIChatController`:L5, `triggerQuickAction`:L193, `send`:L286
@@ -143,7 +143,7 @@
 - **`Inkleaf/AI/`**：
   - `Inkleaf/AI/AIChatController.swift` (417L) — `AIChatController`:L5
   - `Inkleaf/AI/AIConfigurationStore.swift` (70L) — `AIConfigurationStore`:L3
-  - `Inkleaf/AI/AIContracts.swift` (555L) — `AIAPIFormat`:L7, `AIProviderPreset`:L24, `AIConfiguration`:L152, `AIQuickAction`:L213, `AIQuoteContext`:L247
+  - `Inkleaf/AI/AIContracts.swift` (621L) — `AIAPIFormat`:L7, `AIProviderPreset`:L24, `AIAPIKeySource`:L175, `AIUsageSummary`:L182, `AIConfiguration`:L205
   - `Inkleaf/AI/AIConversationStore.swift` (32L) — `AIConversationStore`:L3
   - `Inkleaf/AI/AIKeychainStore.swift` (70L) — `KeychainAIKeyStore`:L4, `InMemoryAIKeychainStore`:L55
   - `Inkleaf/AI/AIMarkdownMathView.swift` (2513L) — `AITableAlignment`:L7, `AIMarkdownListItem`:L30, `AIMarkdownBlock`:L36, `AIMarkdownInline`:L53, `AILaTeXNode`:L67
