@@ -5,7 +5,7 @@
 ## 1. Git 基线与刷新方式
 
 - **代码基线提交**：`6d6ccbd04421db94ece4fc273a1c80cffe23463f`（短哈希 `6d6ccbd`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（88 文件 / 36100 行）、`InkleafTests/`（33 文件 / 304 用例）、`InkleafUITests/`（25 文件 / 131 用例）
+- **覆盖范围**：`Inkleaf/`（89 文件 / 36446 行）、`InkleafTests/`（33 文件 / 304 用例）、`InkleafUITests/`（25 文件 / 131 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -29,6 +29,7 @@
 | `Inkleaf/Export/` | PDF / PNG / 原生 .inkleaf 导出与系统分享 | 2 | `PageExporter.swift` (PageExporter)；`ShareSheet.swift` (ExportedFile, ShareSheet) |
 | `Inkleaf/Storage/` | NotebookStore 磁盘持久化、Page/PaperFormat 模型与 iCloud 镜像 | 3 | `NotebookStore.swift` (Page, NotebookDocument, NotebookStore)；`PaperFormat.swift` (PaperSize, PaperColor, PaperFormat)；`CloudSync.swift` (CloudSync) |
 | `Inkleaf/Settings/` | 书写、翻页与 AI 偏好设置视图 | 1 | `SettingsView.swift` (SettingsView) |
+| `Inkleaf/WebImport/` |  | 1 | `WebImportContracts.swift` (WebImportLayoutMode, WebImportMarginPreset, WebImportPaperTheme) |
 
 ## 3. 高频跨文件链路与关键符号（含实时行号）
 
@@ -169,6 +170,8 @@
   - `Inkleaf/Storage/PaperFormat.swift` (111L) — `PaperSize`:L4, `PaperColor`:L88, `PaperFormat`:L108
 - **`Inkleaf/Settings/`**：
   - `Inkleaf/Settings/SettingsView.swift` (109L) — `SettingsView`:L4
+- **`Inkleaf/WebImport/`**：
+  - `Inkleaf/WebImport/WebImportContracts.swift` (346L) — `WebImportLayoutMode`:L7, `WebImportMarginPreset`:L46, `WebImportPaperTheme`:L75, `WebImportOptions`:L150, `WebExtractedHeading`:L174
 
 ## 5. 模块到测试映射与常用命令
 

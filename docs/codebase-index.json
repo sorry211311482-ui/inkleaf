@@ -10,8 +10,8 @@
     "project.yml"
   ],
   "stats": {
-    "sourceFiles": 88,
-    "sourceLines": 36100,
+    "sourceFiles": 89,
+    "sourceLines": 36446,
     "unitTestFiles": 33,
     "unitTestMethods": 304,
     "uiTestFiles": 25,
@@ -2406,6 +2406,69 @@
             "kind": "struct",
             "name": "PaperFormat",
             "line": 108
+          }
+        ]
+      }
+    ],
+    "WebImport": [
+      {
+        "file": "Inkleaf/WebImport/WebImportContracts.swift",
+        "lines": 346,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "WebImportLayoutMode",
+            "line": 7
+          },
+          {
+            "kind": "enum",
+            "name": "WebImportMarginPreset",
+            "line": 46
+          },
+          {
+            "kind": "enum",
+            "name": "WebImportPaperTheme",
+            "line": 75
+          },
+          {
+            "kind": "struct",
+            "name": "WebImportOptions",
+            "line": 150
+          },
+          {
+            "kind": "struct",
+            "name": "WebExtractedHeading",
+            "line": 174
+          },
+          {
+            "kind": "struct",
+            "name": "WebExtractedArticle",
+            "line": 190
+          },
+          {
+            "kind": "struct",
+            "name": "WebImportPDFArtifact",
+            "line": 225
+          },
+          {
+            "kind": "enum",
+            "name": "WebImportError",
+            "line": 253
+          },
+          {
+            "kind": "protocol",
+            "name": "WebContentExtracting",
+            "line": 289
+          },
+          {
+            "kind": "protocol",
+            "name": "WebPDFGenerating",
+            "line": 300
+          },
+          {
+            "kind": "protocol",
+            "name": "WebImportCoordinating",
+            "line": 309
           }
         ]
       }

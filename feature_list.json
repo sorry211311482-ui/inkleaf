@@ -1841,5 +1841,53 @@
     ],
     "passes": true,
     "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4)、iPadOS 27.2 模拟器运行 InkleafUITests/AISidebarUITests 5/5 全部通过。"
+  },
+  {
+    "id": 155,
+    "category": "网页导入",
+    "description": "建立网页导入共享契约、URL 追踪参数清理与隐式 WKWebView SPA 正文清洗抽取引擎",
+    "steps": [
+      "新增 WebImportContracts 定义版式模式（分页 A4 / 连续长卷）、留白档位（紧凑/标准/宽裕）、纸张底色（纯白/护眼米黄/暗色）、抽取结果模型与三路并行协议",
+      "实现 WebURLCleaner 规范化 URL、剥离 utm_* / fbclid / gclid 等追踪参数并校验 http/https 协议",
+      "实现隐式离屏 WKWebView 正文抽取引擎 WebContentExtractor：适配 Mintlify / Next.js 等 SPA 文档站，剔除导航/侧栏/页脚/广告，保留标题、正文、h1–h3 锚点、代码块、表格、图片与引用",
+      "补充 WebContentExtractorTests 覆盖 URL 清理、SPA/技术文档夹具清洗、空内容/超时/取消错误处理"
+    ],
+    "passes": false
+  },
+  {
+    "id": 156,
+    "category": "网页导入",
+    "description": "实现网页正文版式排版引擎与矢量 PDF（含可选中文本层及 H1–H3 目录大纲）生成",
+    "steps": [
+      "实现 WebArticleHTMLFormatter 根据分页 A4 / 连续长卷、三档留白、三种纸张底色生成打印级 HTML/CSS，内置代码块软换行与 break-inside: avoid 防截断规则",
+      "实现 WebPDFGenerator 分别通过 UIPrintPageRenderer（分页 A4）与 WKWebView.createPDF（连续长卷）输出保留可选中文本层的矢量 PDF",
+      "将正文 h1–h3 标题按层级与对应页码写入 PDFDocument.outlineRoot，实现与现有 PDFOutlineExtractor 无缝对接",
+      "补充 WebPDFGeneratorAndImportTests 校验矢量文本可提取、分页与长卷尺寸、防截断样式及 H1–H3 PDFOutline 层级准确性"
+    ],
+    "passes": false
+  },
+  {
+    "id": 157,
+    "category": "网页导入",
+    "description": "记录网页来源元数据（sourceURL / importedAt）并打通矢量 PDF 书库入库、全文搜索与 AI 侧边栏",
+    "steps": [
+      "在 NotebookDocument 与 Notebook 中向后兼容地新增 sourceURL 与 importedAt 可选字段，确保旧版数据无损解码",
+      "在 LibraryModel 新增 importWebPDF 入库方法并由 WebImportCoordinator 串联，复用 PDFImporter 与 NotebookTextIndexStore.buildTextOnlyAndSave",
+      "验证导入后的网页笔记立即可用于书架/编辑器全文检索、PDF 划词高亮及 AI 侧边栏全文上下文提取",
+      "补充单元测试覆盖向后兼容编解码、完整入库检索闭环及失败自动清理"
+    ],
+    "passes": false
+  },
+  {
+    "id": 158,
+    "category": "网页导入",
+    "description": "实现书库「从网页导入」入口、剪贴板链接一键提示、导入预览配置弹窗与编辑器「打开原网页」",
+    "steps": [
+      "在 LibraryNewMenuPopover 第三分组新增「从网页导入」入口，并在 LibraryView 顶部新增基于 detectPatterns 的静默剪贴板链接一键提示横幅",
+      "实现 WebImportSheetView 弹窗：支持粘贴 URL、实时矢量 PDF 预览与页数/目录统计、切换分页 A4 / 连续长卷、留白档位与纸张底色，一键导入并打开编辑器",
+      "在 EditorMoreMenuView 与 EditorView 中为带有 sourceURL 的文档挂载「打开原网页」菜单项，普通笔记不展示",
+      "补充 WebImportUITests 覆盖书库入口、剪贴板提示、版式切换预览、导入后目录与检索以及编辑器打开原网页全链路"
+    ],
+    "passes": false
   }
 ]
