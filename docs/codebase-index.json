@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "2feaee0ea467e843a64472a9e31b6a7525126b43",
-  "codeBaselineShort": "2feaee0",
+  "codeBaselineCommit": "c5dcf57d4202c7ecafc8da76be6888d7efd86a4e",
+  "codeBaselineShort": "c5dcf57",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 96,
-    "sourceLines": 39234,
+    "sourceLines": 39566,
     "unitTestFiles": 35,
-    "unitTestMethods": 324,
+    "unitTestMethods": 327,
     "uiTestFiles": 26,
-    "uiTestMethods": 135
+    "uiTestMethods": 138
   },
   "hotPaths": [
     {
@@ -71,11 +71,11 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1968
+              "line": 1976
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 2007
+              "line": 2015
             },
             {
               "label": "handlePDFTextAIAction",
@@ -88,7 +88,7 @@
           "symbols": [
             {
               "label": "primaryToolGroup (tool.pdfText)",
-              "line": 416
+              "line": 459
             }
           ]
         }
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1652
+              "line": 1660
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1556
+              "line": 1564
             }
           ]
         },
@@ -347,15 +347,15 @@
           "symbols": [
             {
               "label": "DrawingToolState",
-              "line": 152
+              "line": 157
             },
             {
               "label": "PencilHoverPreviewPolicy",
-              "line": 578
+              "line": 585
             },
             {
               "label": "DrawingCanvas",
-              "line": 597
+              "line": 604
             }
           ]
         },
@@ -368,7 +368,7 @@
             },
             {
               "label": "GoodNotesTopChrome",
-              "line": 16
+              "line": 22
             }
           ]
         },
@@ -799,7 +799,7 @@
     "Canvas": [
       {
         "file": "Inkleaf/Canvas/CanvasController.swift",
-        "lines": 491,
+        "lines": 510,
         "types": [
           {
             "kind": "class",
@@ -871,7 +871,7 @@
       },
       {
         "file": "Inkleaf/Canvas/DrawingCanvas.swift",
-        "lines": 1442,
+        "lines": 1459,
         "types": [
           {
             "kind": "enum",
@@ -891,72 +891,72 @@
           {
             "kind": "enum",
             "name": "InkPalette",
-            "line": 130
+            "line": 135
           },
           {
             "kind": "enum",
             "name": "RuntimeEnvironment",
-            "line": 140
+            "line": 145
           },
           {
             "kind": "class",
             "name": "DrawingToolState",
-            "line": 152
+            "line": 157
           },
           {
             "kind": "enum",
             "name": "Mode",
-            "line": 153
+            "line": 158
           },
           {
             "kind": "class",
             "name": "CanvasViewport",
-            "line": 355
+            "line": 362
           },
           {
             "kind": "enum",
             "name": "HighlighterEraser",
-            "line": 396
+            "line": 403
           },
           {
             "kind": "enum",
             "name": "StraightInkStroke",
-            "line": 406
+            "line": 413
           },
           {
             "kind": "enum",
             "name": "HighlighterLine",
-            "line": 485
+            "line": 492
           },
           {
             "kind": "enum",
             "name": "DashedInkStroke",
-            "line": 506
+            "line": 513
           },
           {
             "kind": "enum",
             "name": "PencilHoverPreviewPolicy",
-            "line": 578
+            "line": 585
           },
           {
             "kind": "struct",
             "name": "DrawingCanvas",
-            "line": 597
+            "line": 604
           },
           {
             "kind": "class",
             "name": "PageCanvasView",
-            "line": 744
+            "line": 752
           },
           {
             "kind": "class",
             "name": "PageDrawingView",
-            "line": 755
+            "line": 787
           },
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 976
+            "line": 1000
           }
         ]
       },
@@ -1155,7 +1155,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3063,
+        "lines": 3076,
         "types": [
           {
             "kind": "struct",
@@ -1180,27 +1180,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2566
+            "line": 2574
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2921
+            "line": 2929
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 2976
+            "line": 2989
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 2986
+            "line": 2999
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 3003
+            "line": 3016
           }
         ]
       },
@@ -1253,7 +1253,7 @@
       },
       {
         "file": "Inkleaf/Editor/FloatingToolBar.swift",
-        "lines": 1108,
+        "lines": 1203,
         "types": [
           {
             "kind": "struct",
@@ -1264,7 +1264,7 @@
       },
       {
         "file": "Inkleaf/Editor/GoodNotesTopChrome.swift",
-        "lines": 540,
+        "lines": 591,
         "types": [
           {
             "kind": "enum",
@@ -1274,13 +1274,13 @@
           {
             "kind": "struct",
             "name": "GoodNotesTopChrome",
-            "line": 16
+            "line": 22
           }
         ]
       },
       {
         "file": "Inkleaf/Editor/LaserAndTapeOverlayView.swift",
-        "lines": 361,
+        "lines": 410,
         "types": [
           {
             "kind": "enum",
@@ -1310,27 +1310,27 @@
           {
             "kind": "struct",
             "name": "LaserToolOptions",
-            "line": 138
+            "line": 170
           },
           {
             "kind": "struct",
             "name": "TapeToolOptions",
-            "line": 167
+            "line": 205
           },
           {
             "kind": "struct",
             "name": "LaserDrawingSurface",
-            "line": 219
+            "line": 268
           },
           {
             "kind": "struct",
             "name": "TapeDrawingSurface",
-            "line": 308
+            "line": 357
           },
           {
             "kind": "struct",
             "name": "TapeStripView",
-            "line": 347
+            "line": 396
           }
         ]
       },
@@ -1412,7 +1412,7 @@
       },
       {
         "file": "Inkleaf/Editor/PenStrokeGlyphs.swift",
-        "lines": 238,
+        "lines": 255,
         "types": [
           {
             "kind": "struct",
@@ -1422,12 +1422,12 @@
           {
             "kind": "struct",
             "name": "PencilGraphiteStrokeGlyph",
-            "line": 71
+            "line": 75
           },
           {
             "kind": "struct",
             "name": "PenPopoverTypeIcon",
-            "line": 133
+            "line": 142
           }
         ]
       },
@@ -1490,7 +1490,7 @@
       },
       {
         "file": "Inkleaf/Editor/TextPresetBarView.swift",
-        "lines": 212,
+        "lines": 233,
         "types": [
           {
             "kind": "struct",
@@ -1510,18 +1510,18 @@
           {
             "kind": "struct",
             "name": "PresetTextDraftEditor",
-            "line": 166
+            "line": 170
           },
           {
             "kind": "struct",
             "name": "TextGuideCapsule",
-            "line": 189
+            "line": 193
           }
         ]
       },
       {
         "file": "Inkleaf/Editor/ToolSlotPopoverView.swift",
-        "lines": 430,
+        "lines": 480,
         "types": [
           {
             "kind": "struct",
@@ -1531,17 +1531,17 @@
           {
             "kind": "struct",
             "name": "ToolSlotPopoverView",
-            "line": 190
+            "line": 197
           },
           {
             "kind": "enum",
             "name": "Content",
-            "line": 191
+            "line": 198
           },
           {
             "kind": "struct",
             "name": "StrokeStylePreviewGlyph",
-            "line": 385
+            "line": 435
           }
         ]
       }
@@ -3772,27 +3772,39 @@
       "methods": [
         {
           "name": "testLegacyPenSettingsAndInkTypes",
-          "line": 7
+          "line": 8
         },
         {
           "name": "testSlotsPersistIndependently",
-          "line": 27
+          "line": 28
         },
         {
           "name": "testMarkerFitsHorizontalAndDiagonalInEitherDirection",
-          "line": 48
+          "line": 49
         },
         {
           "name": "testEraseRestoresPreviousToolAndPersistsPreference",
-          "line": 65
+          "line": 66
+        },
+        {
+          "name": "testEraserPresetWidthsBindToNativeToolAndCursors",
+          "line": 87
+        },
+        {
+          "name": "testFavoritePenMatchesColorSpaceRoundTripDriftWithinTolerance",
+          "line": 152
+        },
+        {
+          "name": "testToggleFavoritePenAddsAndRemovesMatchingSettingsAcrossReloads",
+          "line": 178
         },
         {
           "name": "testBlackInkStaysBlackInDarkModeLiteralImage",
-          "line": 85
+          "line": 205
         },
         {
           "name": "testHoldToStraightenAndDashedDottedStrokeSlicing",
-          "line": 111
+          "line": 231
         }
       ]
     },
@@ -4685,6 +4697,18 @@
         {
           "name": "testPenSettingsSubsheetsAndApplePencilControls",
           "line": 319
+        },
+        {
+          "name": "testQuickColorPopoverItemsStayInsideCardBounds",
+          "line": 401
+        },
+        {
+          "name": "testFavoriteStarToggleAndRepeatedPenEraserSpringTransitions",
+          "line": 451
+        },
+        {
+          "name": "testDarkModeAdaptiveToolbarsAndColorPopoverScreenshots",
+          "line": 507
         }
       ]
     },
