@@ -337,6 +337,10 @@ struct Notebook: Codable, Identifiable, Hashable {
     var pageCount: Int
     /// 所在文件夹；nil 表示书架根目录。
     var folderID: UUID?
+    /// 网页导入来源 URL（普通笔记本为 nil）。
+    var sourceURL: URL?
+    /// 网页导入时间（普通笔记本为 nil）。
+    var importedAt: Date?
 
     init(
         name: String,
@@ -347,6 +351,8 @@ struct Notebook: Codable, Identifiable, Hashable {
         hasCoverPage: Bool = false,
         customCoverAssetID: UUID? = nil,
         folderID: UUID? = nil,
+        sourceURL: URL? = nil,
+        importedAt: Date? = nil,
         now: Date = Date()
     ) {
         self.id = UUID()
@@ -362,11 +368,13 @@ struct Notebook: Codable, Identifiable, Hashable {
         self.isFavorite = false
         self.pageCount = hasCoverPage ? 2 : 1
         self.folderID = folderID
+        self.sourceURL = sourceURL
+        self.importedAt = importedAt
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, cover, paper, paperFormat, kind, hasCoverPage, customCoverAssetID,
-             createdAt, modifiedAt, isFavorite, pageCount, folderID
+             createdAt, modifiedAt, isFavorite, pageCount, folderID, sourceURL, importedAt
     }
 
     /// 手动解码：早期版本缺失新字段时平滑回退。
@@ -385,6 +393,8 @@ struct Notebook: Codable, Identifiable, Hashable {
         isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
         pageCount = try container.decodeIfPresent(Int.self, forKey: .pageCount) ?? 1
         folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
+        sourceURL = try container.decodeIfPresent(URL.self, forKey: .sourceURL)
+        importedAt = try container.decodeIfPresent(Date.self, forKey: .importedAt)
     }
 }
 
@@ -1087,6 +1097,68 @@ final class LibraryModel {
             try? store.delete()
             lastError = (error as? LocalizedError)?.errorDescription
                 ?? "无法导入 PDF：\(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// 导入网页渲染出的矢量 PDF（#156/#157）：复用 PDFImporter + 全文索引，写入来源元数据。
+    ///
+    /// - 校验失败（损坏、0 页）时不留下半成品笔记本。
+    @discardableResult
+    func importWebPDF(
+        from url: URL,
+        title: String,
+        sourceURL: URL,
+        importedAt: Date = Date(),
+        paperColor: PaperColor = .white,
+        folderID: UUID? = nil
+    ) -> Notebook? {
+        let rawName = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = rawName.isEmpty ? "网页导入" : rawName
+        let assetID = UUID()
+
+        var notebook = Notebook(
+            name: name,
+            cover: .slate,
+            paper: .blank,
+            paperFormat: PaperFormat(size: .a4, color: paperColor),
+            folderID: folderID,
+            sourceURL: sourceURL,
+            importedAt: importedAt
+        )
+        let store = NotebookStore(notebookID: notebook.id)
+        do {
+            let pages = try PDFImporter.importPDF(
+                from: url,
+                notebookID: notebook.id,
+                assetID: assetID
+            )
+            guard !pages.isEmpty else { throw PDFImportError.empty }
+            // Web PDF 可能是连续长卷（自定义宽高比），保留导入页自身尺寸但保留所选底色。
+            notebook.pageCount = pages.count
+            if let first = pages.first {
+                notebook.paperFormat = PaperFormat(size: first.paperFormat.size, color: paperColor)
+            }
+            let document = NotebookDocument(
+                id: notebook.id,
+                name: notebook.name,
+                pages: pages,
+                sourceURL: sourceURL,
+                importedAt: importedAt
+            )
+            try store.save(document)
+            NotebookTextIndexStore.buildTextOnlyAndSave(
+                notebookID: notebook.id,
+                document: document,
+                pdfURL: store.pdfURL(assetID:)
+            )
+            notebooks.insert(notebook, at: 0)
+            persist()
+            return notebook
+        } catch {
+            try? store.delete()
+            lastError = (error as? LocalizedError)?.errorDescription
+                ?? "无法导入网页 PDF：\(error.localizedDescription)"
             return nil
         }
     }
