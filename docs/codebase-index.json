@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "c5dcf57d4202c7ecafc8da76be6888d7efd86a4e",
-  "codeBaselineShort": "c5dcf57",
+  "codeBaselineCommit": "918b466beedf7cc54fb5cad62a7bd119d3eaa3fc",
+  "codeBaselineShort": "918b466",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 96,
-    "sourceLines": 39566,
+    "sourceLines": 40074,
     "unitTestFiles": 35,
-    "unitTestMethods": 327,
+    "unitTestMethods": 331,
     "uiTestFiles": 26,
-    "uiTestMethods": 138
+    "uiTestMethods": 139
   },
   "hotPaths": [
     {
@@ -71,11 +71,11 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1976
+              "line": 1973
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 2015
+              "line": 2012
             },
             {
               "label": "handlePDFTextAIAction",
@@ -355,7 +355,7 @@
             },
             {
               "label": "DrawingCanvas",
-              "line": 604
+              "line": 710
             }
           ]
         },
@@ -871,7 +871,7 @@
       },
       {
         "file": "Inkleaf/Canvas/DrawingCanvas.swift",
-        "lines": 1459,
+        "lines": 1560,
         "types": [
           {
             "kind": "enum",
@@ -940,23 +940,33 @@
           },
           {
             "kind": "struct",
+            "name": "PageEraser",
+            "line": 602
+          },
+          {
+            "kind": "enum",
+            "name": "Mode",
+            "line": 603
+          },
+          {
+            "kind": "struct",
             "name": "DrawingCanvas",
-            "line": 604
+            "line": 710
           },
           {
             "kind": "class",
             "name": "PageCanvasView",
-            "line": 752
+            "line": 827
           },
           {
             "kind": "class",
             "name": "PageDrawingView",
-            "line": 787
+            "line": 862
           },
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 1000
+            "line": 1082
           }
         ]
       },
@@ -1155,7 +1165,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3076,
+        "lines": 3073,
         "types": [
           {
             "kind": "struct",
@@ -1180,27 +1190,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2574
+            "line": 2571
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2929
+            "line": 2926
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 2989
+            "line": 2986
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 2999
+            "line": 2996
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 3016
+            "line": 3013
           }
         ]
       },
@@ -1941,7 +1951,7 @@
       },
       {
         "file": "Inkleaf/Library/LibraryView.swift",
-        "lines": 963,
+        "lines": 1070,
         "types": [
           {
             "kind": "struct",
@@ -1951,33 +1961,38 @@
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 871
+            "line": 947
           },
           {
             "kind": "struct",
             "name": "FavoriteStarButton",
-            "line": 887
+            "line": 963
           },
           {
             "kind": "struct",
             "name": "NotebookCell",
-            "line": 918
+            "line": 994
+          },
+          {
+            "kind": "struct",
+            "name": "FolderCell",
+            "line": 1042
           }
         ]
       },
       {
         "file": "Inkleaf/Library/NewFolderSheet.swift",
-        "lines": 194,
+        "lines": 497,
         "types": [
           {
             "kind": "struct",
             "name": "FolderGlyphView",
-            "line": 21
+            "line": 115
           },
           {
             "kind": "struct",
             "name": "NewFolderSheet",
-            "line": 45
+            "line": 237
           }
         ]
       },
@@ -3787,24 +3802,40 @@
           "line": 66
         },
         {
-          "name": "testEraserPresetWidthsBindToNativeToolAndCursors",
+          "name": "testEraserUsesOnePageCursorAcrossHoverContactAndToolChanges",
           "line": 87
         },
         {
+          "name": "testPartialEraserCutsAtTheDisplayedRadiusForEveryPreset",
+          "line": 202
+        },
+        {
+          "name": "testEraserUsesTheSameSweptRadiusForWholeAndMarkerOnlyModes",
+          "line": 221
+        },
+        {
+          "name": "testEraserLeavesInkOutsideTheCircleAndUndoesAnEntireDrag",
+          "line": 238
+        },
+        {
+          "name": "testLegacyPartialMaskUsesPageCoordinatesForTransformedStrokes",
+          "line": 278
+        },
+        {
           "name": "testFavoritePenMatchesColorSpaceRoundTripDriftWithinTolerance",
-          "line": 152
+          "line": 338
         },
         {
           "name": "testToggleFavoritePenAddsAndRemovesMatchingSettingsAcrossReloads",
-          "line": 178
+          "line": 364
         },
         {
           "name": "testBlackInkStaysBlackInDarkModeLiteralImage",
-          "line": 205
+          "line": 391
         },
         {
           "name": "testHoldToStraightenAndDashedDottedStrokeSlicing",
-          "line": 231
+          "line": 417
         }
       ]
     },
@@ -4271,6 +4302,10 @@
         {
           "name": "testSidebarTrashRestoresNotebook",
           "line": 204
+        },
+        {
+          "name": "testNewFolderSheetSymmetryAndEnlargedShelfFolderCard",
+          "line": 232
         }
       ]
     },
