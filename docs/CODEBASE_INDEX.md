@@ -4,8 +4,8 @@
 
 ## 1. Git 基线与刷新方式
 
-- **代码基线提交**：`6d6ccbd04421db94ece4fc273a1c80cffe23463f`（短哈希 `6d6ccbd`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（89 文件 / 36446 行）、`InkleafTests/`（33 文件 / 304 用例）、`InkleafUITests/`（25 文件 / 131 用例）
+- **代码基线提交**：`b27724e798bd4d2dcd95797685b30efe9334d602`（短哈希 `b27724e`，分支 `sorry211311482-ui/指挥分支`）
+- **覆盖范围**：`Inkleaf/`（96 文件 / 39083 行）、`InkleafTests/`（35 文件 / 324 用例）、`InkleafUITests/`（26 文件 / 134 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -29,13 +29,13 @@
 | `Inkleaf/Export/` | PDF / PNG / 原生 .inkleaf 导出与系统分享 | 2 | `PageExporter.swift` (PageExporter)；`ShareSheet.swift` (ExportedFile, ShareSheet) |
 | `Inkleaf/Storage/` | NotebookStore 磁盘持久化、Page/PaperFormat 模型与 iCloud 镜像 | 3 | `NotebookStore.swift` (Page, NotebookDocument, NotebookStore)；`PaperFormat.swift` (PaperSize, PaperColor, PaperFormat)；`CloudSync.swift` (CloudSync) |
 | `Inkleaf/Settings/` | 书写、翻页与 AI 偏好设置视图 | 1 | `SettingsView.swift` (SettingsView) |
-| `Inkleaf/WebImport/` |  | 1 | `WebImportContracts.swift` (WebImportLayoutMode, WebImportMarginPreset, WebImportPaperTheme) |
+| `Inkleaf/WebImport/` |  | 8 | `WebImportSheetView.swift` (WebImportSourceURLHook, WebImportCoordinatorFactory, StubWebImportCoordinator)；`WebPDFGenerator.swift` (WebPDFGenerator)；`WebContentExtractor.swift` (WebContentExtractor) |
 
 ## 3. 高频跨文件链路与关键符号（含实时行号）
 
 ### 3.1 PDF 拖选文字（高缩放 / 阅读模式 / 长按 / AI 浮条）
 - `Inkleaf/PDF/PDFTextSelectionView.swift` — `PDFTextSelectionInteractionMode`:L6, `PDFSelectionOverlayLayout`:L22, `PDFSelectionHandleLogic`:L131, `PDFSelectionDragLogic`:L157, `PDFTextSelectionView`:L207, `PDFTextSelectionGestureView`:L733, `hitTest(_:with:)`:L848, `detachSecondaryRecognizers`:L904, `PDFTextSelectionDragRecognizer`:L927
-- `Inkleaf/Editor/EditorView.swift` — `PDFTextPointerPolicy.requiresTwoFingerPan`:L32, `pdfTextSelectionLayer`:L1949, `pdfPassiveTextSelectionEnabled`:L1988, `handlePDFTextAIAction`:L1368
+- `Inkleaf/Editor/EditorView.swift` — `PDFTextPointerPolicy.requiresTwoFingerPan`:L32, `pdfTextSelectionLayer`:L1964, `pdfPassiveTextSelectionEnabled`:L2003, `handlePDFTextAIAction`:L1383
 - `Inkleaf/Editor/GoodNotesTopChrome.swift` — `primaryToolGroup (tool.pdfText)`:L416
 
 ### 3.2 PDF 满幅放大渲染、翻页缓存预渲染与 120Hz 横向翻页
@@ -44,8 +44,8 @@
 - `Inkleaf/PDF/PDFOutlineAndLinks.swift` — `PDFLinkExtractor.links`:L166, `PDFLinkExtractor.annotationRect`:L300
 - `Inkleaf/Editor/EditorViewport.swift` — `HorizontalPageZoomContainer`:L81, `EditorViewport.Controller`:L628, `handleHorizontalUserScroll`:L1196, `scrollViewDidEndDecelerating`:L1285, `reportVisiblePage`:L1636
 - `Inkleaf/Editor/EditorModel.swift` — `ensureDrawingLoadedAsync`:L113, `capturePreviewAsync`:L195, `setCurrentPage`:L379, `saveNow`:L638
-- `Inkleaf/Editor/EditorView.swift` — `horizontalPageWidth`:L1633, `prefetchNeighborPDFPages`:L1537
-- `Inkleaf/Storage/NotebookStore.swift` — `hasDrawingFile / loadDrawingWithByteCount`:L232
+- `Inkleaf/Editor/EditorView.swift` — `horizontalPageWidth`:L1648, `prefetchNeighborPDFPages`:L1552
+- `Inkleaf/Storage/NotebookStore.swift` — `hasDrawingFile / loadDrawingWithByteCount`:L240
 
 ### 3.3 原生 AI 侧边栏、流式对话引擎与笔记/闪卡回写
 - `Inkleaf/AI/AIContracts.swift` — `AIQuickAction / AIQuoteContext`:L288, `AIModuleHooks`:L597
@@ -55,7 +55,7 @@
 - `Inkleaf/AI/AINotebookBridge.swift` — `extractPageContext`:L22, `insertTextNote`:L91, `insertFlashcardPage`:L138
 - `Inkleaf/AI/EditorAISidebarView.swift` — `EditorAISidebarView`:L5
 - `Inkleaf/AI/AIMarkdownMathView.swift` — `AIMarkdownMathView`:L1943
-- `Inkleaf/Editor/EditorView.swift` — `aiNotebookCallbacks`:L1289, `insertAINote / insertAIFlashcard`:L1307, `requestAIPageContext`:L1354
+- `Inkleaf/Editor/EditorView.swift` — `aiNotebookCallbacks`:L1304, `insertAINote / insertAIFlashcard`:L1322, `requestAIPageContext`:L1369
 
 ### 3.4 Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单
 - `Inkleaf/Canvas/DrawingCanvas.swift` — `DrawingToolState`:L152, `PencilHoverPreviewPolicy`:L578, `DrawingCanvas`:L597
@@ -67,7 +67,7 @@
 - `Inkleaf/Search/FindIndexer.swift` — `FindIndexer`:L7
 - `Inkleaf/Search/NotebookSearchIndexCoordinator.swift` — `NotebookSearchIndexCoordinator`:L11
 - `Inkleaf/Search/NotebookTextIndex.swift` — `NotebookTextIndexStore`:L67
-- `Inkleaf/Library/LibraryModel.swift` — `LibraryModel`:L559
+- `Inkleaf/Library/LibraryModel.swift` — `LibraryModel`:L569
 
 ## 4. 全量源文件清单（`Inkleaf/`）
 
@@ -78,10 +78,10 @@
   - `Inkleaf/App/RootView.swift` (73L) — `RootView`:L15
 - **`Inkleaf/Library/`**：
   - `Inkleaf/Library/CoverArtworkView.swift` (441L) — `CoverArtworkRenderer`:L5, `CoverView`:L386
-  - `Inkleaf/Library/LibraryModel.swift` (1256L) — `PaperTemplateCategory`:L8, `PaperTemplate`:L27, `CoverCategory`:L97, `CoverStyle`:L116, `NotebookKind`:L186
-  - `Inkleaf/Library/LibraryNewMenuPopover.swift` (230L) — `LibraryNewMenuPopover`:L7
+  - `Inkleaf/Library/LibraryModel.swift` (1328L) — `PaperTemplateCategory`:L8, `PaperTemplate`:L27, `CoverCategory`:L97, `CoverStyle`:L116, `NotebookKind`:L186
+  - `Inkleaf/Library/LibraryNewMenuPopover.swift` (244L) — `LibraryNewMenuPopover`:L7
   - `Inkleaf/Library/LibrarySidebarView.swift` (148L) — `LibrarySidebarSection`:L4, `LibrarySidebarView`:L41
-  - `Inkleaf/Library/LibraryView.swift` (889L) — `LibraryView`:L7, `Coordinator`:L797, `FavoriteStarButton`:L813, `NotebookCell`:L844
+  - `Inkleaf/Library/LibraryView.swift` (951L) — `LibraryView`:L7, `Coordinator`:L859, `FavoriteStarButton`:L875, `NotebookCell`:L906
   - `Inkleaf/Library/NewFolderSheet.swift` (194L) — `FolderGlyphView`:L21, `NewFolderSheet`:L45
   - `Inkleaf/Library/NewNotebookSheet.swift` (627L) — `NotebookCreationRequest`:L5, `NewNotebookSheet`:L15, `GalleryFocus`:L16
   - `Inkleaf/Library/NotebookMenu.swift` (262L) — `NotebookMenu`:L5, `MoveDestinationSheet`:L105, `ChangeCoverSheet`:L155
@@ -92,11 +92,11 @@
   - `Inkleaf/Editor/BookmarksPanel.swift` (67L) — `BookmarksPanel`:L4
   - `Inkleaf/Editor/EditorLayoutSettings.swift` (50L) — `EditorLayoutSettings`:L6
   - `Inkleaf/Editor/EditorModel.swift` (657L) — `EditorModel`:L9
-  - `Inkleaf/Editor/EditorMoreMenuView.swift` (567L) — `EditorMoreMenuView`:L6, `GotoPageSheet`:L517
+  - `Inkleaf/Editor/EditorMoreMenuView.swift` (580L) — `EditorMoreMenuView`:L6, `GotoPageSheet`:L530
   - `Inkleaf/Editor/EditorSearchSidebarView.swift` (627L) — `EditorSearchSidebarTab`:L5, `EditorSearchResult`:L20, `EditorSearchOutlineResult`:L30, `Source`:L31, `SearchSnippet`:L47
   - `Inkleaf/Editor/EditorSharePopoverView.swift` (183L) — `EditorSharePopoverView`:L8
   - `Inkleaf/Editor/EditorSidebarView.swift` (891L) — `EditorSidebarTab`:L4, `SidebarPageFilter`:L26, `SidebarBatchActions`:L42, `EditorSidebarView`:L65
-  - `Inkleaf/Editor/EditorView.swift` (3044L) — `FindMatch`:L6, `Kind`:L7, `PDFTextPointerPolicy`:L31, `EditorView`:L53, `ToolBar`:L2547
+  - `Inkleaf/Editor/EditorView.swift` (3059L) — `FindMatch`:L6, `Kind`:L7, `PDFTextPointerPolicy`:L31, `EditorView`:L53, `ToolBar`:L2562
   - `Inkleaf/Editor/EditorViewport.swift` (1907L) — `PullToAddPageMetrics`:L48, `HorizontalPageZoomContainer`:L81, `Controller`:L120, `EditorViewport`:L567, `Controller`:L628
   - `Inkleaf/Editor/FlashcardStudySheet.swift` (266L) — `FlashcardStudySheet`:L5, `Rating`:L6
   - `Inkleaf/Editor/FloatingToolBar.swift` (1108L) — `FloatingToolBar`:L8
@@ -166,12 +166,19 @@
   - `Inkleaf/Export/ShareSheet.swift` (19L) — `ExportedFile`:L5, `ShareSheet`:L11
 - **`Inkleaf/Storage/`**：
   - `Inkleaf/Storage/CloudSync.swift` (35L) — `CloudSync`:L6
-  - `Inkleaf/Storage/NotebookStore.swift` (295L) — `Page`:L7, `NotebookDocument`:L109, `NotebookStore`:L149
+  - `Inkleaf/Storage/NotebookStore.swift` (303L) — `Page`:L7, `NotebookDocument`:L109, `NotebookStore`:L157
   - `Inkleaf/Storage/PaperFormat.swift` (111L) — `PaperSize`:L4, `PaperColor`:L88, `PaperFormat`:L108
 - **`Inkleaf/Settings/`**：
   - `Inkleaf/Settings/SettingsView.swift` (109L) — `SettingsView`:L4
 - **`Inkleaf/WebImport/`**：
+  - `Inkleaf/WebImport/ClipboardURLBannerView.swift` (141L) — `ClipboardURLDetector`:L9, `DetectionResult`:L22, `ClipboardURLBannerView`:L70
+  - `Inkleaf/WebImport/WebArticleHTMLFormatter.swift` (204L) — `WebArticleHTMLFormatter`:L10
+  - `Inkleaf/WebImport/WebContentExtractor.swift` (420L) — `WebContentExtractor`:L6
   - `Inkleaf/WebImport/WebImportContracts.swift` (346L) — `WebImportLayoutMode`:L7, `WebImportMarginPreset`:L46, `WebImportPaperTheme`:L75, `WebImportOptions`:L150, `WebExtractedHeading`:L174
+  - `Inkleaf/WebImport/WebImportCoordinator.swift` (69L) — `WebImportCoordinator`:L5
+  - `Inkleaf/WebImport/WebImportSheetView.swift` (1105L) — `WebImportSourceURLHook`:L9, `WebImportCoordinatorFactory`:L27, `StubWebImportCoordinator`:L40, `WebImportSheetView`:L407, `Coordinator`:L1068
+  - `Inkleaf/WebImport/WebPDFGenerator.swift` (443L) — `WebPDFGenerator`:L15
+  - `Inkleaf/WebImport/WebURLCleaner.swift` (71L) — `WebURLCleaner`:L4
 
 ## 5. 模块到测试映射与常用命令
 

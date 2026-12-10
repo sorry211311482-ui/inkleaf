@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "6d6ccbd04421db94ece4fc273a1c80cffe23463f",
-  "codeBaselineShort": "6d6ccbd",
+  "codeBaselineCommit": "b27724e798bd4d2dcd95797685b30efe9334d602",
+  "codeBaselineShort": "b27724e",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -10,12 +10,12 @@
     "project.yml"
   ],
   "stats": {
-    "sourceFiles": 89,
-    "sourceLines": 36446,
-    "unitTestFiles": 33,
-    "unitTestMethods": 304,
-    "uiTestFiles": 25,
-    "uiTestMethods": 131
+    "sourceFiles": 96,
+    "sourceLines": 39083,
+    "unitTestFiles": 35,
+    "unitTestMethods": 324,
+    "uiTestFiles": 26,
+    "uiTestMethods": 134
   },
   "hotPaths": [
     {
@@ -71,15 +71,15 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1949
+              "line": 1964
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 1988
+              "line": 2003
             },
             {
               "label": "handlePDFTextAIAction",
-              "line": 1368
+              "line": 1383
             }
           ]
         },
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1633
+              "line": 1648
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1537
+              "line": 1552
             }
           ]
         },
@@ -220,7 +220,7 @@
           "symbols": [
             {
               "label": "hasDrawingFile / loadDrawingWithByteCount",
-              "line": 232
+              "line": 240
             }
           ]
         }
@@ -325,15 +325,15 @@
           "symbols": [
             {
               "label": "aiNotebookCallbacks",
-              "line": 1289
+              "line": 1304
             },
             {
               "label": "insertAINote / insertAIFlashcard",
-              "line": 1307
+              "line": 1322
             },
             {
               "label": "requestAIPageContext",
-              "line": 1354
+              "line": 1369
             }
           ]
         }
@@ -427,7 +427,7 @@
           "symbols": [
             {
               "label": "LibraryModel",
-              "line": 559
+              "line": 569
             }
           ]
         }
@@ -1056,7 +1056,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorMoreMenuView.swift",
-        "lines": 567,
+        "lines": 580,
         "types": [
           {
             "kind": "struct",
@@ -1066,7 +1066,7 @@
           {
             "kind": "struct",
             "name": "GotoPageSheet",
-            "line": 517
+            "line": 530
           }
         ]
       },
@@ -1155,7 +1155,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3044,
+        "lines": 3059,
         "types": [
           {
             "kind": "struct",
@@ -1180,27 +1180,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2547
+            "line": 2562
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2902
+            "line": 2917
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 2957
+            "line": 2972
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 2967
+            "line": 2982
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 2984
+            "line": 2999
           }
         ]
       },
@@ -1828,7 +1828,7 @@
       },
       {
         "file": "Inkleaf/Library/LibraryModel.swift",
-        "lines": 1256,
+        "lines": 1328,
         "types": [
           {
             "kind": "enum",
@@ -1878,43 +1878,43 @@
           {
             "kind": "struct",
             "name": "Folder",
-            "line": 392
+            "line": 402
           },
           {
             "kind": "struct",
             "name": "LibrarySnapshot",
-            "line": 436
+            "line": 446
           },
           {
             "kind": "struct",
             "name": "TrashedNotebook",
-            "line": 473
+            "line": 483
           },
           {
             "kind": "struct",
             "name": "NotebookContentResult",
-            "line": 481
+            "line": 491
           },
           {
             "kind": "struct",
             "name": "NotebookSearchResult",
-            "line": 494
+            "line": 504
           },
           {
             "kind": "struct",
             "name": "LibraryStore",
-            "line": 507
+            "line": 517
           },
           {
             "kind": "class",
             "name": "LibraryModel",
-            "line": 559
+            "line": 569
           }
         ]
       },
       {
         "file": "Inkleaf/Library/LibraryNewMenuPopover.swift",
-        "lines": 230,
+        "lines": 244,
         "types": [
           {
             "kind": "struct",
@@ -1941,7 +1941,7 @@
       },
       {
         "file": "Inkleaf/Library/LibraryView.swift",
-        "lines": 889,
+        "lines": 951,
         "types": [
           {
             "kind": "struct",
@@ -1951,17 +1951,17 @@
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 797
+            "line": 859
           },
           {
             "kind": "struct",
             "name": "FavoriteStarButton",
-            "line": 813
+            "line": 875
           },
           {
             "kind": "struct",
             "name": "NotebookCell",
-            "line": 844
+            "line": 906
           }
         ]
       },
@@ -2369,7 +2369,7 @@
       },
       {
         "file": "Inkleaf/Storage/NotebookStore.swift",
-        "lines": 295,
+        "lines": 303,
         "types": [
           {
             "kind": "struct",
@@ -2384,7 +2384,7 @@
           {
             "kind": "struct",
             "name": "NotebookStore",
-            "line": 149
+            "line": 157
           }
         ]
       },
@@ -2411,6 +2411,49 @@
       }
     ],
     "WebImport": [
+      {
+        "file": "Inkleaf/WebImport/ClipboardURLBannerView.swift",
+        "lines": 141,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "ClipboardURLDetector",
+            "line": 9
+          },
+          {
+            "kind": "struct",
+            "name": "DetectionResult",
+            "line": 22
+          },
+          {
+            "kind": "struct",
+            "name": "ClipboardURLBannerView",
+            "line": 70
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/WebImport/WebArticleHTMLFormatter.swift",
+        "lines": 204,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "WebArticleHTMLFormatter",
+            "line": 10
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/WebImport/WebContentExtractor.swift",
+        "lines": 420,
+        "types": [
+          {
+            "kind": "class",
+            "name": "WebContentExtractor",
+            "line": 6
+          }
+        ]
+      },
       {
         "file": "Inkleaf/WebImport/WebImportContracts.swift",
         "lines": 346,
@@ -2469,6 +2512,70 @@
             "kind": "protocol",
             "name": "WebImportCoordinating",
             "line": 309
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/WebImport/WebImportCoordinator.swift",
+        "lines": 69,
+        "types": [
+          {
+            "kind": "class",
+            "name": "WebImportCoordinator",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/WebImport/WebImportSheetView.swift",
+        "lines": 1105,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "WebImportSourceURLHook",
+            "line": 9
+          },
+          {
+            "kind": "enum",
+            "name": "WebImportCoordinatorFactory",
+            "line": 27
+          },
+          {
+            "kind": "class",
+            "name": "StubWebImportCoordinator",
+            "line": 40
+          },
+          {
+            "kind": "struct",
+            "name": "WebImportSheetView",
+            "line": 407
+          },
+          {
+            "kind": "class",
+            "name": "Coordinator",
+            "line": 1068
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/WebImport/WebPDFGenerator.swift",
+        "lines": 443,
+        "types": [
+          {
+            "kind": "class",
+            "name": "WebPDFGenerator",
+            "line": 15
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/WebImport/WebURLCleaner.swift",
+        "lines": 71,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "WebURLCleaner",
+            "line": 4
           }
         ]
       }
@@ -3888,6 +3995,98 @@
           "line": 89
         }
       ]
+    },
+    {
+      "file": "InkleafTests/WebContentExtractorTests.swift",
+      "class": "WebContentExtractorTests",
+      "methods": [
+        {
+          "name": "testCleansSharedClaudeDocumentationURL",
+          "line": 8
+        },
+        {
+          "name": "testRemovesCommonTrackingParameters",
+          "line": 14
+        },
+        {
+          "name": "testRemovesAllUTMPrefixesIncludingEncodedAndUppercaseNames",
+          "line": 20
+        },
+        {
+          "name": "testTrimsOuterWhitespaceAndAddsHTTPS",
+          "line": 26
+        },
+        {
+          "name": "testPreservesHTTPAndExplicitPorts",
+          "line": 33
+        },
+        {
+          "name": "testRejectsUnsupportedSchemes",
+          "line": 42
+        },
+        {
+          "name": "testRejectsInvalidURLs",
+          "line": 56
+        },
+        {
+          "name": "testPreservesBusinessParameterBytesOrderAndFragment",
+          "line": 66
+        },
+        {
+          "name": "testRemovesQueryDelimiterWhenOnlyTrackersWerePresent",
+          "line": 74
+        },
+        {
+          "name": "testCleansDocumentationAndKeepsOrderedHeadingsAndContent",
+          "line": 80
+        },
+        {
+          "name": "testWaitsForClientRenderingAndUsesSPARoute",
+          "line": 131
+        },
+        {
+          "name": "testFallsBackToReadableContainerWhenThereIsNoSemanticMain",
+          "line": 155
+        },
+        {
+          "name": "testThrowsEmptyContentWhenOnlyNoiseIsVisible",
+          "line": 171
+        },
+        {
+          "name": "testThrowsLoadTimedOutAndReleasesView",
+          "line": 184
+        },
+        {
+          "name": "testTaskCancellationReleasesWebViewAndAllowsReuse",
+          "line": 200
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/WebPDFGeneratorAndImportTests.swift",
+      "class": "WebPDFGeneratorAndImportTests",
+      "methods": [
+        {
+          "name": "testPaginatedA4PDFHasVectorTextAndOutline",
+          "line": 55
+        },
+        {
+          "name": "testContinuousRollProducesTallerThanWideAndSplitsVeryLongContent",
+          "line": 83
+        },
+        {
+          "name": "testNotebookMetadataBackCompatAndRoundTrip",
+          "line": 112
+        },
+        {
+          "name": "testLibraryModelImportWebPDFAndSearchIndexAndCleanup",
+          "line": 129
+        },
+        {
+          "name": "testEndToEndOfflineHTMLToExtractorToPDFToLibraryIndexOutlineAndSourceURL",
+          "line": 176
+        }
+      ]
     }
   ],
   "uiTests": [
@@ -4562,6 +4761,24 @@
         {
           "name": "testLassoShowsHandlesAndMenuForInk",
           "line": 62
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/WebImportUITests.swift",
+      "class": "WebImportUITests",
+      "methods": [
+        {
+          "name": "testWebImportFlowPreviewOptionsAndOpenSourceURL",
+          "line": 41
+        },
+        {
+          "name": "testClipboardBannerShowsAndLaunchesWebImportSheet",
+          "line": 130
+        },
+        {
+          "name": "testOrdinaryNotebookHidesOpenSourceURL",
+          "line": 159
         }
       ]
     }
