@@ -1419,7 +1419,8 @@ struct EditorView: View {
                     onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
                     onInsertPhoto: choosePhoto,
                     onInsertCamera: chooseCamera,
-                    onClearPage: clearCurrentPageInk
+                    onClearPage: clearCurrentPageInk,
+                    onOpenAIWritingAssist: { openAISidebar() }
                 )
             }
         }
@@ -1836,9 +1837,10 @@ struct EditorView: View {
                     } : nil,
                     highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
                     eraserWidth: tools.eraserWidth,
-                    activeStrokeStyle: (tools.mode == .ink && (tools.kind == .ballpoint || tools.kind == .pen))
+                    activeStrokeStyle: (tools.mode == .ink && tools.kind.isWritingFamily)
                         ? settings.penStyleSlots[min(max(0, settings.activePenWidthSlot), settings.penStyleSlots.count - 1)]
-                        : .solid
+                        : .solid,
+                    penParameters: tools.penParameters(for: tools.kind)
                 ) { drawing in
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
                 }

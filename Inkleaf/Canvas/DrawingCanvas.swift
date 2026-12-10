@@ -170,15 +170,24 @@ final class DrawingToolState {
     private(set) var lastSelectedWritingPen: PenKind = .pen
 
     /// 每支笔的高级参数（笔尖锐度、压力、稳定性等），按笔种独立持久化。
-    @ObservationIgnored private var parameters: [PenKind: PenParameters] = PenParameters.defaults
+    private var parameters: [PenKind: PenParameters] = PenParameters.defaults
 
     @ObservationIgnored private let defaults: UserDefaults
+    private static var didResetForLaunch = false
     private static let penSettingsKey = "tools.penSettings"
     private static let penParametersKey = "tools.penParameters"
     private static let lastWritingPenKey = "tools.lastSelectedWritingPen"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        if defaults === UserDefaults.standard,
+           !Self.didResetForLaunch,
+           CommandLine.arguments.contains("-resetSettings") {
+            Self.didResetForLaunch = true
+            defaults.removeObject(forKey: Self.penSettingsKey)
+            defaults.removeObject(forKey: Self.penParametersKey)
+            defaults.removeObject(forKey: Self.lastWritingPenKey)
+        }
         loadSettings()
         loadParameters()
         let writingRaw = defaults.string(forKey: Self.lastWritingPenKey) ?? ""
@@ -613,6 +622,8 @@ struct DrawingCanvas: UIViewRepresentable {
     var eraserWidth: CGFloat = 20
     /// 当前画笔线型（纯色 / 虚线 / 点线）。
     var activeStrokeStyle: InkStrokeStyle = .solid
+    /// 当前笔种的高级参数快照：确保滑块或开关变更时触发 updateUIView 同步 touchObserver。
+    var penParameters: PenParameters = PenParameters()
     let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {

@@ -20,10 +20,10 @@ struct FloatingToolBar: View {
     var onInsertPhoto: (() -> Void)?
     var onInsertCamera: (() -> Void)?
     var onClearPage: (() -> Void)? = nil
+    var onOpenAIWritingAssist: (() -> Void)? = nil
     @Environment(\.self) private var environment
     @State private var showingColors = false
     private var layoutSettings = EditorLayoutSettings.shared
-    private var penUIState = PenPopoverUIState.shared
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
     private var showsLassoControls: Bool { tools.mode == .lasso || tools.mode == .transform }
@@ -42,17 +42,16 @@ struct FloatingToolBar: View {
     private var isMarker: Bool { tools.mode == .ink && tools.kind == .marker }
     private var isPencil: Bool { tools.mode == .ink && tools.kind == .pencil }
     private var isWritingFamily: Bool {
-        tools.mode == .ink && PenPopoverUIState.writingFamilyKinds.contains(tools.kind)
+        tools.mode == .ink && tools.kind.isWritingFamily
     }
-    // MARK: - #148 Backend Binding Hook: Pencil Dedicated Width & Color Slots
     private var widths: [CGFloat] {
         if isMarker { return settings.markerWidthSlots }
-        if isPencil { return penUIState.pencilWidthSlots }
+        if isPencil { return settings.pencilWidthSlots }
         return settings.penWidthSlots
     }
     private var colors: [RecentInkColor] {
         if isMarker { return settings.markerColorSlots }
-        if isPencil { return penUIState.pencilColorSlots }
+        if isPencil { return settings.pencilColorSlots }
         return settings.penColorSlots
     }
     private let widthIDs = ["thin", "medium", "thick"]
@@ -67,7 +66,7 @@ struct FloatingToolBar: View {
         Binding(get: { current.width }, set: { value in
             if let slot {
                 if isMarker { settings.markerWidthSlots[slot] = value }
-                else if isPencil { penUIState.pencilWidthSlots[slot] = value }
+                else if isPencil { settings.pencilWidthSlots[slot] = value }
                 else { settings.penWidthSlots[slot] = value }
             }
             tools.update(width: value, for: tools.kind)
@@ -78,7 +77,7 @@ struct FloatingToolBar: View {
         Binding(get: { colors[slot].color }, set: { color in
             guard let entry = RecentInkColor(color: color) else { return }
             if isMarker { settings.markerColorSlots[slot] = entry }
-            else if isPencil { penUIState.pencilColorSlots[slot] = entry }
+            else if isPencil { settings.pencilColorSlots[slot] = entry }
             else { settings.penColorSlots[slot] = entry }
             tools.update(color: entry.color, for: tools.kind)
             editor = nil
@@ -109,11 +108,16 @@ struct FloatingToolBar: View {
             case .pen:
                 PenPopoverView(
                     kind: tools.kind,
-                    uiState: penUIState,
-                    markerStraightLine: $settings.highlighterStraightLine,
+                    tools: tools,
+                    settings: settings,
                     choosePen: { kind in
-                        penUIState.recordSelectedPen(kind)
                         tools.select(kind)
+                    },
+                    onOpenAIWritingAssist: onOpenAIWritingAssist.map { action in
+                        {
+                            self.editor = nil
+                            action()
+                        }
                     },
                     dismiss: { self.editor = nil }
                 )
@@ -150,11 +154,9 @@ struct FloatingToolBar: View {
         }
         .onAppear {
             controller.toolState = tools
-            penUIState.recordSelectedPen(tools.kind)
         }
         .onChange(of: tools.mode) { editor = nil }
-        .onChange(of: tools.kind) { _, newKind in
-            penUIState.recordSelectedPen(newKind)
+        .onChange(of: tools.kind) { _, _ in
             if editor != .pen { editor = nil }
         }
         .onChange(of: controller.revision) { editor = nil }
@@ -356,7 +358,7 @@ struct FloatingToolBar: View {
     // MARK: 画笔（#149：书写笔族入口 + 标准型铅笔 + 荧光笔）
 
     private var penKindButtons: some View {
-        let writingKind = isWritingFamily ? tools.kind : penUIState.activeWritingPenKind
+        let writingKind = isWritingFamily ? tools.kind : tools.lastSelectedWritingPen
         return HStack(spacing: 3) {
             penCapsuleButton(
                 displayKind: writingKind,
@@ -367,7 +369,7 @@ struct FloatingToolBar: View {
                 if isWritingFamily {
                     editor = editor == .pen ? nil : .pen
                 } else {
-                    tools.select(penUIState.activeWritingPenKind)
+                    tools.select(tools.lastSelectedWritingPen)
                 }
             }
 
@@ -489,7 +491,7 @@ struct FloatingToolBar: View {
     }
 
     private func slotColorName(_ entry: RecentInkColor) -> String {
-        let presets = InkPalette.presets + AppSettings.markerPalette
+        let presets = InkPalette.presets + AppSettings.markerPalette + AppSettings.pencilPalette
         if let named = presets.first(where: { RecentInkColor(color: $0.color).map(entry.matches) == true }) {
             return named.name
         }

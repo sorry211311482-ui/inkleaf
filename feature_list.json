@@ -1750,7 +1750,8 @@
       "强化外层 InkScrollView 与内层 PageZoomScrollView 的多指手势仲裁：内层处于缩放态（zoomScale > 1.01）或正在捏合（isZooming || isZoomBouncing）时外层翻页手势让权，防止真机双指异步落点/抬起误触翻页导致 resetZoomToFit()",
       "将 scrollViewDidEndZooming 中的 onZoomChanged 回传改为异步派发，并避免在 isZooming 活跃帧内突变 contentInset 干扰 UIKit 缩放锚点；补充水平（fitWidth + fitPage + 横版页）与纵向双模式单元测试及模拟器 UI 回归测试"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：InkleafTests 300/300 通过（含 PDFReadingAndJumpHistoryTests 缩放/锚点单测），GhostPullAndNewPageUITests 5/5 通过。"
   },
   {
     "id": 148,
@@ -1762,7 +1763,8 @@
       "PenKind 完整暴露「书写笔族」[.pen, .ballpoint, .brush] 与独立笔具 .pencil、.marker，记住上次选中的书写笔族子类型以便工具栏一键切换",
       "实现 StrokePostProcessor 在落笔结束时对 PKStrokePath 执行可配置的稳定性平滑、压感灵敏度曲线重映射与笔尖收锋/扁平度尺寸调节，并将铅笔「绘制并对齐」开关接入 CanvasTouchObserver.holdStraightenEnabled；编写单元测试验证"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：PenParametersAndStrokeTests 15/15 与全量 InkleafTests 300/300 通过；前后端已完成 DrawingToolState / AppSettings / StrokePostProcessor / CanvasTouchObserver 真实接线。"
   },
   {
     "id": 149,
@@ -1774,7 +1776,8 @@
       "分割线右侧动态切换 3 档笔宽预设与 5 色预设色板 + 虚线圆 + 自定义色按钮（书写笔线条图标、铅笔石墨颗粒条、荧光笔实心圆点），将直线绘制收敛至荧光笔 Popover 内",
       "保持既有 accessibilityIdentifier 兼容或同步更新 UI 测试，确保 FloatingToolBarUITests 与 GoodNotesThreeTierBarUITests 全部通过"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：FloatingToolBarUITests 3/3、GoodNotesThreeTierBarUITests 5/5、PenSlotsAndEraserUITests 8/8 全部通过。"
   },
   {
     "id": 150,
@@ -1787,7 +1790,8 @@
       "荧光笔 Popover 展示标题「荧光笔」、画笔稳定性(%)滑块及「设置」分组（减少滞后 Switch、直线绘制 Switch、断开 Apple Pencil）",
       "全部 5 种 Popover 在深浅色模式下均以高对比度暗色浮层呈现，补充 UI 测试并附截图验收"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：PenSlotsAndEraserUITests/testFiveGoodNotesPenPopoversAndDynamicSlots 通过，5 种笔具 Popover 与实时 S 型预览曲线均直连后端参数。"
   },
   {
     "id": 151,
@@ -1799,6 +1803,7 @@
       "铅笔与荧光笔底部「断开 Apple Pencil」点击后给出清晰反馈或切换手指书写模式/引导至蓝牙设置",
       "单元测试与 UI 测试覆盖所有二级入口导航与开关持久化"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：PenParametersAndStrokeTests 新增 3 项 #151 单测与 PenSlotsAndEraserUITests/testPenSettingsSubsheetsAndApplePencilControls 通过，覆盖全部二级设置页、工具盘捷径持久化与断开 Apple Pencil 切换手指书写。"
   }
 ]

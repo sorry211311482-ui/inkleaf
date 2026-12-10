@@ -282,7 +282,7 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         // 4. 切到标准型铅笔 + 独立笔宽槽位 + Popover
         app.buttons["tool.pencil"].tap()
         XCTAssertTrue(app.buttons["tool.pencil"].isSelected)
-        for (slot, width) in [("thin", "2 pt"), ("medium", "4.5 pt"), ("thick", "8 pt")] {
+        for (slot, width) in [("thin", "1.5 pt"), ("medium", "3 pt"), ("thick", "5 pt")] {
             let value = app.buttons["tool.quickWidth." + slot].value as? String
             XCTAssertTrue(value?.hasSuffix(width) == true, "铅笔槽位 \(slot) 应为 \(width)，实际 \(value ?? "nil")")
         }
@@ -311,6 +311,77 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         XCTAssertTrue(app.switches["tool.highlighter.straightLine"].exists)
         XCTAssertTrue(app.buttons["penPopover.row.disconnectPencil"].exists)
         saveAcceptanceScreenshot(named: "08_popover_highlighter")
+        app.buttons["penPopover.close"].tap()
+    }
+
+    // MARK: - #151 笔具「设置」分组二级页面与 Apple Pencil 快捷能力
+
+    func testPenSettingsSubsheetsAndApplePencilControls() {
+        let app = openEditor()
+
+        // 1. 钢笔：笔设置 > / 写作辅助 > / 数学助手 >
+        app.buttons["tool.pen"].tap()
+        XCTAssertTrue(app.staticTexts["penPopover.title"].waitForExistence(timeout: 3))
+
+        app.buttons["penPopover.row.penSettings"].tap()
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "笔设置")
+        XCTAssertTrue(app.switches["penPopover.sub.fingerDrawing"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["penPopover.sub.doubleTap"].exists)
+        XCTAssertTrue(app.buttons["penPopover.sub.squeeze"].exists)
+        XCTAssertTrue(app.switches["penPopover.sub.quickStabilization"].exists)
+        app.buttons["penPopover.back"].tap()
+
+        app.buttons["penPopover.row.writingAids"].tap()
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "写作辅助")
+        let spellSwitch = app.switches["penPopover.sub.spellCheck"]
+        XCTAssertTrue(spellSwitch.waitForExistence(timeout: 3))
+        XCTAssertEqual(spellSwitch.value as? String, "已开启")
+        spellSwitch.tap()
+        XCTAssertEqual(spellSwitch.value as? String, "已关闭")
+        XCTAssertTrue(app.buttons["penPopover.sub.openAIWriting"].exists)
+        app.buttons["penPopover.back"].tap()
+
+        app.buttons["penPopover.row.mathAssist"].tap()
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "数学助手")
+        let mathSwitch = app.switches["penPopover.sub.mathAssist"]
+        XCTAssertTrue(mathSwitch.waitForExistence(timeout: 3))
+        XCTAssertEqual(mathSwitch.value as? String, "已关闭")
+        mathSwitch.tap()
+        XCTAssertEqual(mathSwitch.value as? String, "已开启")
+        app.buttons["penPopover.back"].tap()
+
+        // 2. 圆珠笔：工具盘捷径（实验功能）持久化切换
+        app.buttons["penPopover.type.ballpoint"].tap()
+        app.buttons["penPopover.row.hoverShortcut"].tap()
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "工具盘捷径")
+        let shortcutSwitch = app.switches["penPopover.sub.hoverShortcut"]
+        XCTAssertTrue(shortcutSwitch.waitForExistence(timeout: 3))
+        XCTAssertEqual(shortcutSwitch.value as? String, "已关闭")
+        shortcutSwitch.tap()
+        XCTAssertEqual(shortcutSwitch.value as? String, "已开启")
+        app.buttons["penPopover.back"].tap()
+        app.buttons["penPopover.close"].tap()
+
+        // 3. 标准型铅笔：绘制并对齐 > 与 断开 Apple Pencil
+        app.buttons["tool.pencil"].tap()
+        app.buttons["tool.pencil"].tap()
+        XCTAssertTrue(app.buttons["penPopover.row.drawAndHold"].waitForExistence(timeout: 3))
+        app.buttons["penPopover.row.drawAndHold"].tap()
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "绘制并对齐")
+        let drawHoldSwitch = app.switches["penPopover.sub.drawAndHold"]
+        XCTAssertTrue(drawHoldSwitch.waitForExistence(timeout: 3))
+        XCTAssertEqual(drawHoldSwitch.value as? String, "已开启")
+        drawHoldSwitch.tap()
+        XCTAssertEqual(drawHoldSwitch.value as? String, "已关闭")
+        app.buttons["penPopover.back"].tap()
+
+        let disconnectBtn = app.buttons["penPopover.row.disconnectPencil"]
+        XCTAssertTrue(disconnectBtn.waitForExistence(timeout: 3))
+        disconnectBtn.tap()
+        XCTAssertTrue(app.buttons["penPopover.row.openBluetoothSettings"].waitForExistence(timeout: 3),
+                      "断开 Apple Pencil 后应给出手指书写反馈与蓝牙设置入口")
+        disconnectBtn.tap()
+        XCTAssertFalse(app.buttons["penPopover.row.openBluetoothSettings"].exists)
         app.buttons["penPopover.close"].tap()
     }
 }

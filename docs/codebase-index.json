@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "d653c1a491b3b23c1a49567736ea7c5c4d9167ab",
-  "codeBaselineShort": "d653c1a",
-  "branch": "sorry211311482-ui/opencode-pen-engine-148",
+  "codeBaselineCommit": "77d0b03b57f78063c085cecd380f89cfcc33530d",
+  "codeBaselineShort": "77d0b03",
+  "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
     "InkleafTests",
@@ -10,12 +10,12 @@
     "project.yml"
   ],
   "stats": {
-    "sourceFiles": 84,
-    "sourceLines": 34324,
+    "sourceFiles": 88,
+    "sourceLines": 36033,
     "unitTestFiles": 33,
-    "unitTestMethods": 295,
+    "unitTestMethods": 301,
     "uiTestFiles": 25,
-    "uiTestMethods": 126
+    "uiTestMethods": 129
   },
   "hotPaths": [
     {
@@ -71,11 +71,11 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1936
+              "line": 1938
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 1975
+              "line": 1977
             },
             {
               "label": "handlePDFTextAIAction",
@@ -161,23 +161,23 @@
           "symbols": [
             {
               "label": "HorizontalPageZoomContainer",
-              "line": 45
+              "line": 52
             },
             {
               "label": "EditorViewport.Controller",
-              "line": 614
+              "line": 631
             },
             {
               "label": "handleHorizontalUserScroll",
-              "line": 1112
+              "line": 1196
             },
             {
               "label": "scrollViewDidEndDecelerating",
-              "line": 1190
+              "line": 1285
             },
             {
               "label": "reportVisiblePage",
-              "line": 1551
+              "line": 1649
             }
           ]
         },
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1621
+              "line": 1622
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1526
+              "line": 1527
             }
           ]
         },
@@ -351,11 +351,11 @@
             },
             {
               "label": "PencilHoverPreviewPolicy",
-              "line": 567
+              "line": 577
             },
             {
               "label": "DrawingCanvas",
-              "line": 586
+              "line": 596
             }
           ]
         },
@@ -799,7 +799,7 @@
     "Canvas": [
       {
         "file": "Inkleaf/Canvas/CanvasController.swift",
-        "lines": 448,
+        "lines": 491,
         "types": [
           {
             "kind": "class",
@@ -871,7 +871,7 @@
       },
       {
         "file": "Inkleaf/Canvas/DrawingCanvas.swift",
-        "lines": 1415,
+        "lines": 1427,
         "types": [
           {
             "kind": "enum",
@@ -911,52 +911,52 @@
           {
             "kind": "class",
             "name": "CanvasViewport",
-            "line": 346
+            "line": 355
           },
           {
             "kind": "enum",
             "name": "HighlighterEraser",
-            "line": 385
-          },
-          {
-            "kind": "enum",
-            "name": "StraightInkStroke",
             "line": 395
           },
           {
             "kind": "enum",
+            "name": "StraightInkStroke",
+            "line": 405
+          },
+          {
+            "kind": "enum",
             "name": "HighlighterLine",
-            "line": 474
+            "line": 484
           },
           {
             "kind": "enum",
             "name": "DashedInkStroke",
-            "line": 495
+            "line": 505
           },
           {
             "kind": "enum",
             "name": "PencilHoverPreviewPolicy",
-            "line": 567
+            "line": 577
           },
           {
             "kind": "struct",
             "name": "DrawingCanvas",
-            "line": 586
+            "line": 596
           },
           {
             "kind": "class",
             "name": "PageCanvasView",
-            "line": 731
+            "line": 743
           },
           {
             "kind": "class",
             "name": "PageDrawingView",
-            "line": 742
+            "line": 754
           },
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 949
+            "line": 961
           }
         ]
       },
@@ -1155,7 +1155,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3024,
+        "lines": 3026,
         "types": [
           {
             "kind": "struct",
@@ -1180,58 +1180,58 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2527
+            "line": 2529
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2882
+            "line": 2884
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 2937
+            "line": 2939
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 2947
+            "line": 2949
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 2964
+            "line": 2966
           }
         ]
       },
       {
         "file": "Inkleaf/Editor/EditorViewport.swift",
-        "lines": 1744,
+        "lines": 1910,
         "types": [
           {
             "kind": "enum",
             "name": "PullToAddPageMetrics",
-            "line": 12
+            "line": 19
           },
           {
             "kind": "struct",
             "name": "HorizontalPageZoomContainer",
-            "line": 45
+            "line": 52
           },
           {
             "kind": "class",
             "name": "Controller",
-            "line": 82
+            "line": 89
           },
           {
             "kind": "struct",
             "name": "EditorViewport",
-            "line": 553
+            "line": 570
           },
           {
             "kind": "class",
             "name": "Controller",
-            "line": 614
+            "line": 631
           }
         ]
       },
@@ -1253,7 +1253,7 @@
       },
       {
         "file": "Inkleaf/Editor/FloatingToolBar.swift",
-        "lines": 1053,
+        "lines": 1108,
         "types": [
           {
             "kind": "struct",
@@ -1373,6 +1373,65 @@
         ]
       },
       {
+        "file": "Inkleaf/Editor/PenPopoverView.swift",
+        "lines": 549,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PenPopoverView",
+            "line": 6
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/PenPreviewCurveView.swift",
+        "lines": 276,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PenPreviewCurveView",
+            "line": 10
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/PenSettingsSubsheets.swift",
+        "lines": 343,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "PenPopoverSubPage",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "PenSettingsSubsheetView",
+            "line": 24
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Editor/PenStrokeGlyphs.swift",
+        "lines": 238,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PenWidthSlotGlyph",
+            "line": 7
+          },
+          {
+            "kind": "struct",
+            "name": "PencilGraphiteStrokeGlyph",
+            "line": 71
+          },
+          {
+            "kind": "struct",
+            "name": "PenPopoverTypeIcon",
+            "line": 133
+          }
+        ]
+      },
+      {
         "file": "Inkleaf/Editor/PencilSqueezePalette.swift",
         "lines": 203,
         "types": [
@@ -1390,7 +1449,7 @@
       },
       {
         "file": "Inkleaf/Editor/ReadingNavigationState.swift",
-        "lines": 373,
+        "lines": 379,
         "types": [
           {
             "kind": "struct",
@@ -1400,32 +1459,32 @@
           {
             "kind": "struct",
             "name": "ViewportRestoreRequest",
-            "line": 47
+            "line": 53
           },
           {
             "kind": "struct",
             "name": "PDFJumpHistory",
-            "line": 68
+            "line": 74
           },
           {
             "kind": "enum",
             "name": "EditorCanvasMetrics",
-            "line": 124
+            "line": 130
           },
           {
             "kind": "enum",
             "name": "ViewportPositionMath",
-            "line": 139
+            "line": 145
           },
           {
             "kind": "protocol",
             "name": "ReadingPositionReadable",
-            "line": 298
+            "line": 304
           },
           {
             "kind": "class",
             "name": "EditorViewportPositionBridge",
-            "line": 310
+            "line": 316
           }
         ]
       },
@@ -1462,7 +1521,7 @@
       },
       {
         "file": "Inkleaf/Editor/ToolSlotPopoverView.swift",
-        "lines": 411,
+        "lines": 430,
         "types": [
           {
             "kind": "struct",
@@ -1472,17 +1531,17 @@
           {
             "kind": "struct",
             "name": "ToolSlotPopoverView",
-            "line": 171
+            "line": 190
           },
           {
             "kind": "enum",
             "name": "Content",
-            "line": 172
+            "line": 191
           },
           {
             "kind": "struct",
             "name": "StrokeStylePreviewGlyph",
-            "line": 366
+            "line": 385
           }
         ]
       }
@@ -3215,59 +3274,71 @@
         },
         {
           "name": "testHorizontalPositionMathRoundTripAndBoundaryClamping",
-          "line": 51
+          "line": 54
         },
         {
           "name": "testVerticalPositionMathMultiPageRoundTripAndRotationClamping",
-          "line": 115
+          "line": 118
         },
         {
           "name": "testOpenNotebookTabsStoresIndependentReadingPositionsAndCleansUpOnCloseAndSync",
-          "line": 170
+          "line": 173
         },
         {
           "name": "testEditorRouteExplicitTargetAppliesOnlyBeforeFirstTabSwitch",
-          "line": 212
+          "line": 215
         },
         {
           "name": "testPDFJumpHistoryMultiLevelLIFOAndPerTabIsolation",
-          "line": 237
+          "line": 240
         },
         {
           "name": "testPDFJumpHistorySkipsDeletedPagesSafelyAndCapsSize",
-          "line": 266
+          "line": 269
         },
         {
           "name": "testViewportPositionBridgePrefersPendingRestoreAndSurvivesDetachedTeardown",
-          "line": 305
+          "line": 308
         },
         {
           "name": "testHorizontalZoomedPageHitTestFindsPKCanvasViewAfterPanAndRestore",
-          "line": 346
+          "line": 349
         },
         {
           "name": "testLandscapeFitWidthPinchSettlesAndRestoresWithoutPencilKitZoomGestures",
-          "line": 441
+          "line": 444
+        },
+        {
+          "name": "testHorizontalFitPageAndLandscapeKeepReleasedZoomAndAnchorAfterHostUpdate",
+          "line": 556
         },
         {
           "name": "testLandscapeVerticalViewportRetainsSubHundredPercentAndCentersDocument",
-          "line": 552
+          "line": 612
+        },
+        {
+          "name": "testVerticalShortPageZoomSurvivesRootViewUpdate",
+          "line": 655
+        },
+        {
+          "name": "testHorizontalPagerYieldsToActiveInnerZoomAndResumesAtFit",
+          "line": 721
         },
         {
           "name": "testVerticalViewportSidebarResizeAndLastPageJumpKeepTargetPage",
-          "line": 594
+          "line": 760
         },
         {
           "name": "testVerticalSamePagePDFJumpRecordsOriginWhenViewportWillScroll",
-          "line": 694
+          "line": 860
         },
         {
           "name": "testVisiblePagePrefersContainingTallPageOverCloserShortNeighborMidpoint",
-          "line": 750
+          "line": 916
         },
         {
           "name": "testClearedRestoreRequestIsNotAppliedAfterSwitchingTargetPage",
-          "line": 788
+          "line": 954
         }
       ]
     },
@@ -3476,28 +3547,40 @@
           "line": 83
         },
         {
-          "name": "testStabilizationReducesJitterAndKeepsEndpoints",
+          "name": "testWritingAssistAndMathAssistSettingsPersist",
           "line": 105
         },
         {
+          "name": "testDisconnectApplePencilEnablesFingerDrawingAndRestoresOnReconnect",
+          "line": 122
+        },
+        {
+          "name": "testPencilDrawAndHoldAndMarkerParametersPersist",
+          "line": 141
+        },
+        {
+          "name": "testStabilizationReducesJitterAndKeepsEndpoints",
+          "line": 165
+        },
+        {
           "name": "testPressureSensitivityWidensDynamicRange",
-          "line": 118
+          "line": 178
         },
         {
           "name": "testTipFlatnessAndSharpnessReshapeNib",
-          "line": 134
+          "line": 194
         },
         {
           "name": "testReducedLagDropsDuplicatePointsAndKeepsEndpoints",
-          "line": 146
+          "line": 206
         },
         {
           "name": "testProcessedReturnsNilWhenParametersAreNeutral",
-          "line": 160
+          "line": 220
         },
         {
           "name": "testProcessedAppliesPenPipelineAndKeepsEndpoints",
-          "line": 166
+          "line": 226
         }
       ]
     },
@@ -3841,7 +3924,7 @@
         },
         {
           "name": "testInlineQuickWidthsAndQuickRedColorWithoutPalette",
-          "line": 179
+          "line": 182
         }
       ]
     },
@@ -3851,19 +3934,23 @@
       "methods": [
         {
           "name": "testPullShowsGhostPageAndAddsPageUntilDisabled",
-          "line": 115
+          "line": 116
         },
         {
           "name": "testNewPagePopoverInsertsBeforeCurrentPage",
-          "line": 171
+          "line": 172
         },
         {
-          "name": "testHorizontalPinchNeverShrinksBelowHundredPercentAndKeepsPageCentered",
-          "line": 215
+          "name": "testHorizontalFitPagePinchSettlesBelowHundredPercentAndKeepsPageCentered",
+          "line": 228
         },
         {
           "name": "testLandscapeFitWidthPinchKeepsReducedZoomAfterRelease",
-          "line": 248
+          "line": 267
+        },
+        {
+          "name": "testVerticalPinchKeepsReducedAndEnlargedZoomAfterRelease",
+          "line": 289
         }
       ]
     },
@@ -4295,15 +4382,23 @@
         },
         {
           "name": "testStraightenedMarkerCanUndoAndRedoInOneStep",
-          "line": 74
+          "line": 81
         },
         {
           "name": "testEraserReturnsToPenOnLift",
-          "line": 111
+          "line": 121
         },
         {
           "name": "testBlackInkIsVisibleInDarkModeAndAllFourPensAreClearlyShown",
-          "line": 129
+          "line": 139
+        },
+        {
+          "name": "testFiveGoodNotesPenPopoversAndDynamicSlots",
+          "line": 241
+        },
+        {
+          "name": "testPenSettingsSubsheetsAndApplePencilControls",
+          "line": 319
         }
       ]
     },

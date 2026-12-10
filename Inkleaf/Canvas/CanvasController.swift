@@ -326,6 +326,28 @@ final class AppSettings {
                          forKey: "settings.toolbarShortcutExperimentalEnabled")
         }
     }
+    /// 写作辅助：拼写与书写辅助开关（Feature #151）。
+    var writingAssistSpellCheckEnabled: Bool {
+        didSet {
+            defaults.set(writingAssistSpellCheckEnabled,
+                         forKey: "settings.writingAssistSpellCheck")
+        }
+    }
+    /// 数学助手：手写数学识别与公式辅助开关（Feature #151）。
+    var mathAssistEnabled: Bool {
+        didSet {
+            defaults.set(mathAssistEnabled,
+                         forKey: "settings.mathAssistEnabled")
+        }
+    }
+    /// 临时断开 Apple Pencil 并切换至手指书写模式（Feature #151）。
+    var applePencilDisconnected: Bool {
+        didSet {
+            defaults.set(applePencilDisconnected,
+                         forKey: "settings.applePencilDisconnected")
+        }
+    }
+    @ObservationIgnored private var fingerDrawingBeforeDisconnect: Bool?
     var shapeAutoFill: Bool {
         didSet { defaults.set(shapeAutoFill, forKey: "settings.shapeAutoFill") }
     }
@@ -391,6 +413,12 @@ final class AppSettings {
         pencilColorSlots = slots("pencilColorSlots", fallback: Self.pencilPalette.compactMap { RecentInkColor(color: $0.1) })
         toolbarShortcutExperimentalEnabled =
             defaults.object(forKey: "settings.toolbarShortcutExperimentalEnabled") as? Bool ?? false
+        writingAssistSpellCheckEnabled =
+            defaults.object(forKey: "settings.writingAssistSpellCheck") as? Bool ?? true
+        mathAssistEnabled =
+            defaults.object(forKey: "settings.mathAssistEnabled") as? Bool ?? false
+        applePencilDisconnected =
+            defaults.object(forKey: "settings.applePencilDisconnected") as? Bool ?? false
         shapeAutoFill = defaults.object(forKey: "settings.shapeAutoFill") as? Bool ?? false
         lassoFilterHandwriting = defaults.object(forKey: "settings.lassoFilterHandwriting") as? Bool ?? true
         lassoFilterText = defaults.object(forKey: "settings.lassoFilterText") as? Bool ?? true
@@ -444,5 +472,20 @@ final class AppSettings {
 
     func removeFavoritePen(_ id: UUID) {
         favoritePens.removeAll { $0.id == id }
+    }
+
+    /// 切换 Apple Pencil 连接状态：断开时自动启用手指书写，重连时恢复断开前的手指书写偏好。
+    func toggleApplePencilConnection() {
+        if applePencilDisconnected {
+            applePencilDisconnected = false
+            if let previous = fingerDrawingBeforeDisconnect {
+                fingerDrawingEnabled = previous
+                fingerDrawingBeforeDisconnect = nil
+            }
+        } else {
+            fingerDrawingBeforeDisconnect = fingerDrawingEnabled
+            applePencilDisconnected = true
+            fingerDrawingEnabled = true
+        }
     }
 }

@@ -100,6 +100,66 @@ final class PenParametersAndStrokeTests: XCTestCase {
         XCTAssertTrue(loaded.toolbarShortcutExperimentalEnabled)
     }
 
+    // MARK: - Feature #151 二级设置与 Apple Pencil 快捷能力
+
+    func testWritingAssistAndMathAssistSettingsPersist() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertTrue(settings.writingAssistSpellCheckEnabled)
+        XCTAssertFalse(settings.mathAssistEnabled)
+        XCTAssertFalse(settings.toolbarShortcutExperimentalEnabled)
+
+        settings.writingAssistSpellCheckEnabled = false
+        settings.mathAssistEnabled = true
+        settings.toolbarShortcutExperimentalEnabled = true
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertFalse(reloaded.writingAssistSpellCheckEnabled)
+        XCTAssertTrue(reloaded.mathAssistEnabled)
+        XCTAssertTrue(reloaded.toolbarShortcutExperimentalEnabled)
+    }
+
+    func testDisconnectApplePencilEnablesFingerDrawingAndRestoresOnReconnect() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settings = AppSettings(defaults: defaults)
+        settings.fingerDrawingEnabled = false
+        XCTAssertFalse(settings.applePencilDisconnected)
+
+        settings.toggleApplePencilConnection()
+        XCTAssertTrue(settings.applePencilDisconnected)
+        XCTAssertTrue(settings.fingerDrawingEnabled, "断开 Apple Pencil 后应自动启用手指书写")
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertTrue(reloaded.applePencilDisconnected)
+        XCTAssertTrue(reloaded.fingerDrawingEnabled)
+
+        settings.toggleApplePencilConnection()
+        XCTAssertFalse(settings.applePencilDisconnected)
+        XCTAssertFalse(settings.fingerDrawingEnabled, "重新连接后应恢复断开前的手指书写设置")
+    }
+
+    func testPencilDrawAndHoldAndMarkerParametersPersist() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let tools = DrawingToolState(defaults: defaults)
+        XCTAssertTrue(tools.penParameters(for: .pencil).drawAndHoldEnabled)
+        XCTAssertTrue(tools.penParameters(for: .pencil).reduceLag)
+
+        tools.updateParameters(for: .pencil) {
+            $0.drawAndHoldEnabled = false
+            $0.reduceLag = false
+        }
+        tools.updateParameters(for: .marker) {
+            $0.stabilization = 0.6
+            $0.straightLineEnabled = false
+        }
+
+        let reloaded = DrawingToolState(defaults: defaults)
+        XCTAssertFalse(reloaded.penParameters(for: .pencil).drawAndHoldEnabled)
+        XCTAssertFalse(reloaded.penParameters(for: .pencil).reduceLag)
+        XCTAssertEqual(reloaded.penParameters(for: .marker).stabilization, 0.6, accuracy: 0.0001)
+        XCTAssertFalse(reloaded.penParameters(for: .marker).straightLineEnabled)
+    }
+
     // MARK: - 笔触后处理
 
     func testStabilizationReducesJitterAndKeepsEndpoints() {
