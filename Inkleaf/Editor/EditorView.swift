@@ -55,6 +55,7 @@ struct EditorView: View {
     private let initialSearchPageID: UUID?
     var onBackToLibrary: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(OpenNotebookTabs.self) private var openTabs
     @Environment(LibraryModel.self) private var library
@@ -883,6 +884,15 @@ struct EditorView: View {
         return index + 1
     }
 
+    // MARK: - #157 sourceURL Wiring Hook
+    /// Wave 2 合入 #157 后，替换为 `notebook.sourceURL`。
+    private var resolvedSourceURL: URL? {
+        if let registered = WebImportSourceURLHook.url(for: notebook.id) {
+            return registered
+        }
+        return WebImportSourceURLHook.testSourceURLOverride()
+    }
+
     @ViewBuilder
     private var moreMenuContent: some View {
         if let pageID = currentMorePageID, let index = model.index(of: pageID) {
@@ -892,6 +902,12 @@ struct EditorView: View {
                 pageNumber: index + 1,
                 pageCount: model.pages.count,
                 settings: settings,
+                sourceURL: resolvedSourceURL,
+                onOpenSourceURL: { url in
+                    closeMoreMenuThen {
+                        openURL(url)
+                    }
+                },
                 onToggleBookmark: { model.toggleBookmark(pageID) },
                 onDuplicatePage: {
                     guard !isReadOnlyMode else { return }

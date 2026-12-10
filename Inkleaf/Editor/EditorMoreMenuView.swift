@@ -11,6 +11,8 @@ struct EditorMoreMenuView: View {
     let pageNumber: Int
     let pageCount: Int
     let settings: AppSettings
+    var sourceURL: URL? = nil
+    var onOpenSourceURL: ((URL) -> Void)? = nil
 
     var onToggleBookmark: () -> Void
     var onDuplicatePage: () -> Void
@@ -87,6 +89,17 @@ struct EditorMoreMenuView: View {
 
     private var quickActions: some View {
         group {
+            if let sourceURL {
+                menuRow(
+                    title: "打开原网页",
+                    icon: "safari",
+                    identifier: "editor.more.openSourceURL",
+                    trailing: sourceURL.host() ?? sourceURL.absoluteString,
+                    trailingChevron: true,
+                    action: { onOpenSourceURL?(sourceURL) }
+                )
+                divider
+            }
             menuRow(title: isBookmarked ? "移除书签" : "添加到书签",
                     icon: isBookmarked ? "bookmark.fill" : "bookmark",
                     identifier: "editor.more.bookmark",

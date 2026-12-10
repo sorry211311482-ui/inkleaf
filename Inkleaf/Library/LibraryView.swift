@@ -8,6 +8,7 @@ struct LibraryView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.openNotebookInEditor) private var openNotebookInEditor
+    @Environment(\.scenePhase) private var scenePhase
     /// 当前文件夹；nil 表示根目录。
     var folderID: UUID? = nil
     var isFavoritesScope: Bool = false
@@ -27,6 +28,11 @@ struct LibraryView: View {
     @State private var showingSettings = false
     @State private var showingTrash = false
     @State private var showingImporter = false
+    @State private var showingWebImport = false
+    @State private var webImportAutoReadClipboard = false
+    @State private var showingClipboardBanner = false
+    @State private var clipboardBannerChangeCount: Int = Int.min
+    @State private var dismissedClipboardChangeCount: Int? = nil
     @State private var importFailed = false
     @State private var sidebarSection: LibrarySidebarSection = .documents
     @AppStorage("library.listView") private var isListView = false
@@ -151,6 +157,23 @@ struct LibraryView: View {
                 }
             }
         }
+        .sheet(isPresented: $showingWebImport) {
+            WebImportSheetView(
+                autoReadClipboard: webImportAutoReadClipboard,
+                folderID: folderID
+            ) { imported in
+                openNotebookInEditor(imported)
+            }
+        }
+        .task {
+            await refreshClipboardBanner()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active else { return }
+            Task {
+                await refreshClipboardBanner()
+            }
+        }
         .photosPicker(
             isPresented: $showingPhotoNotebookPicker,
             selection: $selectedPhotoNotebookItems,
@@ -246,6 +269,10 @@ struct LibraryView: View {
                 },
                 onScanDocument: { showingScanner = true },
                 onPhotoNotebook: { showingPhotoNotebookPicker = true },
+                onImportWebpage: {
+                    webImportAutoReadClipboard = false
+                    showingWebImport = true
+                },
                 onImport: { showingImporter = true }
             )
         }
@@ -412,7 +439,42 @@ struct LibraryView: View {
     private var shelfContent: some View {
         VStack(spacing: 0) {
             shelfHeader
+            if showingClipboardBanner, !isFavoritesContent, !isTrashContent {
+                ClipboardURLBannerView(
+                    onImport: {
+                        dismissedClipboardChangeCount = clipboardBannerChangeCount
+                        showingClipboardBanner = false
+                        webImportAutoReadClipboard = true
+                        showingWebImport = true
+                    },
+                    onDismiss: {
+                        dismissedClipboardChangeCount = clipboardBannerChangeCount
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showingClipboardBanner = false
+                        }
+                    }
+                )
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
             scrollableShelf
+        }
+    }
+
+    private func refreshClipboardBanner() async {
+        guard !isFavoritesContent, !isTrashContent else {
+            showingClipboardBanner = false
+            return
+        }
+        let result = await ClipboardURLDetector.detectProbableWebURL()
+        if result.hasWebURL, dismissedClipboardChangeCount != result.changeCount {
+            clipboardBannerChangeCount = result.changeCount
+            withAnimation(.easeOut(duration: 0.2)) {
+                showingClipboardBanner = true
+            }
+        } else if !result.hasWebURL {
+            showingClipboardBanner = false
         }
     }
 

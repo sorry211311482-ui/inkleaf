@@ -14,6 +14,7 @@ struct LibraryNewMenuPopover: View {
     var onCreateFolder: () -> Void
     var onScanDocument: (() -> Void)? = nil
     var onPhotoNotebook: (() -> Void)? = nil
+    var onImportWebpage: (() -> Void)? = nil
     var onImport: () -> Void
 
     var body: some View {
@@ -112,6 +113,19 @@ struct LibraryNewMenuPopover: View {
                         badge: nil,
                         identifier: "library.newMenu.photoNotebook",
                         action: onPhotoNotebook
+                    )
+                    rowDivider
+                }
+
+                if let onImportWebpage {
+                    row(
+                        title: "从网页导入",
+                        subtitle: "粘贴链接排版为矢量 PDF 与目录笔记",
+                        icon: "globe",
+                        tint: Color(red: 0.16, green: 0.52, blue: 0.94),
+                        badge: nil,
+                        identifier: "library.newMenu.importWebpage",
+                        action: onImportWebpage
                     )
                     rowDivider
                 }
