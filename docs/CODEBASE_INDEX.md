@@ -4,7 +4,7 @@
 
 ## 1. Git 基线与刷新方式
 
-- **代码基线提交**：`102920d436294ca8bb16ab5bd2461c188f447e2f`（短哈希 `102920d`，分支 `sorry211311482-ui/指挥分支`）
+- **代码基线提交**：`2feaee0ea467e843a64472a9e31b6a7525126b43`（短哈希 `2feaee0`，分支 `sorry211311482-ui/指挥分支`）
 - **覆盖范围**：`Inkleaf/`（96 文件 / 39234 行）、`InkleafTests/`（35 文件 / 324 用例）、`InkleafUITests/`（26 文件 / 135 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
