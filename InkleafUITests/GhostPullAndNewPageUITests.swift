@@ -6,12 +6,13 @@ final class GhostPullAndNewPageUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launchApp(pageFitMode: String = "fitWidth", pdfPages: Int? = nil) -> XCUIApplication {
+    private func launchApp(pageFitMode: String = "fitWidth", pdfPages: Int? = nil,
+                           scrollDirection: String = "horizontal") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-resetLibrary",
             "-settings.fingerDrawing", "NO",
-            "-settings.scrollDirection", "horizontal",
+            "-settings.scrollDirection", scrollDirection,
             "-settings.pageFitMode", pageFitMode,
             "-settings.pullToAddPage", "YES"
         ]
@@ -212,13 +213,23 @@ final class GhostPullAndNewPageUITests: XCTestCase {
                        "缩放应停在 \(range)，实际 \(zoomText.label)")
     }
 
-    func testHorizontalPinchNeverShrinksBelowHundredPercentAndKeepsPageCentered() throws {
-        let app = launchApp(pageFitMode: "fitPage", pdfPages: 2)
-        openNotebook(named: "PDF 性能测试 2 页", in: app)
-        // 阅读模式没有悬浮工具栏，整页可以在完整视口内上下对称居中。
+    private func enterReadingMode(in app: XCUIApplication) {
         let readOnly = app.buttons["editor.readOnlyToggle"]
         XCTAssertTrue(readOnly.waitForExistence(timeout: 5))
         if !readOnly.isSelected { readOnly.tap() }
+    }
+
+    private func spreadPinch(in viewport: XCUIElement) {
+        // XCTest starts a spread with the touch points only a few points apart.
+        // A larger synthetic spread gets past UIKit's recognition slop.
+        viewport.pinch(withScale: 8, velocity: 6)
+    }
+
+    func testHorizontalFitPagePinchSettlesBelowHundredPercentAndKeepsPageCentered() throws {
+        let app = launchApp(pageFitMode: "fitPage", pdfPages: 2)
+        openNotebook(named: "PDF 性能测试 2 页", in: app)
+        // 阅读模式没有悬浮工具栏，整页可以在完整视口内上下对称居中。
+        enterReadingMode(in: app)
 
         let viewport = app.scrollViews["editor.viewport"]
         let zoomText = app.staticTexts["editor.zoom"]
@@ -228,21 +239,29 @@ final class GhostPullAndNewPageUITests: XCTestCase {
         XCTAssertTrue(waitForPageCount("第 2 页，共 2 页", in: app))
         XCTAssertTrue(page2.waitForExistence(timeout: 5))
 
-        // 1. 双指捏合尝试缩到 100% 以下：弹性回弹后锁定 100%，绝不可变成 50% 双页并排，且保持正中。
-        viewport.pinch(withScale: 0.45, velocity: -3)
         waitForZoom(zoomText, in: 100...100)
-        XCTAssertFalse(app.descendants(matching: .any)["editor.page.1"].isHittable && page2.frame.width < viewport.frame.width * 0.4,
-                       "捏合缩小时不应把多页同时缩成小纸片并排")
-        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6, "100% 下当前页应水平居中")
-        XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6, "100% 下当前页应垂直居中")
+        let initialPageWidth = page2.frame.width
+        viewport.pinch(withScale: 0.65, velocity: -2)
+        waitForZoom(zoomText, in: 55...85)
+        XCTAssertLessThan(page2.frame.width, initialPageWidth * 0.9)
+        XCTAssertFalse(app.descendants(matching: .any)["editor.page.1"].isHittable,
+                       "缩小的是当前纸面，不是整个分页器")
+        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6)
+        XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6)
 
-        // 2. 双指张开放大：围绕当前单页丝滑放大，且捏合缩回后弹性归位到 100% 正中。
-        viewport.pinch(withScale: 2.4, velocity: 3)
+        // 只有低于真正的下限才回弹。
+        viewport.pinch(withScale: 0.45, velocity: -3)
+        waitForZoom(zoomText, in: 50...50)
+        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6)
+        XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6)
+
+        // 放大后单指横拖只能平移纸面，不应翻到上一页或将倍率重置成 100%。
+        spreadPinch(in: viewport)
         waitForZoom(zoomText, in: 101...400)
-        viewport.pinch(withScale: 0.25, velocity: -4)
-        waitForZoom(zoomText, in: 100...100)
-        XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6, "缩回 100% 后不应停在半页偏移处")
-        XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6, "缩回 100% 后应回到垂直正中")
+        let enlarged = try XCTUnwrap(zoomPercent(zoomText))
+        viewport.swipeRight()
+        XCTAssertTrue(waitForPageCount("第 2 页，共 2 页", in: app))
+        XCTAssertEqual(zoomPercent(zoomText), enlarged)
     }
 
     func testLandscapeFitWidthPinchKeepsReducedZoomAfterRelease() throws {
@@ -265,5 +284,29 @@ final class GhostPullAndNewPageUITests: XCTestCase {
         XCTAssertTrue(page.frame.intersects(viewport.frame))
         XCTAssertLessThan(page.frame.width, initialPaperWidth * 0.90, "纸面应与缩放指示同步缩小")
         XCTAssertEqual(zoomPercent(zoomText), reduced, "松手后缩放不能回到 100%")
+    }
+
+    func testVerticalPinchKeepsReducedAndEnlargedZoomAfterRelease() throws {
+        let app = launchApp(pdfPages: 3, scrollDirection: "vertical")
+        openNotebook(named: "PDF 性能测试 3 页", in: app)
+        // Keep both synthetic contact points clear of the editing tools.
+        enterReadingMode(in: app)
+        let viewport = app.scrollViews["editor.viewport"]
+        let zoomText = app.staticTexts["editor.zoom"]
+        let initialPage = app.descendants(matching: .any)["editor.page.1"].firstMatch
+        waitForZoom(zoomText, in: 100...100)
+        let initialWidth = initialPage.frame.width
+
+        viewport.pinch(withScale: 0.65, velocity: -2)
+        waitForZoom(zoomText, in: 55...85)
+        let reduced = try XCTUnwrap(zoomPercent(zoomText))
+        XCTAssertLessThan(initialPage.frame.width, initialWidth * 0.90)
+        XCTAssertEqual(zoomPercent(zoomText), reduced)
+
+        spreadPinch(in: viewport)
+        waitForZoom(zoomText, in: 120...400)
+        let enlarged = try XCTUnwrap(zoomPercent(zoomText))
+        viewport.swipeUp(velocity: .slow)
+        XCTAssertEqual(zoomPercent(zoomText), enlarged, "长卷滚动和页面状态回写不能重置放大倍率")
     }
 }

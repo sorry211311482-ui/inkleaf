@@ -288,7 +288,8 @@ final class CanvasViewport {
     private let pages = NSHashTable<DrawingCanvas.PageDrawingView>.weakObjects()
 
     var maximumBackingZoom: CGFloat {
-        isPinching ? 1 : scrollView?.zoomScale ?? 1
+        guard let scrollView, !isPinching, !scrollView.isZooming, !scrollView.isZoomBouncing else { return 1 }
+        return max(1, scrollView.zoomScale)
     }
 
     func register(_ page: DrawingCanvas.PageDrawingView) {

@@ -23,6 +23,9 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         let zoomedOut = NotebookReadingPosition(pageID: pageID, zoomScale: 0.6, minimum: 0.42)
         XCTAssertEqual(zoomedOut.zoomScale, 0.6, accuracy: 0.0001)
         XCTAssertEqual(NotebookReadingPosition.clampedZoom(0.1, minimum: 0.1), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(NotebookReadingPosition.freeZoomMinimum(fitPageScale: 1), 0.5)
+        XCTAssertEqual(NotebookReadingPosition.freeZoomMinimum(fitPageScale: 0.4), 0.4)
+        XCTAssertEqual(NotebookReadingPosition.freeZoomMinimum(fitPageScale: 0.2), 0.25)
         XCTAssertTrue(PDFJumpHistory.shouldRecordOrigin(
             zoomedOut, targetPageID: pageID, verticalSamePageWillScroll: false
         ))
@@ -541,11 +544,68 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
 
         scroll.setZoomScale(0.2, animated: false)
         host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 0.2)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         XCTAssertEqual(scroll.zoomScale, scroll.minimumZoomScale, accuracy: 0.001)
         XCTAssertEqual(reportedZoom, scroll.minimumZoomScale, accuracy: 0.001)
         XCTAssertEqual(scroll.contentOffset.y, -scroll.contentInset.top, accuracy: 0.5)
         XCTAssertFalse(canvas.bouncesZoom)
         XCTAssertNotEqual(canvas.pinchGestureRecognizer?.isEnabled, true)
+    }
+
+    @MainActor
+    func testHorizontalFitPageAndLandscapeKeepReleasedZoomAndAnchorAfterHostUpdate() throws {
+        let bounds = CGSize(width: 1194, height: 760)
+        for paper in [CGSize(width: 520, height: 720), CGSize(width: 1182, height: 420)] {
+            let id = UUID()
+            func content(_ enlarged: Bool) -> AnyView {
+                AnyView((enlarged ? Color.gray : Color.white).frame(width: paper.width, height: paper.height))
+            }
+            let host = HorizontalPageZoomContainer<AnyView>.Controller(pageID: id, content: content(false))
+            let window = UIWindow(frame: CGRect(origin: .zero, size: bounds))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            host.view.frame = window.bounds
+
+            var reportedZoom: CGFloat = 1
+            host.onZoomChanged = { reportedZoom = $0 }
+            func update(_ enlarged: Bool) {
+                host.update(pageID: id, content: content(enlarged), isCurrentPage: true, paperSize: paper,
+                            requiresTwoFingerPan: false, fingerDrawingEnabled: false, restoreRequest: nil)
+                host.view.layoutIfNeeded()
+            }
+            update(false)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+
+            let scroll = try XCTUnwrap(host.view as? UIScrollView)
+            let zoomView = try XCTUnwrap(host.viewForZooming(in: scroll))
+            XCTAssertEqual(scroll.minimumZoomScale, 0.5, accuracy: 0.001)
+            for scale: CGFloat in [0.65, 2.2] {
+                let previousReport = reportedZoom
+                let previousInset = scroll.contentInset
+                host.scrollViewWillBeginZooming(scroll, with: zoomView)
+                scroll.setZoomScale(scale, animated: false)
+                XCTAssertEqual(scroll.contentInset, previousInset, "Pinch frames must not mutate UIKit's insets")
+                if scale > 1 { scroll.contentOffset = CGPoint(x: 120, y: 120) }
+                host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale)
+                XCTAssertEqual(reportedZoom, previousReport, accuracy: 0.001, "SwiftUI writeback must be deferred")
+                let offset = scroll.contentOffset
+                let position = try XCTUnwrap(host.currentReadingPosition())
+                update(scale > 1)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                host.view.layoutIfNeeded()
+
+                XCTAssertEqual(scroll.zoomScale, scale, accuracy: 0.001)
+                XCTAssertEqual(reportedZoom, scale, accuracy: 0.001)
+                XCTAssertEqual(scroll.contentOffset.x, offset.x, accuracy: 0.5)
+                XCTAssertEqual(scroll.contentOffset.y, offset.y, accuracy: 0.5)
+                XCTAssertEqual(host.currentReadingPosition(), position)
+                if scale < 1 {
+                    XCTAssertEqual(zoomView.frame.midX, scroll.bounds.midX, accuracy: 0.5)
+                    XCTAssertEqual(zoomView.frame.midY, scroll.bounds.midY, accuracy: 0.5)
+                }
+            }
+        }
     }
 
     @MainActor
@@ -582,12 +642,118 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         host.scrollViewWillBeginZooming(scroll, with: zoomView)
         scroll.setZoomScale(0.6, animated: false)
         host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 0.6)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         XCTAssertEqual(scroll.zoomScale, 0.6, accuracy: 0.001)
         XCTAssertEqual(reportedZoom, 0.6, accuracy: 0.001)
         XCTAssertEqual(scroll.contentSize.width, size.width * 0.6, accuracy: 0.5)
         XCTAssertEqual(scroll.contentOffset.x, -scroll.contentInset.left, accuracy: 0.5)
         let position = try XCTUnwrap(host.currentReadingPosition())
         XCTAssertEqual(position.zoomScale, 0.6, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testVerticalShortPageZoomSurvivesRootViewUpdate() throws {
+        let pageID = UUID()
+        let size = CGSize(width: 1194, height: 760)
+        let pageHeight: CGFloat = 420
+        func content(_ emphasized: Bool) -> AnyView {
+            AnyView((emphasized ? Color.gray : Color.white)
+                .frame(width: size.width, height: pageHeight).reportEditorPageFrame(pageID))
+        }
+        let host = EditorViewport<AnyView>.Controller(content: content(false), scrollDirection: .vertical)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        host.view.frame = window.bounds
+        var reportedZoom: CGFloat = 1
+        func update(_ emphasized: Bool) {
+            host.update(
+                content: content(emphasized), pageID: pageID, scrollDirection: .vertical,
+                requiresTwoFingerPan: false, fingerDrawingEnabled: false,
+                lastPagePaperSize: nil, pageCount: 1, currentPageNumber: 1,
+                expectedPageFrames: [pageID: CGRect(x: 0, y: 0, width: size.width, height: pageHeight)],
+                restoreRequest: nil, pullToAddEnabled: false, floatingPageNumberEnabled: false,
+                onThreeFingerSwipeDown: nil
+            )
+            host.view.layoutIfNeeded()
+        }
+        host.onZoomChanged = { scale in
+            reportedZoom = scale
+            update(scale > 1)
+        }
+        update(false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+
+        let scroll = try XCTUnwrap(host.view as? UIScrollView)
+        let zoomView = try XCTUnwrap(host.viewForZooming(in: scroll))
+        XCTAssertTrue(host.children.first?.view.superview === zoomView, "UIKit must transform a separate wrapper")
+        XCTAssertEqual(scroll.minimumZoomScale, 0.5, accuracy: 0.001)
+        for scale: CGFloat in [0.65, 2.2] {
+            let previousReport = reportedZoom
+            let previousInset = scroll.contentInset
+            host.scrollViewWillBeginZooming(scroll, with: zoomView)
+            scroll.setZoomScale(scale, animated: false)
+            XCTAssertEqual(scroll.contentInset, previousInset)
+            if scale > 1 { scroll.contentOffset = CGPoint(x: 340, y: 120) }
+            host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale)
+            XCTAssertEqual(reportedZoom, previousReport, accuracy: 0.001)
+            let offset = scroll.contentOffset
+            let position = try XCTUnwrap(host.currentReadingPosition())
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            host.view.layoutIfNeeded()
+
+            XCTAssertEqual(scroll.zoomScale, scale, accuracy: 0.001)
+            XCTAssertEqual(reportedZoom, scale, accuracy: 0.001)
+            XCTAssertEqual(scroll.contentSize.width, size.width * scale, accuracy: 0.5)
+            XCTAssertEqual(scroll.contentSize.height, pageHeight * scale, accuracy: 0.5)
+            XCTAssertEqual(scroll.contentOffset.x, offset.x, accuracy: 0.5)
+            XCTAssertEqual(scroll.contentOffset.y, offset.y, accuracy: 0.5)
+            XCTAssertEqual(host.currentReadingPosition(), position)
+            if scale < 1 {
+                XCTAssertEqual(zoomView.frame.midX, scroll.bounds.midX, accuracy: 0.5)
+                XCTAssertEqual(zoomView.frame.midY, scroll.bounds.midY, accuracy: 0.5)
+            }
+        }
+    }
+
+    @MainActor
+    func testHorizontalPagerYieldsToActiveInnerZoomAndResumesAtFit() throws {
+        let pageID = UUID()
+        let size = CGSize(width: 820, height: 900)
+        let content = AnyView(Color.white.frame(width: size.width, height: size.height))
+        let viewport = CanvasViewport()
+        let outer = EditorViewport<AnyView>.Controller(content: AnyView(EmptyView()), scrollDirection: .horizontal)
+        outer.canvasViewport = viewport
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.rootViewController = outer
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let pager = try XCTUnwrap(outer.view as? UIScrollView)
+        pager.frame = window.bounds
+        let inner = HorizontalPageZoomContainer<AnyView>.Controller(pageID: pageID, content: content)
+        inner.canvasViewport = viewport
+        outer.addChild(inner)
+        pager.addSubview(inner.view)
+        inner.didMove(toParent: outer)
+        inner.view.frame = window.bounds
+        inner.update(pageID: pageID, content: content, isCurrentPage: true, paperSize: size,
+                     requiresTwoFingerPan: false, fingerDrawingEnabled: false, restoreRequest: nil)
+        let pageScroll = try XCTUnwrap(inner.view as? UIScrollView)
+        let zoomView = try XCTUnwrap(inner.viewForZooming(in: pageScroll))
+
+        XCTAssertTrue(pager.gestureRecognizerShouldBegin(pager.panGestureRecognizer))
+        inner.scrollViewWillBeginZooming(pageScroll, with: zoomView)
+        XCTAssertFalse(pager.gestureRecognizerShouldBegin(pager.panGestureRecognizer),
+                       "The outer pan must yield while pinching even before the scale changes")
+        pageScroll.setZoomScale(2.2, animated: false)
+        inner.scrollViewDidEndZooming(pageScroll, with: zoomView, atScale: 2.2)
+        XCTAssertFalse(pager.gestureRecognizerShouldBegin(pager.panGestureRecognizer),
+                       "A one-finger pan on a zoomed-in page belongs to that page, not the pager")
+        inner.scrollViewWillBeginZooming(pageScroll, with: zoomView)
+        pageScroll.setZoomScale(1, animated: false)
+        inner.scrollViewDidEndZooming(pageScroll, with: zoomView, atScale: 1)
+        XCTAssertTrue(pager.gestureRecognizerShouldBegin(pager.panGestureRecognizer))
     }
 
     @MainActor

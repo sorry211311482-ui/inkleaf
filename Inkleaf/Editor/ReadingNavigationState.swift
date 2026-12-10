@@ -14,7 +14,7 @@ struct NotebookReadingPosition: Equatable, Hashable {
 
     /// 稳定页面 ID；插页或重排其他页后仍指向同一页。
     let pageID: UUID
-    /// 缩放倍率，默认范围为 `1.0...4.0`，视口可传入整页适配下限。
+    /// 缩放倍率，默认范围为 `1.0...4.0`，视口可传入自由缩放下限。
     let zoomScale: CGFloat
     /// 视口中心落在纸面坐标系中的归一化坐标 `(0...1, 0...1)`。
     let normalizedCenter: CGPoint
@@ -34,6 +34,12 @@ struct NotebookReadingPosition: Equatable, Hashable {
         let lowerBound = minimum.isFinite ? min(max(minimum, absoluteMinimumZoom), maximumZoom) : minimumZoom
         guard zoom.isFinite else { return lowerBound }
         return min(max(zoom, lowerBound), maximumZoom)
+    }
+
+    /// Fit is a starting scale, not a lower limit. Tall pages can still shrink
+    /// enough to fit on screen, down to the common absolute safety bound.
+    static func freeZoomMinimum(fitPageScale: CGFloat, preferredMinimum: CGFloat = 0.5) -> CGFloat {
+        max(absoluteMinimumZoom, min(preferredMinimum, fitPageScale))
     }
 
     static func clampedNormalizedPoint(_ point: CGPoint) -> CGPoint {
