@@ -315,50 +315,91 @@ private final class PDFLoadDelegate: NSObject, WKNavigationDelegate {
         case continuous(pageStarts: [CGFloat])
     }
 
-    private func writeOutline(to url: URL, headings: [HeadingPosition], mode: OutlineMode) throws -> Int {
-        guard !headings.isEmpty, let data = try? Data(contentsOf: url), let document = PDFDocument(data: data) else { return 0 }
-        let written = applyOutline(to: document, headings: headings, mode: mode)
-        guard written > 0 else { return 0 }
-        guard document.write(to: url) else {
-            throw WebImportError.pdfRenderFailed("写入 PDF 目录失败")
+    private final class OutlineNode {
+        let title: String
+        let pageNumber: Int
+        let destinationRect: CGRect
+        var children: [OutlineNode] = []
+
+        init(title: String, pageNumber: Int, destinationRect: CGRect) {
+            self.title = title
+            self.pageNumber = pageNumber
+            self.destinationRect = destinationRect
         }
-        // Verify persistence; rebuild on reloaded doc if needed.
-        if let reloaded = PDFDocument(url: url), (reloaded.outlineRoot?.numberOfChildren ?? 0) == 0 {
-            _ = applyOutline(to: reloaded, headings: headings, mode: mode)
-            _ = reloaded.write(to: url)
+
+        func toDictionary() -> [String: Any] {
+            var dict: [String: Any] = [
+                kCGPDFOutlineTitle as String: title,
+                kCGPDFOutlineDestination as String: pageNumber,
+                kCGPDFOutlineDestinationRect as String: destinationRect.dictionaryRepresentation
+            ]
+            if !children.isEmpty {
+                dict[kCGPDFOutlineChildren as String] = children.map { $0.toDictionary() }
+            }
+            return dict
         }
-        return written
     }
 
-    @discardableResult
-    private func applyOutline(to document: PDFDocument, headings: [HeadingPosition], mode: OutlineMode) -> Int {
-        let root = PDFOutline()
-        document.outlineRoot = root
+    private func writeOutline(to url: URL, headings: [HeadingPosition], mode: OutlineMode) throws -> Int {
+        guard !headings.isEmpty,
+              let data = try? Data(contentsOf: url),
+              let document = PDFDocument(data: data),
+              let cgDoc = CGPDFDocument(url as CFURL),
+              cgDoc.numberOfPages > 0
+        else { return 0 }
 
-        var stack: [(level: Int, node: PDFOutline)] = [(1, root)]
+        var rootChildren: [OutlineNode] = []
+        var stack: [(level: Int, node: OutlineNode)] = []
         var written = 0
 
         for heading in headings {
+            let title = heading.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
             let level = min(3, max(1, heading.level))
             let y = max(0, CGFloat(heading.y))
             guard let (pageIndex, point) = destination(forY: y, document: document, mode: mode),
                   let page = document.page(at: pageIndex) else { continue }
 
-            let node = PDFOutline()
-            node.label = heading.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            node.destination = PDFDestination(page: page, at: point)
+            let bounds = page.bounds(for: .mediaBox)
+            let destRect = CGRect(x: 0, y: min(max(0, point.y), bounds.height), width: max(1, bounds.width), height: 1)
+            let node = OutlineNode(title: title, pageNumber: pageIndex + 1, destinationRect: destRect)
 
-            while let last = stack.last, last.level >= level, stack.count > 1 {
+            while let last = stack.last, last.level >= level {
                 stack.removeLast()
             }
-            let parent = stack.last?.node ?? root
-            parent.insertChild(node, at: parent.numberOfChildren)
+            if let parent = stack.last?.node {
+                parent.children.append(node)
+            } else {
+                rootChildren.append(node)
+            }
             stack.append((level, node))
             written += 1
         }
-        if written == 0 {
-            document.outlineRoot = nil
+
+        guard written > 0 else { return 0 }
+
+        let outputData = NSMutableData()
+        guard let consumer = CGDataConsumer(data: outputData as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: nil, nil)
+        else {
+            throw WebImportError.pdfRenderFailed("创建 PDF 目录上下文失败")
         }
+
+        let outlineRoot: [String: Any] = [
+            kCGPDFOutlineChildren as String: rootChildren.map { $0.toDictionary() }
+        ]
+        CGPDFContextSetOutline(context, outlineRoot as CFDictionary)
+
+        for pageNumber in 1...cgDoc.numberOfPages {
+            guard let cgPage = cgDoc.page(at: pageNumber) else { continue }
+            var mediaBox = cgPage.getBoxRect(.mediaBox)
+            context.beginPage(mediaBox: &mediaBox)
+            context.drawPDFPage(cgPage)
+            context.endPage()
+        }
+        context.closePDF()
+
+        try (outputData as Data).write(to: url, options: .atomic)
         return written
     }
 

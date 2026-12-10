@@ -3,16 +3,16 @@ import Foundation
 /// 网页导入端到端协调器：串联正文抽取、矢量 PDF 预览渲染与书库入库。
 @MainActor
 final class WebImportCoordinator: WebImportCoordinating {
-    private let extractor: (any WebContentExtracting)?
+    private let extractor: any WebContentExtracting
     private let pdfGenerator: any WebPDFGenerating
     private var activeTask: Task<Void, Never>?
 
     init(
         extractor: (any WebContentExtracting)? = nil,
-        pdfGenerator: any WebPDFGenerating = WebPDFGenerator.shared
+        pdfGenerator: (any WebPDFGenerating)? = nil
     ) {
-        self.extractor = extractor
-        self.pdfGenerator = pdfGenerator
+        self.extractor = extractor ?? WebContentExtractor()
+        self.pdfGenerator = pdfGenerator ?? WebPDFGenerator()
     }
 
     func fetchAndExtract(from rawURL: String) async throws -> WebExtractedArticle {
@@ -20,10 +20,7 @@ final class WebImportCoordinator: WebImportCoordinating {
     }
 
     func extractArticle(from rawURL: String) async throws -> WebExtractedArticle {
-        guard let extractor else {
-            throw WebImportError.emptyContent
-        }
-        return try await extractor.extractArticle(from: rawURL)
+        try await extractor.extractArticle(from: rawURL)
     }
 
     func renderPreviewPDF(
@@ -67,6 +64,6 @@ final class WebImportCoordinator: WebImportCoordinating {
     func cancelCurrentTask() {
         activeTask?.cancel()
         activeTask = nil
-        extractor?.cancelCurrentExtraction()
+        extractor.cancelCurrentExtraction()
     }
 }

@@ -4,21 +4,10 @@ import UIKit
 
 // MARK: - #157 sourceURL Wiring Hook
 
-/// 轻量内存映射，在 #157 持久化 `Notebook.sourceURL` 合入前，
-/// 让当次导入的网页笔记在编辑器中可立即展示「打开原网页」。
+/// UI 测试兜底钩子：真实运行优先读取 `NotebookDocument.sourceURL` / `Notebook.sourceURL`。
 @MainActor
 enum WebImportSourceURLHook {
-    private static var registry: [UUID: URL] = [:]
-
-    static func register(_ url: URL, for notebookID: UUID) {
-        registry[notebookID] = url
-    }
-
-    static func url(for notebookID: UUID) -> URL? {
-        registry[notebookID]
-    }
-
-    /// UI 测试启动参数：`-ui-test-source-url <url>`，用于覆盖测试编辑器「打开原网页」入口。
+    /// UI 测试启动参数：`-ui-test-source-url <url>`，仅在测试参数注入时作为兜底覆盖。
     static func testSourceURLOverride() -> URL? {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-ui-test-source-url"),
@@ -32,10 +21,21 @@ enum WebImportSourceURLHook {
 
 // MARK: - #156/#157 Coordinator Wiring Hook
 
-/// 轻量离线/测试用网页导入协调器。
-///
-/// Wave 2 合入 #156/#157 后，将 `WebImportSheetView` 的默认 `coordinator` 替换为真实的
-/// `WebImportCoordinator`（隐式 WKWebView 清洗抽取 + 矢量 PDFKit 排版引擎）。
+/// 协调器工厂：正常运行时默认返回真实的 `WebImportCoordinator()`；
+/// 仅当处于离线 UI 测试启动参数模式时返回 `StubWebImportCoordinator()`。
+@MainActor
+enum WebImportCoordinatorFactory {
+    static let stubLaunchArgument = "-ui-test-web-import-stub"
+
+    static func makeDefault() -> any WebImportCoordinating {
+        if ProcessInfo.processInfo.arguments.contains(stubLaunchArgument) {
+            return StubWebImportCoordinator()
+        }
+        return WebImportCoordinator()
+    }
+}
+
+/// 轻量离线/测试用网页导入协调器，仅在 `-ui-test-web-import-stub` 模式下启用。
 @MainActor
 final class StubWebImportCoordinator: WebImportCoordinating {
     private var isCancelled = false
@@ -326,15 +326,16 @@ final class StubWebImportCoordinator: WebImportCoordinating {
         into library: LibraryModel,
         folderID: UUID?
     ) throws -> Notebook {
-        guard let notebook = library.importPDF(
+        guard let notebook = library.importWebPDF(
             from: artifact.pdfFileURL,
-            preferredName: artifact.title,
+            title: artifact.title,
+            sourceURL: artifact.sourceURL,
+            importedAt: Date(),
+            paperColor: artifact.options.paperTheme.paperColor,
             folderID: folderID
         ) else {
             throw WebImportError.pdfRenderFailed("将网页 PDF 导入书库失败")
         }
-        // #157 sourceURL Wiring Hook：记录当次导入的来源 URL
-        WebImportSourceURLHook.register(artifact.sourceURL, for: notebook.id)
         return notebook
     }
 
@@ -411,7 +412,7 @@ struct WebImportSheetView: View {
     var autoReadClipboard: Bool = false
     var folderID: UUID? = nil
     // MARK: - #156/#157 Coordinator Wiring Hook
-    var coordinator: any WebImportCoordinating = StubWebImportCoordinator()
+    var coordinator: any WebImportCoordinating = WebImportCoordinatorFactory.makeDefault()
     var onImported: (Notebook) -> Void
 
     @State private var urlInput = ""

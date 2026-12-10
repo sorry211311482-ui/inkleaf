@@ -173,6 +173,78 @@ final class WebPDFGeneratorAndImportTests: XCTestCase {
         XCTAssertEqual(model.notebooks.filter { $0.name == "坏文件" }.count, 0)
     }
 
+    func testEndToEndOfflineHTMLToExtractorToPDFToLibraryIndexOutlineAndSourceURL() async throws {
+        let dir = try makeTempDir()
+        let store = LibraryStore(fileURL: dir.appendingPathComponent("library.json"))
+        let library = LibraryModel(store: store)
+
+        let sourceURL = URL(string: "https://docs.example.com/articles/inkleaf-e2e")!
+        let html = """
+        <!doctype html>
+        <html>
+          <head>
+            <meta charset="utf-8">
+            <title>Inkleaf E2E Architecture Guide</title>
+            <meta property="og:site_name" content="Example Docs">
+          </head>
+          <body>
+            <nav>GlobalNavNoiseShouldBeStripped</nav>
+            <article>
+              <h1>Pipeline Overview</h1>
+              <p>This paragraph validates InkleafEndToEndPipelineToken extraction and vector PDF search indexing.</p>
+              <h2>Vector Rendering Stage</h2>
+              <p>Second section content with SwiftUI and PencilKit details.</p>
+              <h3>Outline Verification</h3>
+              <p>Third section verifying PDF outline extraction and sourceURL persistence.</p>
+            </article>
+            <footer>FooterNoiseShouldBeStripped</footer>
+          </body>
+        </html>
+        """
+
+        // 1) 真实默认构造的 WebImportCoordinator 与工厂（无 stub 参数时返回真实协调器）
+        XCTAssertTrue(WebImportCoordinatorFactory.makeDefault() is WebImportCoordinator)
+        let extractor = WebContentExtractor()
+        let article = try await extractor.extractArticle(fromHTML: html, baseURL: sourceURL, sourceURL: sourceURL)
+        XCTAssertTrue(article.sanitizedHTML.contains("InkleafEndToEndPipelineToken"))
+        XCTAssertFalse(article.sanitizedHTML.contains("GlobalNavNoiseShouldBeStripped"))
+        XCTAssertGreaterThanOrEqual(article.headings.count, 3)
+
+        // 2) 通过真实默认 WebImportCoordinator 渲染矢量 PDF 并入库
+        let coordinator = WebImportCoordinator()
+        let options = WebImportOptions(layoutMode: .paginatedA4, marginPreset: .standard, paperTheme: .eyeCareCream)
+        let artifact = try await coordinator.renderPreviewPDF(from: article, options: options)
+        defer { try? FileManager.default.removeItem(at: artifact.pdfFileURL) }
+
+        let notebook = try coordinator.commitImport(artifact, into: library, folderID: nil)
+        defer { try? NotebookStore(notebookID: notebook.id).delete() }
+
+        // 3) 校验 Notebook 与 NotebookDocument.sourceURL 持久化
+        XCTAssertEqual(notebook.sourceURL, sourceURL)
+        XCTAssertNotNil(notebook.importedAt)
+        XCTAssertEqual(notebook.paperFormat.color, .cream)
+
+        let notebookStore = NotebookStore(notebookID: notebook.id)
+        let docData = try Data(contentsOf: notebookStore.directory.appendingPathComponent("notebook.json"))
+        let savedDoc = try JSONDecoder.library.decode(NotebookDocument.self, from: docData)
+        XCTAssertEqual(savedDoc.sourceURL, sourceURL)
+        XCTAssertNotNil(savedDoc.importedAt)
+
+        // 4) 校验 NotebookTextIndexStore 全文检索命中
+        let index = try XCTUnwrap(NotebookTextIndexStore.load(notebook.id))
+        let combinedText = index.entries
+            .map { $0.text.replacingOccurrences(of: "\n", with: " ") }
+            .joined(separator: " ")
+        XCTAssertTrue(combinedText.contains("InkleafEndToEndPipelineToken"))
+
+        // 5) 校验 PDFOutlineExtractor 目录命中
+        let outline = PDFOutlineExtractor.entries(for: savedDoc, pdfURL: notebookStore.pdfURL(assetID:))
+        XCTAssertGreaterThanOrEqual(outline.count, 3)
+        XCTAssertTrue(outline.contains(where: { $0.title.contains("Pipeline Overview") }))
+        XCTAssertTrue(outline.contains(where: { $0.title.contains("Vector Rendering Stage") }))
+        XCTAssertTrue(outline.contains(where: { $0.title.contains("Outline Verification") }))
+    }
+
     private func makeNotebookDocument(from artifact: WebImportPDFArtifact, pageCount: Int) -> NotebookDocument {
         let assetID = UUID()
         let pages = (0..<pageCount).map { i in

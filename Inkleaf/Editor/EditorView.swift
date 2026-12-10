@@ -885,10 +885,9 @@ struct EditorView: View {
     }
 
     // MARK: - #157 sourceURL Wiring Hook
-    /// Wave 2 合入 #157 后，替换为 `notebook.sourceURL`。
     private var resolvedSourceURL: URL? {
-        if let registered = WebImportSourceURLHook.url(for: notebook.id) {
-            return registered
+        if let sourceURL = model.document.sourceURL ?? notebook.sourceURL {
+            return sourceURL
         }
         return WebImportSourceURLHook.testSourceURLOverride()
     }

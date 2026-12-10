@@ -1852,7 +1852,7 @@
       "实现隐式离屏 WKWebView 正文抽取引擎 WebContentExtractor：适配 Mintlify / Next.js 等 SPA 文档站，剔除导航/侧栏/页脚/广告，保留标题、正文、h1–h3 锚点、代码块、表格、图片与引用",
       "补充 WebContentExtractorTests 覆盖 URL 清理、SPA/技术文档夹具清洗、空内容/超时/取消错误处理"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": 156,
@@ -1864,7 +1864,7 @@
       "将正文 h1–h3 标题按层级与对应页码写入 PDFDocument.outlineRoot，实现与现有 PDFOutlineExtractor 无缝对接",
       "补充 WebPDFGeneratorAndImportTests 校验矢量文本可提取、分页与长卷尺寸、防截断样式及 H1–H3 PDFOutline 层级准确性"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": 157,
@@ -1876,7 +1876,7 @@
       "验证导入后的网页笔记立即可用于书架/编辑器全文检索、PDF 划词高亮及 AI 侧边栏全文上下文提取",
       "补充单元测试覆盖向后兼容编解码、完整入库检索闭环及失败自动清理"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": 158,
@@ -1888,6 +1888,6 @@
       "在 EditorMoreMenuView 与 EditorView 中为带有 sourceURL 的文档挂载「打开原网页」菜单项，普通笔记不展示",
       "补充 WebImportUITests 覆盖书库入口、剪贴板提示、版式切换预览、导入后目录与检索以及编辑器打开原网页全链路"
     ],
-    "passes": false
+    "passes": true
   }
 ]

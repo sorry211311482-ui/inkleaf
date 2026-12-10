@@ -10,7 +10,7 @@ final class WebImportUITests: XCTestCase {
 
     private func launchApp(extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-resetLibrary"] + extraArguments
+        app.launchArguments = ["-resetLibrary", "-ui-test-web-import-stub"] + extraArguments
         app.launch()
         return app
     }
