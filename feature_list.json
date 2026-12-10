@@ -1963,5 +1963,29 @@
     ],
     "passes": true,
     "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：GoodNotesThreeTierBarUITests 5/5、FloatingToolBarUITests 3/3、PenSlotsAndEraserUITests 11/11、ChromeLaserTapeUITests 4/4（共 23/23）与 InkleafTests 326/326 全部通过。"
+  },
+  {
+    "id": 165,
+    "category": "书写引擎",
+    "description": "修复橡皮擦悬停与落笔双圆圈重叠问题，统一单一轻透光标并与 16/36/72pt 精准对齐",
+    "steps": [
+      "消除 PencilKit 原生橡皮预览圆圈与自绘 eraserCursor 重叠现象，悬停与落笔擦除统一为页面坐标空间下的单一轻透圆环光标",
+      "使用与显示直径完全一致的扫描擦除半径（16/36/72pt）处理部分擦除与整笔擦除，避免原生位图橡皮最小宽度钳制与矢量橡皮尺寸失配，同时保留 PencilKit 墨迹渲染",
+      "在 PenSlotsAndEraserTests 中补充单一橡皮光标与 16/36/72pt 实际擦除半径精准对齐的单元测试并回归验证"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserTests 13/13 与 EditorModelTests 31/31 全部通过。"
+  },
+  {
+    "id": 166,
+    "category": "界面",
+    "description": "按现代简洁 GoodNotes 6 / iPadOS 18+ 风格重设计新建文件夹弹窗并放大美化书架文件夹卡片",
+    "steps": [
+      "按现代简洁 GoodNotes 6 / iPadOS 18+ 风格重设计 NewFolderSheet：对称柔和留白、放大居中实时文件夹预览卡片、现代圆角输入框、12 色现代调色盘与简洁符号选择器，深浅色模式层次清晰",
+      "放大美化书架文件夹卡片（LibraryView）：优化封面比例、层次折耳/阴影质感、图标排布与信息密度，与笔记本卡片比例和谐统一",
+      "在 GoodNotesLibraryUITests 中补充新建文件夹弹窗对称布局与放大书架文件夹卡片的端到端 UI 回归断言并验证通过"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：GoodNotesLibraryUITests 5/5（含新增 testNewFolderSheetSymmetryAndEnlargedShelfFolderCard）全部通过。"
   }
 ]
