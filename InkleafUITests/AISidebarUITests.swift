@@ -35,6 +35,25 @@ final class AISidebarUITests: XCTestCase {
         return page
     }
 
+    private func assertSidebarFits(_ sidebar: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        let frame = sidebar.frame
+        XCTAssertGreaterThan(frame.width, 0, "AI 侧边栏应有可见宽度")
+        XCTAssertLessThanOrEqual(frame.width, 541, "AI 侧边栏不应超过最大宽度")
+        XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX + 1, "AI 侧边栏右边缘不应超出屏幕")
+
+        for identifier in ["aiSidebar.close", "aiSidebar.settingsButton"] {
+            let button = app.buttons[identifier]
+            XCTAssertTrue(button.isHittable, "\(identifier) 应可点击")
+            assertHorizontallyContained(button, in: sidebar)
+        }
+    }
+
+    private func assertHorizontallyContained(_ element: XCUIElement, in sidebar: XCUIElement) {
+        XCTAssertGreaterThanOrEqual(element.frame.minX, sidebar.frame.minX - 1, "\(element) 左侧不应超出 AI 侧边栏")
+        XCTAssertLessThanOrEqual(element.frame.maxX, sidebar.frame.maxX + 1, "\(element) 右侧不应超出 AI 侧边栏")
+    }
+
     @discardableResult
     private func selectPDFText(in app: XCUIApplication, page: XCUIElement) -> Bool {
         let frame = page.frame
@@ -175,6 +194,8 @@ final class AISidebarUITests: XCTestCase {
 
         let copyLatexButton = app.buttons["复制 LaTeX 公式"].firstMatch
         XCTAssertTrue(copyLatexButton.waitForExistence(timeout: 5), "应原生渲染 LaTeX 块级公式卡片并提供复制 LaTeX 按钮")
+        assertSidebarFits(sidebar, in: app)
+        assertHorizontallyContained(copyLatexButton, in: sidebar)
         captureIfRequested("03_pdf_ai_sidebar_dark")
 
         // 一键插为批注
@@ -198,6 +219,56 @@ final class AISidebarUITests: XCTestCase {
             .completed,
             "生成闪卡页后文档总页数应从 3 增至 4，实际：\(pageIndicator.label)"
         )
+    }
+
+    func testDockedSidebarKeepsFormulaInBoundsWhileResizing() {
+        let app = launch([
+            "-resetLibrary", "-resetSettings",
+            "-seedPerformancePDF", "2",
+            "-mockAIService", "-seedMockAIKey"
+        ])
+        _ = openSeededPDF(pageCount: 2, in: app)
+        app.buttons["editor.aiSidebar"].tap()
+
+        let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
+        let summarize = app.buttons["aiSidebar.quick.summarizePage"]
+        XCTAssertTrue(summarize.waitForExistence(timeout: 5))
+        summarize.tap()
+
+        let copyLatex = app.buttons["复制 LaTeX 公式"].firstMatch
+        XCTAssertTrue(copyLatex.waitForExistence(timeout: 10), "模拟回复应包含公式卡片")
+        assertSidebarFits(sidebar, in: app)
+        assertHorizontallyContained(copyLatex, in: sidebar)
+
+        let handle = app.descendants(matching: .any)["editor.aiSidebar.resizeHandle"].firstMatch
+        XCTAssertTrue(handle.exists, "停靠侧边栏应提供拖拽手柄")
+
+        func resize(by dx: CGFloat) {
+            let frame = handle.frame
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+                CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY)
+            )
+            start.press(
+                forDuration: 0.1,
+                thenDragTo: start.withOffset(CGVector(dx: dx, dy: 0)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.15
+            )
+        }
+
+        let originalWidth = sidebar.frame.width
+        resize(by: -110)
+        let enlargedWidth = sidebar.frame.width
+        XCTAssertGreaterThan(enlargedWidth, originalWidth + 20, "向左拖动应加宽侧边栏")
+        assertSidebarFits(sidebar, in: app)
+
+        resize(by: 220)
+        XCTAssertLessThan(sidebar.frame.width, enlargedWidth - 20, "向右拖动应缩窄已加宽的侧边栏")
+        assertSidebarFits(sidebar, in: app)
+        assertHorizontallyContained(copyLatex, in: sidebar)
+
+        app.buttons["aiSidebar.close"].tap()
+        XCTAssertFalse(sidebar.waitForExistence(timeout: 2), "缩窄后仍应能点击关闭")
     }
 
     // MARK: - 3. 书架设置入口与竖屏自适应收起
@@ -233,7 +304,7 @@ final class AISidebarUITests: XCTestCase {
         XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "竖屏下点击顶栏按钮应展开 AI 侧边栏")
 
         let closeButton = app.buttons["aiSidebar.close"]
-        XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+        assertSidebarFits(sidebar, in: app)
         closeButton.tap()
         XCTAssertFalse(sidebar.waitForExistence(timeout: 2), "点击关闭按钮应收起 AI 侧边栏")
     }

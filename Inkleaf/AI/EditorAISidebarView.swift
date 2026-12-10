@@ -359,7 +359,6 @@ struct EditorAISidebarView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollDismissesKeyboard(.interactively)

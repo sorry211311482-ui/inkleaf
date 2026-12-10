@@ -1201,8 +1201,10 @@ struct EditorView: View {
     private func aiSidebarDocked(width: CGFloat) -> some View {
         HStack(spacing: 0) {
             aiSidebarResizeHandle
+                .zIndex(1)
             aiSidebarContent
                 .frame(width: width)
+                .clipped()
         }
         .frame(maxHeight: .infinity)
         .background(
@@ -1260,6 +1262,7 @@ struct EditorView: View {
 
             aiSidebarContent
                 .frame(width: min(width, max(1, containerWidth - 24)))
+                .clipped()
                 .frame(maxHeight: .infinity)
                 .background(Color(uiColor: .systemBackground))
                 .overlay(alignment: .leading) {
