@@ -352,6 +352,8 @@ struct EditorView: View {
                                 }
                             )
                             .frame(width: panelWidth)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .clipped()
                             .transition(.move(edge: .leading))
                         }
 
@@ -380,6 +382,8 @@ struct EditorView: View {
                                 onClose: { closeFind() }
                             )
                             .frame(width: panelWidth)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .clipped()
                             .transition(.move(edge: .leading))
                         }
 

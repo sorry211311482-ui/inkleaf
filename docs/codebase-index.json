@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "b27724e798bd4d2dcd95797685b30efe9334d602",
-  "codeBaselineShort": "b27724e",
+  "codeBaselineCommit": "102920d436294ca8bb16ab5bd2461c188f447e2f",
+  "codeBaselineShort": "102920d",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 96,
-    "sourceLines": 39083,
+    "sourceLines": 39234,
     "unitTestFiles": 35,
     "unitTestMethods": 324,
     "uiTestFiles": 26,
-    "uiTestMethods": 134
+    "uiTestMethods": 135
   },
   "hotPaths": [
     {
@@ -71,15 +71,15 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1964
+              "line": 1968
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 2003
+              "line": 2007
             },
             {
               "label": "handlePDFTextAIAction",
-              "line": 1383
+              "line": 1387
             }
           ]
         },
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1648
+              "line": 1652
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1552
+              "line": 1556
             }
           ]
         },
@@ -325,15 +325,15 @@
           "symbols": [
             {
               "label": "aiNotebookCallbacks",
-              "line": 1304
+              "line": 1308
             },
             {
               "label": "insertAINote / insertAIFlashcard",
-              "line": 1322
+              "line": 1326
             },
             {
               "label": "requestAIPageContext",
-              "line": 1369
+              "line": 1373
             }
           ]
         }
@@ -1129,7 +1129,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorSidebarView.swift",
-        "lines": 891,
+        "lines": 969,
         "types": [
           {
             "kind": "enum",
@@ -1155,7 +1155,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3059,
+        "lines": 3063,
         "types": [
           {
             "kind": "struct",
@@ -1180,27 +1180,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2562
+            "line": 2566
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2917
+            "line": 2921
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 2972
+            "line": 2976
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 2982
+            "line": 2986
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 2999
+            "line": 3003
           }
         ]
       },
@@ -1914,7 +1914,7 @@
       },
       {
         "file": "Inkleaf/Library/LibraryNewMenuPopover.swift",
-        "lines": 244,
+        "lines": 277,
         "types": [
           {
             "kind": "struct",
@@ -1925,7 +1925,7 @@
       },
       {
         "file": "Inkleaf/Library/LibrarySidebarView.swift",
-        "lines": 148,
+        "lines": 172,
         "types": [
           {
             "kind": "enum",
@@ -1935,13 +1935,13 @@
           {
             "kind": "struct",
             "name": "LibrarySidebarView",
-            "line": 41
+            "line": 49
           }
         ]
       },
       {
         "file": "Inkleaf/Library/LibraryView.swift",
-        "lines": 951,
+        "lines": 963,
         "types": [
           {
             "kind": "struct",
@@ -1951,17 +1951,17 @@
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 859
+            "line": 871
           },
           {
             "kind": "struct",
             "name": "FavoriteStarButton",
-            "line": 875
+            "line": 887
           },
           {
             "kind": "struct",
             "name": "NotebookCell",
-            "line": 906
+            "line": 918
           }
         ]
       },
@@ -4185,6 +4185,10 @@
         {
           "name": "testSidebarOutlineAddsCurrentPageAndJumps",
           "line": 117
+        },
+        {
+          "name": "testEmptyOutlineSidebarStaysDockedFullHeightBelowToolbar",
+          "line": 145
         }
       ]
     },
@@ -4250,11 +4254,11 @@
         },
         {
           "name": "testQuickFavoriteToggleAcrossSidebarScopes",
-          "line": 116
+          "line": 161
         },
         {
           "name": "testSidebarTrashRestoresNotebook",
-          "line": 159
+          "line": 204
         }
       ]
     },

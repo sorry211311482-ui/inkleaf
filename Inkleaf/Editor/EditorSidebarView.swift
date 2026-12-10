@@ -63,6 +63,7 @@ enum SidebarBatchActions {
 ///
 /// 边栏与右侧画布并排存在，不使用 modal sheet；点缩略图只负责跳页，边栏保持展开。
 struct EditorSidebarView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable var model: EditorModel
     @Binding var tab: EditorSidebarTab
     @Binding var filter: SidebarPageFilter
@@ -98,6 +99,32 @@ struct EditorSidebarView: View {
         }
     }
 
+    /// 现代克制的单强调色（深浅色模式下均通透清晰，避免发绿发灰）。
+    private var sidebarAccent: Color {
+        colorScheme == .dark
+            ? Color(red: 0.42, green: 0.69, blue: 1.0)
+            : Color(red: 0.14, green: 0.45, blue: 0.95)
+    }
+
+    private var activePillFill: Color {
+        colorScheme == .dark ? Color.white.opacity(0.14) : Color.white
+    }
+
+    private var hairlineColor: Color {
+        colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08)
+    }
+
+    private var sidebarSurface: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            Rectangle().fill(
+                colorScheme == .dark
+                    ? Color(red: 0.115, green: 0.122, blue: 0.136).opacity(0.76)
+                    : Color(red: 0.972, green: 0.975, blue: 0.982).opacity(0.78)
+            )
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -105,7 +132,9 @@ struct EditorSidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
 
-            Divider().opacity(0.5)
+            Rectangle()
+                .fill(hairlineColor)
+                .frame(height: 0.5)
 
             Group {
                 switch tab {
@@ -115,29 +144,18 @@ struct EditorSidebarView: View {
                     outlineTab
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .background(
-            Color(uiColor: UIColor { traits in
-                traits.userInterfaceStyle == .dark
-                    ? UIColor(red: 0.105, green: 0.112, blue: 0.12, alpha: 1)
-                    : UIColor(red: 0.965, green: 0.963, blue: 0.955, alpha: 1)
-            })
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(sidebarSurface)
         .overlay(alignment: .trailing) {
             Rectangle()
-                .fill(Color.primary.opacity(0.14))
+                .fill(hairlineColor)
                 .frame(width: 0.5)
                 .allowsHitTesting(false)
         }
-        .overlay(alignment: .trailing) {
-            LinearGradient(
-                colors: [Color.black.opacity(0.06), Color.clear],
-                startPoint: .trailing,
-                endPoint: .leading
-            )
-            .frame(width: 5)
-            .allowsHitTesting(false)
-        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor.sidebar")
         .onChange(of: filter) { selectedPageIDs.removeAll() }
         .onChange(of: model.pages.map(\.id)) { _, pageIDs in
             selectedPageIDs.formIntersection(pageIDs)
@@ -168,7 +186,7 @@ struct EditorSidebarView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(tab.title)
-                .font(.headline)
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.primary)
 
             Spacer(minLength: 0)
@@ -177,11 +195,11 @@ struct EditorSidebarView: View {
                 if isSelecting {
                     Button(action: toggleSelectAll) {
                         Text(isAllFilteredSelected ? "取消全选" : "全选")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.primary)
                             .padding(.horizontal, 9)
-                            .frame(height: 28)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
+                            .frame(height: 26)
+                            .background(Color.primary.opacity(0.07), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("sidebar.selectAll")
@@ -190,11 +208,11 @@ struct EditorSidebarView: View {
                 Button(action: toggleSelectionMode) {
                     Text(isSelecting ? "完成" : "选择")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(isSelecting ? Color.white : Color.primary)
+                        .foregroundStyle(isSelecting ? Color.white : Color.primary.opacity(0.85))
                         .padding(.horizontal, 10)
-                        .frame(height: 28)
+                        .frame(height: 26)
                         .background(
-                            isSelecting ? Color.accentColor : Color.primary.opacity(0.06),
+                            isSelecting ? sidebarAccent : Color.primary.opacity(0.07),
                             in: Capsule()
                         )
                 }
@@ -205,9 +223,10 @@ struct EditorSidebarView: View {
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .frame(width: 28, height: 28)
-                    .background(Color.primary.opacity(0.06), in: Circle())
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("关闭边栏")
@@ -216,7 +235,7 @@ struct EditorSidebarView: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
     }
 
     private var isAllFilteredSelected: Bool {
@@ -276,35 +295,43 @@ struct EditorSidebarView: View {
     private var tabSwitcher: some View {
         HStack(spacing: 2) {
             ForEach(EditorSidebarTab.allCases) { option in
+                let isActive = tab == option
                 Button {
                     if option != .pages { exitSelectionMode() }
                     withAnimation(.easeInOut(duration: 0.18)) {
                         tab = option
                     }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: option.systemImage)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12, weight: .medium))
                         Text(option.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: 13, weight: isActive ? .semibold : .medium))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .foregroundStyle(tab == option ? .primary : .secondary)
+                    .padding(.vertical, 6.5)
+                    .foregroundStyle(isActive ? .primary : .secondary)
                     .background {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(tab == option ? Color(uiColor: .systemBackground) : Color.clear)
-                            .shadow(color: .black.opacity(tab == option ? 0.10 : 0), radius: 3, y: 1)
+                        Capsule(style: .continuous)
+                            .fill(isActive ? activePillFill : Color.clear)
+                            .shadow(
+                                color: .black.opacity(isActive ? (colorScheme == .dark ? 0.22 : 0.08) : 0),
+                                radius: 2.5,
+                                y: 1
+                            )
                     }
-                    .contentShape(Rectangle())
+                    .contentShape(Capsule(style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(tab == option ? .isSelected : [])
+                .accessibilityAddTraits(isActive ? .isSelected : [])
                 .accessibilityIdentifier("sidebar.tab.\(option.rawValue)")
             }
         }
         .padding(3)
-        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(
+            Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06),
+            in: Capsule(style: .continuous)
+        )
     }
 
     // MARK: - 页面
@@ -352,6 +379,7 @@ struct EditorSidebarView: View {
                     .padding(12)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// 多选时替换“添加新页”的紧凑批量操作栏。
@@ -361,13 +389,18 @@ struct EditorSidebarView: View {
                 SidebarBatchActions.rotate(selectedPageIDs, in: model, clockwise: true)
             } label: {
                 Label("旋转", systemImage: "rotate.right")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(sidebarAccent)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
                     .background(
-                        Color.accentColor.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        sidebarAccent.opacity(colorScheme == .dark ? 0.12 : 0.08),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                     )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(sidebarAccent.opacity(colorScheme == .dark ? 0.28 : 0.20), lineWidth: 0.5)
+                    }
             }
             .buttonStyle(.plain)
             .disabled(selectedPageIDs.isEmpty)
@@ -377,14 +410,18 @@ struct EditorSidebarView: View {
                 performBatchDelete()
             } label: {
                 Label("删除 (\(selectedPageIDs.count))", systemImage: "trash")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(canDeleteSelection ? Color.red : Color.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
                     .background(
-                        Color.red.opacity(canDeleteSelection ? 0.12 : 0.05),
-                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        Color.red.opacity(canDeleteSelection ? 0.10 : 0.04),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                     )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.red.opacity(canDeleteSelection ? 0.22 : 0.08), lineWidth: 0.5)
+                    }
             }
             .buttonStyle(.plain)
             .disabled(!canDeleteSelection)
@@ -399,34 +436,39 @@ struct EditorSidebarView: View {
             filterButton(.bookmarked, count: bookmarkedCount, identifier: "sidebar.filter.bookmarked")
         }
         .padding(3)
-        .background(Color.primary.opacity(0.06), in: Capsule())
+        .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Capsule())
     }
 
     private func filterButton(_ option: SidebarPageFilter, count: Int,
                               identifier: String) -> some View {
-        Button {
+        let isActive = filter == option
+        return Button {
             withAnimation(.easeInOut(duration: 0.15)) {
                 filter = option
             }
         } label: {
             Text("\(option.title) \(count)")
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(isActive ? .semibold : .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .foregroundStyle(filter == option ? .primary : .secondary)
+                .padding(.vertical, 5.5)
+                .foregroundStyle(isActive ? .primary : .secondary)
                 .background {
                     Capsule()
-                        .fill(filter == option ? Color(uiColor: .systemBackground) : Color.clear)
-                        .shadow(color: .black.opacity(filter == option ? 0.10 : 0), radius: 3, y: 1)
+                        .fill(isActive ? activePillFill : Color.clear)
+                        .shadow(
+                            color: .black.opacity(isActive ? (colorScheme == .dark ? 0.20 : 0.08) : 0),
+                            radius: 2,
+                            y: 1
+                        )
                 }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.title)
         .accessibilityValue("\(count) 页")
-        .accessibilityAddTraits(filter == option ? .isSelected : [])
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityIdentifier(identifier)
     }
 
@@ -450,8 +492,8 @@ struct EditorSidebarView: View {
                         .overlay {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(
-                                    isHighlighted ? Color.accentColor : Color.secondary.opacity(0.28),
-                                    lineWidth: isHighlighted ? 2.5 : 0.8
+                                    isHighlighted ? sidebarAccent : Color.secondary.opacity(0.24),
+                                    lineWidth: isHighlighted ? 2 : 0.5
                                 )
                         }
                         .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
@@ -506,7 +548,7 @@ struct EditorSidebarView: View {
             HStack(spacing: 4) {
                 Text("\(pageNumber)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(isCurrent ? Color.accentColor : .secondary)
+                    .foregroundStyle(isCurrent ? sidebarAccent : .secondary)
                     .fontWeight(isCurrent ? .semibold : .regular)
 
                 Spacer(minLength: 0)
@@ -589,7 +631,7 @@ struct EditorSidebarView: View {
         .padding(6)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isHighlighted ? Color.accentColor.opacity(0.10) : Color.clear)
+                .fill(isHighlighted ? sidebarAccent.opacity(colorScheme == .dark ? 0.14 : 0.08) : Color.clear)
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
@@ -732,30 +774,45 @@ struct EditorSidebarView: View {
     }
 
     private var emptyBookmarks: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Image(systemName: "bookmark")
-                .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 18, weight: .light))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .background(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.05), in: Circle())
             Text("还没有已加书签的页面")
-                .font(.caption)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             Text("点缩略图右上角的书签角标即可添加")
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
         }
-        .frame(maxWidth: .infinity)
-        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 32)
         .accessibilityIdentifier("sidebar.bookmarks.empty")
     }
 
     private var addPageButton: some View {
         Button(action: onAddPage) {
             Label("添加新页", systemImage: "plus")
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(sidebarAccent)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(.vertical, 9.5)
+                .background(
+                    sidebarAccent.opacity(colorScheme == .dark ? 0.12 : 0.08),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(
+                            sidebarAccent.opacity(colorScheme == .dark ? 0.28 : 0.20),
+                            lineWidth: 0.5
+                        )
+                }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("sidebar.addPage")
@@ -770,10 +827,21 @@ struct EditorSidebarView: View {
                 onAddOutline(currentPageID)
             } label: {
                 Label("将当前页添加到大纲", systemImage: "text.badge.plus")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(currentPageID == nil ? Color.secondary : sidebarAccent)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .padding(.vertical, 9.5)
+                    .background(
+                        sidebarAccent.opacity(colorScheme == .dark ? 0.12 : 0.08),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(
+                                sidebarAccent.opacity(colorScheme == .dark ? 0.28 : 0.20),
+                                lineWidth: 0.5
+                            )
+                    }
             }
             .buttonStyle(.plain)
             .disabled(currentPageID == nil)
@@ -821,8 +889,10 @@ struct EditorSidebarView: View {
                     .padding(.horizontal, 8)
                     .padding(.bottom, 12)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -840,11 +910,11 @@ struct EditorSidebarView: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: "doc.text")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.tint)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(sidebarAccent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.subheadline.weight(depth == 0 ? .semibold : .regular))
+                        .font(.subheadline.weight(depth == 0 ? .medium : .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Text(subtitle)
@@ -854,13 +924,17 @@ struct EditorSidebarView: View {
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.caption2)
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.tertiary)
             }
             .padding(.leading, CGFloat(max(0, depth)) * 14)
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
-            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.025))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
@@ -868,20 +942,24 @@ struct EditorSidebarView: View {
     }
 
     private var outlineEmpty: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Image(systemName: "list.bullet.indent")
-                .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 18, weight: .light))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .background(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.05), in: Circle())
             Text("大纲还是空的")
-                .font(.caption)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             Text("点上方按钮把当前页加入大纲；带目录的 PDF 会自动显示。")
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
         }
-        .frame(maxWidth: .infinity)
-        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 48)
         .accessibilityIdentifier("outline.empty")
     }
 

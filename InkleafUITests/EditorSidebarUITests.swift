@@ -140,4 +140,63 @@ final class EditorSidebarUITests: XCTestCase {
         waitForPageIndicator("第 3 页，共 3 页", in: app)
         XCTAssertTrue(close.exists, "点击大纲条目后边栏应保持展开")
     }
+
+    /// #159：验证大纲为空时左侧边栏紧贴顶栏下缘并撑满编辑区全高，绝不塌缩或居中漂移。
+    func testEmptyOutlineSidebarStaysDockedFullHeightBelowToolbar() throws {
+        let app = launchApp()
+        createNotebook(named: "EmptyOutline", pages: 2, in: app)
+
+        app.buttons["editor.pages"].tap()
+        let close = app.buttons["sidebar.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+
+        let viewport = app.scrollViews["editor.viewport"]
+        XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        let sidebar = app.descendants(matching: .any).matching(identifier: "editor.sidebar").firstMatch
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+
+        let pagesTabFrame = sidebar.frame
+
+        app.buttons["sidebar.tab.outline"].tap()
+        let emptyState = app.descendants(matching: .any).matching(identifier: "outline.empty").firstMatch
+        XCTAssertTrue(emptyState.waitForExistence(timeout: 5), "无大纲时应显示空态")
+        XCTAssertTrue(app.buttons["sidebar.addOutline"].exists)
+
+        let outlineTabFrame = sidebar.frame
+        let viewportFrame = viewport.frame
+
+        XCTAssertEqual(
+            outlineTabFrame.minY,
+            viewportFrame.minY,
+            accuracy: 6,
+            "空大纲侧栏顶部应紧贴工具栏下缘（与视口顶对齐），不能漂移至屏幕中部；sidebar=\(outlineTabFrame), viewport=\(viewportFrame)"
+        )
+        XCTAssertGreaterThanOrEqual(
+            outlineTabFrame.height,
+            viewportFrame.height - 34,
+            "空大纲侧栏应撑满编辑区全高（扣除底部安全区），不能塌缩；sidebar=\(outlineTabFrame), viewport=\(viewportFrame)"
+        )
+        XCTAssertEqual(
+            outlineTabFrame.minY,
+            pagesTabFrame.minY,
+            accuracy: 2,
+            "从页面切到大纲空态时侧栏顶部锚点应保持稳定"
+        )
+        XCTAssertEqual(
+            outlineTabFrame.height,
+            pagesTabFrame.height,
+            accuracy: 2,
+            "从页面切到大纲空态时侧栏高度应保持稳定"
+        )
+        XCTAssertLessThan(
+            close.frame.minY - viewportFrame.minY,
+            60,
+            "侧栏顶部关闭按钮应保持在顶栏紧下方，不能随空态下移；close=\(close.frame)"
+        )
+
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "feature-159-empty-outline-sidebar"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }

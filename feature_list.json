@@ -1889,5 +1889,29 @@
       "补充 WebImportUITests 覆盖书库入口、剪贴板提示、版式切换预览、导入后目录与检索以及编辑器打开原网页全链路"
     ],
     "passes": true
+  },
+  {
+    "id": 159,
+    "category": "界面",
+    "description": "修复大纲/页面左侧栏空态漂移至屏幕正中 + 现代简洁 iPadOS 风格重设计",
+    "steps": [
+      "修复 EditorSidebarView 与 EditorView 挂载高度约束，确保左侧边栏在页面/大纲及空态下始终紧贴顶部工具栏下缘并撑满底部全高，绝不塌缩或居中漂移；空态内容在全高面板内部合理居中留白",
+      "按现代简洁 iPadOS 分层表面重设计 EditorSidebarView：采用细腻半透明材质/柔和层级底色与 0.5pt 高光分割线、紧凑精致的顶部标题行与关闭按钮、现代胶囊滑块式「页面 / 大纲」分段切换、以及干净的轻量单强调色/细线「将当前页添加到大纲」与「添加新页」按钮，深浅色模式层次清晰",
+      "在 EditorSidebarUITests 中补充大纲空态几何位置回归断言：验证侧栏顶部 minY 紧贴工具栏下缘、高度撑满编辑区可用高度，并截图验收"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4) iPadOS 27.2 模拟器：EditorModelTests 31/31、EditorSidebarUITests 3/3（含新增 testEmptyOutlineSidebarStaysDockedFullHeightBelowToolbar 几何断言 minY=110.0 与视口顶对齐、高度撑满）与 SidebarBatchAndPDFCoverUITests 2/2 全部通过，实拍空大纲侧栏截图目检无漂移无塌缩。"
+  },
+  {
+    "id": 160,
+    "category": "界面",
+    "description": "参考 GoodNotes 6 现代简洁风格重构书库「+ 新建」菜单与书库视觉精炼",
+    "steps": [
+      "重构 LibraryNewMenuPopover 为现代简洁 GoodNotes 6 磨砂浮层（宽 300–320pt、细腻 0.5pt 描边与柔和阴影）：上半区为 2×2 现代快捷创建网格（新建笔记本 / QuickNote / 无限白板 / 学习闪卡组，轻底卡 + 简洁单色/轻强调色 SF Symbol + 1 行标题），下半区为清爽单行分组列表（新建文件夹 / 扫描文稿 / 图像建本 / 从网页导入 / 导入文件），去除彩虹方块底色徽章与冗长副标题，100% 保留所有既有 accessibilityIdentifier",
+      "精炼书库视觉质感（LibrarySidebarView 与 LibraryView）：左侧分类栏采用轻盈柔和选中态胶囊与克制字重，顶部「+ 新建」胶囊按钮、显示排序按钮与搜索栏采用更现代简洁的圆角比例、细描边与留白，深浅色模式通透利落",
+      "在 GoodNotesLibraryUITests / CreationSuiteUITests 回归验证所有既有入口并截图验收展开状态的「+ 新建」Popover"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4) iPadOS 27.2 模拟器：LibraryModelTests 41/41、GoodNotesLibraryUITests 4/4（含新增 2×2 网格与单行列表几何校验及全 9 项既有 accessibilityIdentifier 校验）与 SidebarBatchAndPDFCoverUITests 2/2 全部通过，实拍展开「+ 新建」Popover 截图目检通透简洁无裁切。"
   }
 ]

@@ -231,20 +231,25 @@ struct LibraryView: View {
         }
     }
 
-    /// GoodNotes 蓝色「+ 新建」胶囊按钮。
+    /// GoodNotes 6 现代简洁蓝色「+ 新建」胶囊按钮。
     private var newMenuButton: some View {
         Button {
             showingNewMenu = true
         } label: {
             Label("新建", systemImage: "plus")
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 38)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
                 .background(
-                    Color(red: 0.20, green: 0.43, blue: 0.95).gradient,
+                    Color(red: 0.14, green: 0.45, blue: 0.95),
                     in: Capsule()
                 )
+                .overlay {
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+                }
+                .shadow(color: Color(red: 0.14, green: 0.45, blue: 0.95).opacity(0.24), radius: 6, x: 0, y: 2)
                 .contentShape(Capsule())
                 .fixedSize(horizontal: true, vertical: false)
         }
@@ -288,10 +293,10 @@ struct LibraryView: View {
     }
 
     private var shelfHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
                 Text(headerTitle)
-                    .font(.system(size: 30, weight: .bold))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -304,12 +309,12 @@ struct LibraryView: View {
 
             if showsSearch {
                 LibrarySearchBar(text: $searchText)
-                    .frame(maxWidth: 360, alignment: .leading)
-                    .frame(height: 44)
+                    .frame(maxWidth: 340, alignment: .leading)
+                    .frame(height: 40)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
+        .padding(.horizontal, 22)
+        .padding(.top, 20)
         .overlay(alignment: .topLeading) {
             legacyAutomationControls
         }
@@ -343,14 +348,18 @@ struct LibraryView: View {
             }
         } label: {
             Image(systemName: isListView ? "list.bullet" : "square.grid.2x2")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 38, height: 34)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.primary.opacity(0.82))
+                .frame(width: 36, height: 36)
                 .background(
-                    Color.primary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    Color.primary.opacity(0.055),
+                    in: Circle()
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
+                .contentShape(Circle())
         }
         .accessibilityLabel("显示模式与排序")
         .accessibilityIdentifier("library.viewSortMenu")
@@ -845,6 +854,9 @@ private struct LibrarySearchBar: UIViewRepresentable {
         searchBar.searchBarStyle = .minimal
         searchBar.placeholder = "搜索名称或内容"
         searchBar.searchTextField.accessibilityIdentifier = "library.searchField"
+        searchBar.searchTextField.font = .systemFont(ofSize: 14.5)
+        searchBar.searchTextField.layer.cornerRadius = 11
+        searchBar.searchTextField.clipsToBounds = true
         searchBar.delegate = context.coordinator
         return searchBar
     }

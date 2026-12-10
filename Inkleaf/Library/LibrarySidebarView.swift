@@ -18,9 +18,17 @@ enum LibrarySidebarSection: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .documents: return "folder.fill"
+        case .documents: return "folder"
         case .favorites: return "star"
         case .trash: return "trash"
+        }
+    }
+
+    var selectedSystemImage: String {
+        switch self {
+        case .documents: return "folder.fill"
+        case .favorites: return "star.fill"
+        case .trash: return "trash.fill"
         }
     }
 
@@ -44,7 +52,13 @@ struct LibrarySidebarView: View {
     var onOpenSettings: () -> Void
 
     private var selectedTint: Color {
-        colorScheme == .dark ? Color(red: 0.55, green: 0.78, blue: 0.70) : .accentColor
+        colorScheme == .dark
+            ? Color(red: 0.42, green: 0.69, blue: 1.0)
+            : Color(red: 0.14, green: 0.45, blue: 0.95)
+    }
+
+    private var hairlineColor: Color {
+        colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)
     }
 
     var body: some View {
@@ -59,13 +73,13 @@ struct LibrarySidebarView: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("书架")
-                .font(.title3.weight(.bold))
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 8)
+                .padding(.top, 18)
+                .padding(.bottom, 10)
 
             ForEach(LibrarySidebarSection.allCases) { section in
                 sidebarButton(section)
@@ -73,20 +87,28 @@ struct LibrarySidebarView: View {
 
             Spacer(minLength: 16)
 
-            Divider()
+            Rectangle()
+                .fill(hairlineColor)
+                .frame(height: 0.5)
                 .padding(.horizontal, 14)
 
             Button(action: onOpenSettings) {
-                Label("设置", systemImage: "gearshape")
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .contentShape(Capsule())
+                HStack(spacing: 10) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15, weight: .regular))
+                        .frame(width: 22)
+                    Text("设置")
+                        .font(.system(size: 14.5, weight: .regular))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 38)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
+            .padding(.top, 4)
             .padding(.bottom, 12)
             .accessibilityIdentifier("library.sidebar.settings")
         }
@@ -102,20 +124,20 @@ struct LibrarySidebarView: View {
         return Button {
             selection = section
         } label: {
-            HStack(spacing: 11) {
-                Image(systemName: section.systemImage)
-                    .font(.system(size: 16, weight: .semibold))
+            HStack(spacing: 10) {
+                Image(systemName: isSelected ? section.selectedSystemImage : section.systemImage)
+                    .font(.system(size: 15, weight: isSelected ? .medium : .regular))
                     .frame(width: 22)
                 Text(section.title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .font(.system(size: 14.5, weight: isSelected ? .medium : .regular))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isSelected ? selectedTint : Color.primary.opacity(0.78))
+            .foregroundStyle(isSelected ? selectedTint : Color.primary.opacity(0.76))
             .padding(.horizontal, 12)
-            .frame(height: 40)
+            .frame(height: 38)
             .background {
                 Capsule(style: .continuous)
-                    .fill(isSelected ? selectedTint.opacity(0.16) : Color.clear)
+                    .fill(isSelected ? selectedTint.opacity(colorScheme == .dark ? 0.15 : 0.10) : Color.clear)
             }
             .contentShape(Capsule(style: .continuous))
         }
@@ -127,18 +149,20 @@ struct LibrarySidebarView: View {
 
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(
-                Color(uiColor: UIColor { traits in
-                    traits.userInterfaceStyle == .dark
-                        ? UIColor(red: 0.110, green: 0.118, blue: 0.133, alpha: 1)
-                        : UIColor(red: 0.957, green: 0.961, blue: 0.969, alpha: 1)
-                })
-            )
+            .fill(.ultraThinMaterial)
             .overlay {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.6)
+                    .fill(
+                        colorScheme == .dark
+                            ? Color(red: 0.115, green: 0.122, blue: 0.136).opacity(0.72)
+                            : Color(red: 0.962, green: 0.966, blue: 0.975).opacity(0.72)
+                    )
             }
-            .shadow(color: .black.opacity(0.07), radius: 10, x: 0, y: 3)
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(hairlineColor, lineWidth: 0.5)
+            }
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.05), radius: 12, x: 0, y: 3)
     }
 }
 

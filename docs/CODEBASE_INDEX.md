@@ -4,8 +4,8 @@
 
 ## 1. Git 基线与刷新方式
 
-- **代码基线提交**：`b27724e798bd4d2dcd95797685b30efe9334d602`（短哈希 `b27724e`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（96 文件 / 39083 行）、`InkleafTests/`（35 文件 / 324 用例）、`InkleafUITests/`（26 文件 / 134 用例）
+- **代码基线提交**：`102920d436294ca8bb16ab5bd2461c188f447e2f`（短哈希 `102920d`，分支 `sorry211311482-ui/指挥分支`）
+- **覆盖范围**：`Inkleaf/`（96 文件 / 39234 行）、`InkleafTests/`（35 文件 / 324 用例）、`InkleafUITests/`（26 文件 / 135 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -35,7 +35,7 @@
 
 ### 3.1 PDF 拖选文字（高缩放 / 阅读模式 / 长按 / AI 浮条）
 - `Inkleaf/PDF/PDFTextSelectionView.swift` — `PDFTextSelectionInteractionMode`:L6, `PDFSelectionOverlayLayout`:L22, `PDFSelectionHandleLogic`:L131, `PDFSelectionDragLogic`:L157, `PDFTextSelectionView`:L207, `PDFTextSelectionGestureView`:L733, `hitTest(_:with:)`:L848, `detachSecondaryRecognizers`:L904, `PDFTextSelectionDragRecognizer`:L927
-- `Inkleaf/Editor/EditorView.swift` — `PDFTextPointerPolicy.requiresTwoFingerPan`:L32, `pdfTextSelectionLayer`:L1964, `pdfPassiveTextSelectionEnabled`:L2003, `handlePDFTextAIAction`:L1383
+- `Inkleaf/Editor/EditorView.swift` — `PDFTextPointerPolicy.requiresTwoFingerPan`:L32, `pdfTextSelectionLayer`:L1968, `pdfPassiveTextSelectionEnabled`:L2007, `handlePDFTextAIAction`:L1387
 - `Inkleaf/Editor/GoodNotesTopChrome.swift` — `primaryToolGroup (tool.pdfText)`:L416
 
 ### 3.2 PDF 满幅放大渲染、翻页缓存预渲染与 120Hz 横向翻页
@@ -44,7 +44,7 @@
 - `Inkleaf/PDF/PDFOutlineAndLinks.swift` — `PDFLinkExtractor.links`:L166, `PDFLinkExtractor.annotationRect`:L300
 - `Inkleaf/Editor/EditorViewport.swift` — `HorizontalPageZoomContainer`:L81, `EditorViewport.Controller`:L628, `handleHorizontalUserScroll`:L1196, `scrollViewDidEndDecelerating`:L1285, `reportVisiblePage`:L1636
 - `Inkleaf/Editor/EditorModel.swift` — `ensureDrawingLoadedAsync`:L113, `capturePreviewAsync`:L195, `setCurrentPage`:L379, `saveNow`:L638
-- `Inkleaf/Editor/EditorView.swift` — `horizontalPageWidth`:L1648, `prefetchNeighborPDFPages`:L1552
+- `Inkleaf/Editor/EditorView.swift` — `horizontalPageWidth`:L1652, `prefetchNeighborPDFPages`:L1556
 - `Inkleaf/Storage/NotebookStore.swift` — `hasDrawingFile / loadDrawingWithByteCount`:L240
 
 ### 3.3 原生 AI 侧边栏、流式对话引擎与笔记/闪卡回写
@@ -55,7 +55,7 @@
 - `Inkleaf/AI/AINotebookBridge.swift` — `extractPageContext`:L22, `insertTextNote`:L91, `insertFlashcardPage`:L138
 - `Inkleaf/AI/EditorAISidebarView.swift` — `EditorAISidebarView`:L5
 - `Inkleaf/AI/AIMarkdownMathView.swift` — `AIMarkdownMathView`:L1943
-- `Inkleaf/Editor/EditorView.swift` — `aiNotebookCallbacks`:L1304, `insertAINote / insertAIFlashcard`:L1322, `requestAIPageContext`:L1369
+- `Inkleaf/Editor/EditorView.swift` — `aiNotebookCallbacks`:L1308, `insertAINote / insertAIFlashcard`:L1326, `requestAIPageContext`:L1373
 
 ### 3.4 Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单
 - `Inkleaf/Canvas/DrawingCanvas.swift` — `DrawingToolState`:L152, `PencilHoverPreviewPolicy`:L578, `DrawingCanvas`:L597
@@ -79,9 +79,9 @@
 - **`Inkleaf/Library/`**：
   - `Inkleaf/Library/CoverArtworkView.swift` (441L) — `CoverArtworkRenderer`:L5, `CoverView`:L386
   - `Inkleaf/Library/LibraryModel.swift` (1328L) — `PaperTemplateCategory`:L8, `PaperTemplate`:L27, `CoverCategory`:L97, `CoverStyle`:L116, `NotebookKind`:L186
-  - `Inkleaf/Library/LibraryNewMenuPopover.swift` (244L) — `LibraryNewMenuPopover`:L7
-  - `Inkleaf/Library/LibrarySidebarView.swift` (148L) — `LibrarySidebarSection`:L4, `LibrarySidebarView`:L41
-  - `Inkleaf/Library/LibraryView.swift` (951L) — `LibraryView`:L7, `Coordinator`:L859, `FavoriteStarButton`:L875, `NotebookCell`:L906
+  - `Inkleaf/Library/LibraryNewMenuPopover.swift` (277L) — `LibraryNewMenuPopover`:L7
+  - `Inkleaf/Library/LibrarySidebarView.swift` (172L) — `LibrarySidebarSection`:L4, `LibrarySidebarView`:L49
+  - `Inkleaf/Library/LibraryView.swift` (963L) — `LibraryView`:L7, `Coordinator`:L871, `FavoriteStarButton`:L887, `NotebookCell`:L918
   - `Inkleaf/Library/NewFolderSheet.swift` (194L) — `FolderGlyphView`:L21, `NewFolderSheet`:L45
   - `Inkleaf/Library/NewNotebookSheet.swift` (627L) — `NotebookCreationRequest`:L5, `NewNotebookSheet`:L15, `GalleryFocus`:L16
   - `Inkleaf/Library/NotebookMenu.swift` (262L) — `NotebookMenu`:L5, `MoveDestinationSheet`:L105, `ChangeCoverSheet`:L155
@@ -95,8 +95,8 @@
   - `Inkleaf/Editor/EditorMoreMenuView.swift` (580L) — `EditorMoreMenuView`:L6, `GotoPageSheet`:L530
   - `Inkleaf/Editor/EditorSearchSidebarView.swift` (627L) — `EditorSearchSidebarTab`:L5, `EditorSearchResult`:L20, `EditorSearchOutlineResult`:L30, `Source`:L31, `SearchSnippet`:L47
   - `Inkleaf/Editor/EditorSharePopoverView.swift` (183L) — `EditorSharePopoverView`:L8
-  - `Inkleaf/Editor/EditorSidebarView.swift` (891L) — `EditorSidebarTab`:L4, `SidebarPageFilter`:L26, `SidebarBatchActions`:L42, `EditorSidebarView`:L65
-  - `Inkleaf/Editor/EditorView.swift` (3059L) — `FindMatch`:L6, `Kind`:L7, `PDFTextPointerPolicy`:L31, `EditorView`:L53, `ToolBar`:L2562
+  - `Inkleaf/Editor/EditorSidebarView.swift` (969L) — `EditorSidebarTab`:L4, `SidebarPageFilter`:L26, `SidebarBatchActions`:L42, `EditorSidebarView`:L65
+  - `Inkleaf/Editor/EditorView.swift` (3063L) — `FindMatch`:L6, `Kind`:L7, `PDFTextPointerPolicy`:L31, `EditorView`:L53, `ToolBar`:L2566
   - `Inkleaf/Editor/EditorViewport.swift` (1907L) — `PullToAddPageMetrics`:L48, `HorizontalPageZoomContainer`:L81, `Controller`:L120, `EditorViewport`:L567, `Controller`:L628
   - `Inkleaf/Editor/FlashcardStudySheet.swift` (266L) — `FlashcardStudySheet`:L5, `Rating`:L6
   - `Inkleaf/Editor/FloatingToolBar.swift` (1108L) — `FloatingToolBar`:L8

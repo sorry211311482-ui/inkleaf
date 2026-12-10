@@ -88,7 +88,13 @@ final class GoodNotesLibraryUITests: XCTestCase {
 
         for identifier in [
             "library.newMenu.notebook",
+            "library.newMenu.quickNote",
+            "library.newMenu.whiteboard",
+            "library.newMenu.studySet",
             "library.newMenu.folder",
+            "library.newMenu.scan",
+            "library.newMenu.photoNotebook",
+            "library.newMenu.importWebpage",
             "library.newMenu.import"
         ] {
             XCTAssertTrue(
@@ -96,6 +102,45 @@ final class GoodNotesLibraryUITests: XCTestCase {
                 "气泡菜单应包含 \(identifier)"
             )
         }
+
+        // #160：校验上半区 2×2 现代网格与下半区单行列表布局。
+        let notebookTile = app.buttons["library.newMenu.notebook"]
+        let quickNoteTile = app.buttons["library.newMenu.quickNote"]
+        let whiteboardTile = app.buttons["library.newMenu.whiteboard"]
+        let folderRow = app.buttons["library.newMenu.folder"]
+        let importRow = app.buttons["library.newMenu.import"]
+
+        XCTAssertEqual(
+            notebookTile.frame.minY,
+            quickNoteTile.frame.minY,
+            accuracy: 4,
+            "新建笔记本与 QuickNote 应并排在 2×2 网格第一行"
+        )
+        XCTAssertGreaterThan(
+            quickNoteTile.frame.minX,
+            notebookTile.frame.maxX - 2,
+            "QuickNote 应位于新建笔记本右侧"
+        )
+        XCTAssertGreaterThan(
+            whiteboardTile.frame.minY,
+            notebookTile.frame.maxY - 2,
+            "无限白板应位于 2×2 网格第二行"
+        )
+        XCTAssertGreaterThan(
+            folderRow.frame.minY,
+            whiteboardTile.frame.maxY,
+            "新建文件夹单行入口应位于 2×2 网格下方"
+        )
+        XCTAssertGreaterThan(
+            importRow.frame.minY,
+            folderRow.frame.maxY,
+            "导入文件单行入口应位于列表下方"
+        )
+
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "feature-160-library-new-menu-popover"
+        attachment.lifetime = .keepAlways
+        add(attachment)
 
         app.buttons["library.newMenu.notebook"].tap()
 
