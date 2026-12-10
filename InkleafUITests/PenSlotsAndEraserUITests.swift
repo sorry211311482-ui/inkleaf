@@ -483,7 +483,7 @@ final class PenSlotsAndEraserUITests: XCTestCase {
             app.buttons["tool.eraser"].tap()
             XCTAssertTrue(app.buttons["tool.eraserOptionsMenu"].waitForExistence(timeout: 3),
                           "第 \(cycle) 轮切橡皮后应显示橡皮选项菜单")
-            for (sizeID, expectedPt) in [("small", "12 pt"), ("medium", "20 pt"), ("large", "36 pt")] {
+            for (sizeID, expectedPt) in [("small", "16 pt"), ("medium", "36 pt"), ("large", "72 pt")] {
                 let btn = app.buttons["tool.eraserSize.\(sizeID)"]
                 XCTAssertTrue(btn.exists && btn.isHittable, "第 \(cycle) 轮橡皮尺寸 \(sizeID) 应可点击")
                 let val = btn.value as? String ?? ""

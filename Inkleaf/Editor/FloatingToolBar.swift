@@ -694,43 +694,16 @@ struct FloatingToolBar: View {
         .accessibilityIdentifier("tool.width")
     }
 
-    // MARK: - #161 Backend Wiring Hook
-    // Wave 2 合入后端 #161 后，以下收藏匹配与 toggle 辅助方法可直接替换为
-    // `settings.isFavoritePen(currentFavoriteCandidate)` 与 `settings.toggleFavoritePen(currentFavoriteCandidate)`。
-
     private var currentFavoriteCandidate: FavoritePen {
         FavoritePen(kind: tools.kind, width: current.width, color: current.color.resolve(in: environment))
     }
 
-    private func matchesFavorite(_ lhs: FavoritePen, _ rhs: FavoritePen) -> Bool {
-        guard lhs.kind == rhs.kind, abs(lhs.width - rhs.width) <= 0.01 else { return false }
-        let ca = lhs.color.resolve(in: environment)
-        let cb = rhs.color.resolve(in: environment)
-        return abs(Double(ca.red) - Double(cb.red)) <= 0.005
-            && abs(Double(ca.green) - Double(cb.green)) <= 0.005
-            && abs(Double(ca.blue) - Double(cb.blue)) <= 0.005
-            && abs(Double(ca.opacity) - Double(cb.opacity)) <= 0.005
-    }
-
-    private var isCurrentPenFavorited: Bool {
-        let candidate = currentFavoriteCandidate
-        return settings.favoritePens.contains { matchesFavorite($0, candidate) }
-    }
-
-    private func toggleCurrentFavoritePen() {
-        let candidate = currentFavoriteCandidate
-        if let existing = settings.favoritePens.first(where: { matchesFavorite($0, candidate) }) {
-            settings.removeFavoritePen(existing.id)
-        } else {
-            settings.addFavoritePen(candidate)
-        }
-    }
-
     @ViewBuilder
     private var favoriteControls: some View {
-        let favorited = isCurrentPenFavorited
+        let currentPen = currentFavoriteCandidate
+        let favorited = settings.isFavoritePen(currentPen)
         Button {
-            toggleCurrentFavoritePen()
+            settings.toggleFavoritePen(currentPen)
         } label: {
             Image(systemName: favorited ? "star.fill" : "star")
                 .font(.system(size: 13.5, weight: favorited ? .semibold : .medium))

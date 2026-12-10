@@ -1924,7 +1924,8 @@
       "修复 FavoritePen.hasSameSettings(as:) 的浮点严格相等缺陷（引入宽度 0.01 与 RGBA 0.005 容差），并在 AppSettings 新增 isFavoritePen(_:) 与 toggleFavoritePen(_:) 实现收藏/取消收藏原子切换与持久化",
       "更新 EditorModelTests 中 EraserSize.large.width 断言，并在 PenSlotsAndEraserTests 补充 16/36/72pt 橡皮宽度绑定、收藏笔色空间往返容差匹配及 toggleFavoritePen 增删持久化单元测试"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：InkleafTests 326/326 全量通过（含 PenSlotsAndEraserTests 橡皮 16/36/72pt 与收藏笔容差切换单测），PenSlotsAndEraserUITests 11/11 通过。"
   },
   {
     "id": 162,
@@ -1935,7 +1936,8 @@
       "调整 ToolSlotPopoverView 在 .color 模式下的卡片宽度（308–316pt）与对称内边距，居中/等分排布首行快捷色点与下方色板网格并补齐 .clipped()，彻底消除左上角按钮裁切与首行黄点溢出",
       "在 PenSlotsAndEraserUITests 补充快捷颜色弹窗几何边界断言（校验顶部按钮与全部色点 frame 严格位于弹窗容器内），并截图目检验收"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserUITests.testQuickColorPopoverItemsStayInsideCardBounds 与全量 11/11 通过。"
   },
   {
     "id": 163,
@@ -1947,7 +1949,8 @@
       "在 FloatingToolBar.attributeCapsule、penKindButtons、quickWidthButtons、eraserSizeButtons 及 EditorView.editorToolOptions 引入局部作用域弹簧动画、matchedGeometryEffect 与平滑 opacity+scale 过渡，确保笔 ↔ 橡皮切换时胶囊宽度与内容丝滑形变且不干扰画布布局",
       "补充 UI 测试验证收藏五角星点亮→取消→再收藏闭环、橡皮三档选择以及笔 ↔ 橡皮反复切换后全部既有 accessibilityIdentifier 正常"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "FloatingToolBar.swift 已接入 settings.isFavoritePen/toggleFavoritePen 真实后端接口；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserUITests.testFavoriteStarToggleAndRepeatedPenEraserSpringTransitions（含 16/36/72pt 橡皮档位校验）及全部 4 个 UI 回归套件 23/23 通过。"
   },
   {
     "id": 164,
@@ -1958,6 +1961,7 @@
       "重设计 FloatingToolBar 与 PageToolCapsules（激光笔/胶带/文本预设）：去除强锁暗色厚重黑底，改为深浅色自适应现代磨砂双胶囊（轻柔描边与克制阴影），同步让 PenNibIllustration、PenWidthSlotGlyph 与 PencilGraphiteStrokeGlyph 随 colorScheme 自适应高对比描边",
       "在 iPad 模拟器浅色与深色模式下回归 GoodNotesThreeTierBarUITests、FloatingToolBarUITests、PenSlotsAndEraserUITests、ChromeLaserTapeUITests，并截取笔具态/橡皮态/快捷颜色弹窗截图验收"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：GoodNotesThreeTierBarUITests 5/5、FloatingToolBarUITests 3/3、PenSlotsAndEraserUITests 11/11、ChromeLaserTapeUITests 4/4（共 23/23）与 InkleafTests 326/326 全部通过。"
   }
 ]
