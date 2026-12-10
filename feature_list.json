@@ -1913,5 +1913,51 @@
     ],
     "passes": true,
     "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4) iPadOS 27.2 模拟器：LibraryModelTests 41/41、GoodNotesLibraryUITests 4/4（含新增 2×2 网格与单行列表几何校验及全 9 项既有 accessibilityIdentifier 校验）与 SidebarBatchAndPDFCoverUITests 2/2 全部通过，实拍展开「+ 新建」Popover 截图目检通透简洁无裁切。"
+  },
+  {
+    "id": 161,
+    "category": "书写引擎",
+    "description": "重构橡皮擦三档大尺寸梯度（16/36/72pt）、优化大尺寸擦除光标表现，并修复收藏笔容差匹配与一键切换接口",
+    "steps": [
+      "将 EraserSize 三档擦除直径升级为 small=16pt（精细）、medium=36pt（常规默认）、large=72pt（大面积强力擦除），DrawingToolState / DrawingCanvas / Coordinator 统一使用 EraserSize.medium.width 消除硬编码 20pt，确保 PKEraserTool、HighlighterEraser 半径与悬停/拖拽光标实时同步",
+      "优化 PageDrawingView.eraserCursor 与悬停预览在大尺寸（72pt）下的半透明填充与清晰描边，避免擦除时遮挡下方笔迹",
+      "修复 FavoritePen.hasSameSettings(as:) 的浮点严格相等缺陷（引入宽度 0.01 与 RGBA 0.005 容差），并在 AppSettings 新增 isFavoritePen(_:) 与 toggleFavoritePen(_:) 实现收藏/取消收藏原子切换与持久化",
+      "更新 EditorModelTests 中 EraserSize.large.width 断言，并在 PenSlotsAndEraserTests 补充 16/36/72pt 橡皮宽度绑定、收藏笔色空间往返容差匹配及 toggleFavoritePen 增删持久化单元测试"
+    ],
+    "passes": false
+  },
+  {
+    "id": 162,
+    "category": "界面",
+    "description": "修复快捷颜色弹窗内容超框溢出（重置按钮裁切与首行黄色圆点凸出左边框）",
+    "steps": [
+      "为 EditorView 中的 ColorPalette 增加嵌入式布局支持（embedded 参数去掉嵌套 padding(18) 与硬编码 frame(width: 300)，改用 6 列 flexible GridItem），保持独立颜色 Popover 尺寸不变",
+      "调整 ToolSlotPopoverView 在 .color 模式下的卡片宽度（308–316pt）与对称内边距，居中/等分排布首行快捷色点与下方色板网格并补齐 .clipped()，彻底消除左上角按钮裁切与首行黄点溢出",
+      "在 PenSlotsAndEraserUITests 补充快捷颜色弹窗几何边界断言（校验顶部按钮与全部色点 frame 严格位于弹窗容器内），并截图目检验收"
+    ],
+    "passes": false
+  },
+  {
+    "id": 163,
+    "category": "界面",
+    "description": "修复收藏五角星点亮后可再次点击取消，并实现主工具栏与悬浮二级胶囊（笔 ↔ 橡皮）丝滑弹簧切换动画",
+    "steps": [
+      "重构 FloatingToolBar.favoriteControls：实时反映当前笔具收藏态（star ↔ 高亮 star.fill），点击一键收藏与再次点击取消收藏，保留 tool.favorite.add 标识与右侧收藏笔列表；同步将 widthMenu 橡皮档位改为读取 EraserSize.allCases 并升级三档橡皮圆点比例与 pt 朗读值",
+      "在 GoodNotesTopChrome.primaryToolGroup 引入 @Namespace + matchedGeometryEffect 滑动选中胶囊，配合局部 spring 动画消除主工具切换跳变",
+      "在 FloatingToolBar.attributeCapsule、penKindButtons、quickWidthButtons、eraserSizeButtons 及 EditorView.editorToolOptions 引入局部作用域弹簧动画、matchedGeometryEffect 与平滑 opacity+scale 过渡，确保笔 ↔ 橡皮切换时胶囊宽度与内容丝滑形变且不干扰画布布局",
+      "补充 UI 测试验证收藏五角星点亮→取消→再收藏闭环、橡皮三档选择以及笔 ↔ 橡皮反复切换后全部既有 accessibilityIdentifier 正常"
+    ],
+    "passes": false
+  },
+  {
+    "id": 164,
+    "category": "界面",
+    "description": "按现代简洁 iPadOS 18+ / GoodNotes 6 风格重设计编辑器主工具栏与悬浮二级工具栏（深浅色自适应）",
+    "steps": [
+      "重设计 GoodNotesTopChrome：去除深海军蓝+宝蓝复古底色与实心白方块选中态，改为与 #159/#160 一致的现代分层表面（浅色柔和灰标签带+纯净微磨砂主栏+0.5pt 细分割线，深色分层炭灰），配备克制单色图标与顺滑半透明强调色胶囊选中指示器，保持 tabBarHeight/mainBarHeight 与全部 accessibilityIdentifier 兼容",
+      "重设计 FloatingToolBar 与 PageToolCapsules（激光笔/胶带/文本预设）：去除强锁暗色厚重黑底，改为深浅色自适应现代磨砂双胶囊（轻柔描边与克制阴影），同步让 PenNibIllustration、PenWidthSlotGlyph 与 PencilGraphiteStrokeGlyph 随 colorScheme 自适应高对比描边",
+      "在 iPad 模拟器浅色与深色模式下回归 GoodNotesThreeTierBarUITests、FloatingToolBarUITests、PenSlotsAndEraserUITests、ChromeLaserTapeUITests，并截取笔具态/橡皮态/快捷颜色弹窗截图验收"
+    ],
+    "passes": false
   }
 ]
