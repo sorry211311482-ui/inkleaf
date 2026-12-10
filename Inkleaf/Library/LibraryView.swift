@@ -504,13 +504,13 @@ struct LibraryView: View {
                     if currentFolders.isEmpty && currentNotebooks.isEmpty {
                         emptyState
                     } else {
-                        if !currentFolders.isEmpty {
-                            folderRow
-                        }
                         if isListView {
+                            if !currentFolders.isEmpty {
+                                folderList
+                            }
                             notebookList
                         } else {
-                            notebookGrid
+                            shelfGrid
                         }
                     }
                 }
@@ -705,38 +705,86 @@ struct LibraryView: View {
         .padding(.bottom, 4)
     }
 
-    private var folderRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 16) {
-                ForEach(currentFolders) { folder in
+    private func folderItemCount(for folder: Folder) -> Int {
+        let subFolderCount = library.folders.filter { $0.parentID == folder.id }.count
+        let notebookCount = library.notebooks.filter { $0.folderID == folder.id }.count
+        return subFolderCount + notebookCount
+    }
+
+    @ViewBuilder
+    private func folderContextMenuItems(for folder: Folder) -> some View {
+        Button {
+            editingFolder = folder
+        } label: {
+            Label("编辑名称与外观", systemImage: "paintbrush")
+        }
+        Divider()
+        Button(role: .destructive) {
+            library.deleteFolder(id: folder.id)
+        } label: {
+            Label("删除文件夹", systemImage: "trash")
+        }
+    }
+
+    private func folderMenuButton(for folder: Folder) -> some View {
+        Menu {
+            folderContextMenuItems(for: folder)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.68))
+                .frame(width: 28, height: 28)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("更多操作 \(folder.name)")
+        .accessibilityIdentifier("library.folder.menu.\(folder.name)")
+    }
+
+    private var folderList: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(currentFolders) { folder in
+                HStack(spacing: 12) {
                     NavigationLink {
                         LibraryView(folderID: folder.id)
                     } label: {
-                        VStack(spacing: 6) {
-                            FolderGlyphView(color: folder.color, icon: folder.icon, size: 48)
-                            Text(folder.name)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                                .frame(width: 86)
-                                .foregroundStyle(.primary)
+                        HStack(spacing: 14) {
+                            FolderGlyphView(color: folder.color, icon: folder.icon, size: 46)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(folder.name)
+                                    .font(.headline)
+                                    .lineLimit(1)
+                                    .foregroundStyle(.primary)
+                                Text("\(folderItemCount(for: folder)) 项")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(folder.modifiedAt, format: .dateTime.year().month().day().hour().minute())
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
-                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("library.folder.\(folder.name)")
                     .contextMenu {
-                        Button {
-                            editingFolder = folder
-                        } label: {
-                            Label("编辑名称与外观", systemImage: "paintbrush")
-                        }
-                        Divider()
-                        Button(role: .destructive) {
-                            library.deleteFolder(id: folder.id)
-                        } label: {
-                            Label("删除文件夹", systemImage: "trash")
-                        }
+                        folderContextMenuItems(for: folder)
                     }
+
+                    folderMenuButton(for: folder)
+                }
+                .padding(.vertical, 8)
+
+                if folder.id != currentFolders.last?.id || !currentNotebooks.isEmpty {
+                    Divider().padding(.leading, 60)
                 }
             }
         }
@@ -817,11 +865,39 @@ struct LibraryView: View {
         }
     }
 
-    private var notebookGrid: some View {
+    private var shelfGrid: some View {
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: 160), spacing: 20)],
             spacing: 24
         ) {
+            ForEach(currentFolders) { folder in
+                ZStack(alignment: .top) {
+                    NavigationLink {
+                        LibraryView(folderID: folder.id)
+                    } label: {
+                        FolderCell(folder: folder, itemCount: folderItemCount(for: folder))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("library.folder.\(folder.name)")
+                    .contextMenu {
+                        folderContextMenuItems(for: folder)
+                    }
+
+                    // 将「...」菜单按钮贴合在文件夹前盖右下角，避免悬浮在卡片上方空白处。
+                    Color.clear
+                        .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                        .overlay(alignment: .bottom) {
+                            Color.clear
+                                .aspectRatio(FolderGlyphView.aspectRatio, contentMode: .fit)
+                                .padding(.bottom, 4)
+                                .overlay(alignment: .bottomTrailing) {
+                                    folderMenuButton(for: folder)
+                                        .padding(10)
+                                }
+                        }
+                }
+            }
+
             ForEach(currentNotebooks) { notebook in
                 ZStack(alignment: .topTrailing) {
                     NavigationLink(value: EditorRoute(notebook: notebook)) {
@@ -956,6 +1032,37 @@ struct NotebookCell: View {
                 .foregroundStyle(.secondary)
 
             Text(notebook.modifiedAt, format: .dateTime.year().month().day().hour().minute())
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// 书架中的现代大号文件夹卡片：与笔记本封面同列宽、底部对齐，展示立体分层文件夹与内容统计。
+struct FolderCell: View {
+    let folder: Folder
+    let itemCount: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ZStack(alignment: .bottom) {
+                Color.clear
+                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
+
+                FolderGlyphView(color: folder.color, icon: folder.icon)
+                    .padding(.bottom, 4)
+            }
+
+            Text(folder.name)
+                .font(.headline)
+                .lineLimit(2)
+                .foregroundStyle(.primary)
+
+            Text("\(itemCount) 项")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Text(folder.modifiedAt, format: .dateTime.year().month().day().hour().minute())
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
