@@ -1829,5 +1829,17 @@
     ],
     "passes": true,
     "verifiedOn": "iPad Pro 13-inch (M5)、iPadOS 27.2 模拟器。PDFReadingAndJumpHistoryTests 21/21 通过，覆盖切换顺序、不同纸张的缩放下限与纵向页顶跳转；GhostPullAndNewPageUITests 6/6 通过，覆盖缩小后双向滑页、放大后从纸面边缘翻页以及显式重置；横纵 PDF 内链、原生目录与返回历史两项定向 UI 用例均通过。"
+  },
+  {
+    "id": 154,
+    "category": "界面",
+    "description": "修复 AI 侧边栏整屏宽度穿透溢出与无法缩小",
+    "steps": [
+      "移除 EditorAISidebarView 消息列表的 containerRelativeFrame(.horizontal)，防止侧边栏内部容器撑破停靠宽度导致整屏溢出",
+      "在 EditorView 的停靠态与浮层态 aiSidebarContent 外层补齐 .clipped()，并为停靠态拖拽手柄设置 .zIndex(1) 保证缩窄手势不被遮挡",
+      "补充 AISidebarUITests 回归测试覆盖公式卡片边界约束、停靠拖拽加宽/缩窄与关闭按钮可点击性"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4)、iPadOS 27.2 模拟器运行 InkleafUITests/AISidebarUITests 5/5 全部通过。"
   }
 ]

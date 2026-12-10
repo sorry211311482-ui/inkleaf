@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "2f776dcbfe0146ca1cf951ce3ef1f9e0d75c42bc",
-  "codeBaselineShort": "2f776dc",
+  "codeBaselineCommit": "6d6ccbd04421db94ece4fc273a1c80cffe23463f",
+  "codeBaselineShort": "6d6ccbd",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 88,
-    "sourceLines": 36098,
+    "sourceLines": 36100,
     "unitTestFiles": 33,
     "unitTestMethods": 304,
     "uiTestFiles": 25,
-    "uiTestMethods": 130
+    "uiTestMethods": 131
   },
   "hotPaths": [
     {
@@ -71,15 +71,15 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1946
+              "line": 1949
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 1985
+              "line": 1988
             },
             {
               "label": "handlePDFTextAIAction",
-              "line": 1365
+              "line": 1368
             }
           ]
         },
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1630
+              "line": 1633
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1534
+              "line": 1537
             }
           ]
         },
@@ -325,15 +325,15 @@
           "symbols": [
             {
               "label": "aiNotebookCallbacks",
-              "line": 1286
+              "line": 1289
             },
             {
               "label": "insertAINote / insertAIFlashcard",
-              "line": 1304
+              "line": 1307
             },
             {
               "label": "requestAIPageContext",
-              "line": 1351
+              "line": 1354
             }
           ]
         }
@@ -725,7 +725,7 @@
       },
       {
         "file": "Inkleaf/AI/EditorAISidebarView.swift",
-        "lines": 1841,
+        "lines": 1840,
         "types": [
           {
             "kind": "struct",
@@ -1155,7 +1155,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3041,
+        "lines": 3044,
         "types": [
           {
             "kind": "struct",
@@ -1180,27 +1180,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2544
+            "line": 2547
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2899
+            "line": 2902
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 2954
+            "line": 2957
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 2964
+            "line": 2967
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 2981
+            "line": 2984
           }
         ]
       },
@@ -3834,19 +3834,23 @@
       "methods": [
         {
           "name": "testAISettingsOnboardingAndConnectionTest",
-          "line": 68
+          "line": 87
         },
         {
           "name": "testReadOnlyPDFSelectionTranslateInsertNoteAndFlashcard",
-          "line": 136
+          "line": 155
+        },
+        {
+          "name": "testDockedSidebarKeepsFormulaInBoundsWhileResizing",
+          "line": 224
         },
         {
           "name": "testLibrarySettingsAIEntryAndPortraitSidebarToggle",
-          "line": 205
+          "line": 276
         },
         {
           "name": "testInlineOpenAIAPIConfigAndCodexComposerModelPicker",
-          "line": 243
+          "line": 314
         }
       ]
     },
