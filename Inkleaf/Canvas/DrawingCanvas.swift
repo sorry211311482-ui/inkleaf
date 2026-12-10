@@ -15,6 +15,13 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
     /// 工具栏与画笔弹窗展示的 4 种核心书写笔（按 GoodNotes 常用顺序排列）。
     static let toolbarCases: [PenKind] = [.ballpoint, .pen, .pencil, .marker]
 
+    /// 共享书写槽位（粗细 / 颜色 / 笔画线型）的笔族：钢笔、圆珠笔、画笔。
+    /// 铅笔与荧光笔各自使用完全独立的槽位，互不影响。
+    static var writingFamilyCases: [PenKind] { [.pen, .ballpoint, .brush] }
+
+    /// 是否属于共享书写槽位的笔族。
+    var isWritingFamily: Bool { Self.writingFamilyCases.contains(self) }
+
     var id: String { rawValue }
 
     var title: String {
@@ -159,12 +166,42 @@ final class DrawingToolState {
     private var previousPen: PenKind = .pen
     private var settings: [PenKind: PenSettings] = PenSettings.defaults
 
+    /// 最近一次选中的书写笔族笔具（钢笔 / 圆珠笔 / 画笔），跨重启保留。
+    private(set) var lastSelectedWritingPen: PenKind = .pen
+
+    /// 每支笔的高级参数（笔尖锐度、压力、稳定性等），按笔种独立持久化。
+    @ObservationIgnored private var parameters: [PenKind: PenParameters] = PenParameters.defaults
+
     @ObservationIgnored private let defaults: UserDefaults
     private static let penSettingsKey = "tools.penSettings"
+    private static let penParametersKey = "tools.penParameters"
+    private static let lastWritingPenKey = "tools.lastSelectedWritingPen"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         loadSettings()
+        loadParameters()
+        let writingRaw = defaults.string(forKey: Self.lastWritingPenKey) ?? ""
+        lastSelectedWritingPen = PenKind(rawValue: writingRaw)
+            .flatMap { PenKind.writingFamilyCases.contains($0) ? $0 : nil } ?? .pen
+    }
+
+    /// 读取某支笔当前的高级参数（缺省时回落到该笔种默认值）。
+    func penParameters(for kind: PenKind) -> PenParameters {
+        (parameters[kind] ?? PenParameters.defaults(for: kind)).clamped()
+    }
+
+    /// 整体写入某支笔的高级参数并持久化。
+    func update(parameters newValue: PenParameters, for kind: PenKind) {
+        parameters[kind] = newValue.clamped()
+        persistParameters()
+    }
+
+    /// 以可变闭包方式修改某支笔的高级参数并持久化。
+    func updateParameters(for kind: PenKind, _ mutate: (inout PenParameters) -> Void) {
+        var current = penParameters(for: kind)
+        mutate(&current)
+        update(parameters: current, for: kind)
     }
 
     func settings(for kind: PenKind) -> PenSettings {
@@ -235,10 +272,34 @@ final class DrawingToolState {
         defaults.set(raw, forKey: Self.penSettingsKey)
     }
 
+    private func loadParameters() {
+        guard let data = defaults.data(forKey: Self.penParametersKey),
+              let saved = try? JSONDecoder().decode([String: PenParameters].self, from: data) else {
+            return
+        }
+        for (rawKind, value) in saved {
+            guard let kind = PenKind(rawValue: rawKind) else { continue }
+            parameters[kind] = value.clamped()
+        }
+    }
+
+    private func persistParameters() {
+        var raw: [String: PenParameters] = [:]
+        for (kind, value) in parameters {
+            raw[kind.rawValue] = value.clamped()
+        }
+        guard let data = try? JSONEncoder().encode(raw) else { return }
+        defaults.set(data, forKey: Self.penParametersKey)
+    }
+
     func select(_ pen: PenKind) {
         if kind != pen {
             previousPen = kind
             kind = pen
+        }
+        if pen.isWritingFamily {
+            lastSelectedWritingPen = pen
+            defaults.set(pen.rawValue, forKey: Self.lastWritingPenKey)
         }
         mode = .ink
     }
@@ -906,6 +967,9 @@ struct DrawingCanvas: UIViewRepresentable {
         private var onRecognizedShape: ((ShapeElement) -> Void)?
         private var recognitionBaseline: PKDrawing?
         private var strokeStartBaseline: PKDrawing?
+        /// 笔触后处理基线：落笔前整页 drawing，用于安全替换刚落下的单条笔触。
+        private var strokePostProcessBaseline: PKDrawing?
+        private var strokePostProcessSuppressed = false
         private var contactNumber = 0
         private var heldBeforeLift = false
         private var pendingHoldLine: (start: CGPoint, end: CGPoint)?
@@ -1039,6 +1103,8 @@ struct DrawingCanvas: UIViewRepresentable {
             markerBaseline = inking?.inkType == .marker && AppSettings.shared.highlighterStraightLine
                 ? canvasView.drawing : nil
             strokeStartBaseline = inking != nil && activeStrokeStyle != .solid ? canvasView.drawing : nil
+            strokePostProcessSuppressed = inking == nil || activeStrokeStyle != .solid
+            strokePostProcessBaseline = strokePostProcessSuppressed ? nil : canvasView.drawing
             markerLifted = false
             strokeToolEnded = false
             controller.canvas = canvasView
@@ -1049,10 +1115,50 @@ struct DrawingCanvas: UIViewRepresentable {
             isUsingTool = false
             page?.hideCursor()
             markerLifted = markerBaseline != nil
+            // 停留拉直、封闭图形识别或荧光笔直线会替换整条笔触，需跳过通用后处理。
+            let suppressPostProcess = heldBeforeLift || pendingHoldLine != nil || markerBaseline != nil
             strokeToolEnded = true
             fitFinishedMarker(in: canvasView)
             recognizeIfReady()
             applyPatternIfNeeded(in: canvasView)
+            if suppressPostProcess || strokePostProcessSuppressed {
+                strokePostProcessBaseline = nil
+            } else {
+                applyStrokePostProcessing(in: canvasView)
+            }
+        }
+
+        /// 按当前笔种与 `PenParameters` 对刚落下的单条笔触执行后处理（稳定性 / 压感 / 收锋 / 降延迟）。
+        private func applyStrokePostProcessing(in canvas: PKCanvasView) {
+            guard let before = strokePostProcessBaseline else { return }
+            defer { strokePostProcessBaseline = nil }
+            guard let toolState = controller.toolState,
+                  let pen = canvas.tool as? PKInkingTool else { return }
+            let kind = toolState.kind
+            guard pen.inkType == kind.inkType else { return }
+            let parameters = toolState.penParameters(for: kind)
+            let strokes = canvas.drawing.strokes
+            guard strokes.count == before.strokes.count + 1,
+                  let last = strokes.last,
+                  let processed = StrokePostProcessor.processed(last, kind: kind, parameters: parameters)
+            else { return }
+
+            let contact = contactNumber
+            // 延迟到 PencilKit 提交自身撤销操作之后再替换，保证一步撤销。
+            DispatchQueue.main.async { [weak self, weak canvas] in
+                guard let self, let canvas, contactNumber == contact,
+                      sameStrokes(canvas.drawing.strokes, strokes),
+                      let undo = canvas.undoManager, undo.canUndo,
+                      !undo.isUndoing, !undo.isRedoing else { return }
+                undo.undo()
+                guard sameStrokes(canvas.drawing.strokes, before.strokes) else {
+                    if undo.canRedo { undo.redo() }
+                    return
+                }
+                var updated = before
+                updated.strokes.append(processed)
+                page?.applyAdjustment(updated, actionName: "笔触后处理")
+            }
         }
 
         private func fitFinishedMarker(in canvas: PKCanvasView) {
@@ -1189,7 +1295,16 @@ struct DrawingCanvas: UIViewRepresentable {
             onRecognizedShape = onShape
             touchObserver.onLassoTrace = onLassoTrace
             let inking = tool as? PKInkingTool
-            touchObserver.holdStraightenEnabled = inking != nil && onLassoTrace == nil
+            let kind = controller.toolState?.kind
+            let parameters = controller.toolState.map { $0.penParameters(for: $0.kind) }
+            let holdAllowedByParameters: Bool
+            switch kind {
+            case .pencil?: holdAllowedByParameters = parameters?.drawAndHoldEnabled ?? true
+            case .marker?: holdAllowedByParameters = parameters?.straightLineEnabled ?? true
+            default: holdAllowedByParameters = true
+            }
+            touchObserver.holdStraightenEnabled = inking != nil && onLassoTrace == nil && holdAllowedByParameters
+            touchObserver.reduceLagEnabled = parameters?.reduceLag ?? false
             if let inking {
                 touchObserver.previewInkColor = inking.color
                 touchObserver.previewLineWidth = inking.width

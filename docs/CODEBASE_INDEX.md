@@ -4,8 +4,8 @@
 
 ## 1. Git 基线与刷新方式
 
-- **代码基线提交**：`d653c1a491b3b23c1a49567736ea7c5c4d9167ab`（短哈希 `d653c1a`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（82 文件 / 33876 行）、`InkleafTests/`（32 文件 / 284 用例）、`InkleafUITests/`（25 文件 / 126 用例）
+- **代码基线提交**：`d653c1a491b3b23c1a49567736ea7c5c4d9167ab`（短哈希 `d653c1a`，分支 `sorry211311482-ui/opencode-pen-engine-148`）
+- **覆盖范围**：`Inkleaf/`（84 文件 / 34324 行）、`InkleafTests/`（33 文件 / 295 用例）、`InkleafUITests/`（25 文件 / 126 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -21,7 +21,7 @@
 | `Inkleaf/App/` | 应用入口、根视图、多标签管理与性能测试夹具 | 4 | `PerformanceFixture.swift` (PerformanceProbe, PerformanceFixture)；`OpenNotebookTabs.swift` (OpenNotebookTabs, EditorRoute, EditorHostView)；`RootView.swift` (RootView) |
 | `Inkleaf/Library/` | 书架、文件夹、排序、收藏、最近删除与 PDF 真实封面 | 11 | `LibraryModel.swift` (PaperTemplateCategory, PaperTemplate, CoverCategory)；`LibraryView.swift` (LibraryView, Coordinator, FavoriteStarButton)；`NewNotebookSheet.swift` (NotebookCreationRequest, NewNotebookSheet, GalleryFocus) |
 | `Inkleaf/Editor/` | 编辑器主视图、双层视口滚动缩放、数据模型、三层顶栏与侧栏/更多菜单 | 20 | `EditorView.swift` (FindMatch, Kind, PDFTextPointerPolicy)；`EditorViewport.swift` (PullToAddPageMetrics, HorizontalPageZoomContainer, Controller)；`FloatingToolBar.swift` (FloatingToolBar) |
-| `Inkleaf/Canvas/` | PencilKit 画布封装、工具状态、手写/悬停预览策略、纸张模板与套索变换 | 5 | `DrawingCanvas.swift` (PenKind, PenSettings, FavoritePen)；`PaperBackground.swift` (PaperPatternRenderer, PaperBackground, SurfaceView)；`CanvasController.swift` (CanvasController, PencilDoubleTapAction, PencilSqueezeAction) |
+| `Inkleaf/Canvas/` | PencilKit 画布封装、工具状态、手写/悬停预览策略、纸张模板与套索变换 | 7 | `DrawingCanvas.swift` (PenKind, PenSettings, FavoritePen)；`PaperBackground.swift` (PaperPatternRenderer, PaperBackground, SurfaceView)；`CanvasController.swift` (CanvasController, PencilDoubleTapAction, PencilSqueezeAction) |
 | `Inkleaf/Elements/` | 文本框、图片裁剪变换、形状拟合、混合选区与剪贴板 | 12 | `PageLassoSelection.swift` (PageLassoSelection, LassoTransformPreview, PageLassoMoveSurface)；`PageElementsView.swift` (PageElementsView, TapeElementsView, ShapeDrawingSurface)；`TextBoxEditor.swift` (TextBoxLabel, TextBoxSelection, TextBoxEditor) |
 | `Inkleaf/PDF/` | PDF 导入、满幅渲染变换、高清页位图 LRU 缓存/预渲染、目录链接与划词选择 | 7 | `PDFTextSelectionView.swift` (PDFTextSelectionInteractionMode, PDFSelectionHandleKind, PDFSelectionOverlayLayout)；`PDFDocumentCache.swift` (PDFPageRenderRequest, PDFDocumentCache)；`PDFPageView.swift` (PDFPageRenderer, PDFPageView, TiledPDFView) |
 | `Inkleaf/Search/` | 全文搜索（PDF/文本/手写）、Vision 手写 OCR 与增量索引协调器 | 4 | `NotebookTextIndex.swift` (NotebookTextIndex, Entry, PageState)；`FindIndexer.swift` (FindIndexer)；`NotebookSearchIndexCoordinator.swift` (NotebookSearchIndexCoordinator) |
@@ -57,7 +57,7 @@
 - `Inkleaf/Editor/EditorView.swift` — `aiNotebookCallbacks`:L1279, `insertAINote / insertAIFlashcard`:L1297, `requestAIPageContext`:L1344
 
 ### 3.4 Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单
-- `Inkleaf/Canvas/DrawingCanvas.swift` — `DrawingToolState`:L145, `PencilHoverPreviewPolicy`:L506, `DrawingCanvas`:L525
+- `Inkleaf/Canvas/DrawingCanvas.swift` — `DrawingToolState`:L152, `PencilHoverPreviewPolicy`:L567, `DrawingCanvas`:L586
 - `Inkleaf/Editor/GoodNotesTopChrome.swift` — `GoodNotesChromeMetrics`:L3, `GoodNotesTopChrome`:L16
 - `Inkleaf/Editor/FloatingToolBar.swift` — `FloatingToolBar`:L8
 - `Inkleaf/Editor/EditorMoreMenuView.swift` — `EditorMoreMenuView`:L6
@@ -109,11 +109,13 @@
   - `Inkleaf/Editor/TextPresetBarView.swift` (212L) — `TextStylePreset`:L4, `Alignment`:L12, `TextPresetBarView`:L69, `PresetTextDraftEditor`:L166, `TextGuideCapsule`:L189
   - `Inkleaf/Editor/ToolSlotPopoverView.swift` (411L) — `PenNibIllustration`:L4, `ToolSlotPopoverView`:L171, `Content`:L172, `StrokeStylePreviewGlyph`:L366
 - **`Inkleaf/Canvas/`**：
-  - `Inkleaf/Canvas/CanvasController.swift` (420L) — `CanvasController`:L9, `PencilDoubleTapAction`:L32, `PencilSqueezeAction`:L51, `AppAppearance`:L75, `ScrollDirection`:L100
-  - `Inkleaf/Canvas/CanvasTouchObserver.swift` (210L) — `CanvasTouchObserver`:L5
-  - `Inkleaf/Canvas/DrawingCanvas.swift` (1300L) — `PenKind`:L8, `PenSettings`:L62, `FavoritePen`:L92, `InkPalette`:L123, `RuntimeEnvironment`:L133
+  - `Inkleaf/Canvas/CanvasController.swift` (448L) — `CanvasController`:L9, `PencilDoubleTapAction`:L32, `PencilSqueezeAction`:L51, `AppAppearance`:L75, `ScrollDirection`:L100
+  - `Inkleaf/Canvas/CanvasTouchObserver.swift` (215L) — `CanvasTouchObserver`:L5
+  - `Inkleaf/Canvas/DrawingCanvas.swift` (1415L) — `PenKind`:L8, `PenSettings`:L69, `FavoritePen`:L99, `InkPalette`:L130, `RuntimeEnvironment`:L140
   - `Inkleaf/Canvas/LassoTransformOverlay.swift` (343L) — `LassoTransformOverlay`:L5
   - `Inkleaf/Canvas/PaperBackground.swift` (506L) — `PaperPatternRenderer`:L27, `PaperBackground`:L384, `SurfaceView`:L404, `PaperTemplateThumbnailView`:L473
+  - `Inkleaf/Canvas/PenParameters.swift` (108L) — `PenParameters`:L13
+  - `Inkleaf/Canvas/StrokePostProcessor.swift` (192L) — `StrokePostProcessor`:L13
 - **`Inkleaf/Elements/`**：
   - `Inkleaf/Elements/CameraPhotoPicker.swift` (39L) — `CameraPhotoPicker`:L4, `Coordinator`:L21
   - `Inkleaf/Elements/DroppedImageData.swift` (36L) — `DroppedImageData`:L5

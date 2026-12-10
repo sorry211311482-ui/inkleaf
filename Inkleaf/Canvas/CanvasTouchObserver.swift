@@ -12,6 +12,9 @@ final class CanvasTouchObserver: UIGestureRecognizer {
     var previewInkColor: UIColor = .label
     var previewLineWidth: CGFloat = 3
     var holdStraightenEnabled = false
+    /// 减少滞后（铅笔 / 荧光笔）：放大停顿判定容差，减少自然微颤触发的重复清空，
+    /// 让笔迹更快稳定下来，降低跟手延迟的观感。
+    var reduceLagEnabled = false
 
     private var activeTouch: UITouch?
     private var lastWindowPoint: CGPoint = .zero
@@ -141,8 +144,10 @@ final class CanvasTouchObserver: UIGestureRecognizer {
             trace.append(pagePt)
         }
 
-        // 允许 Apple Pencil 握持时约 6.5pt 以内的自然生理微颤，超过才重置停顿计时。
-        if hypot(pagePt.x - holdAnchorInPage.x, pagePt.y - holdAnchorInPage.y) >= 6.5 {
+        // 允许 Apple Pencil 握持时的自然生理微颤；开启减少滞后时放宽容差，
+        // 避免抖动不断重置停顿计时，从而更快触发对齐/降延迟。
+        let jitterTolerance: CGFloat = reduceLagEnabled ? 8.5 : 6.5
+        if hypot(pagePt.x - holdAnchorInPage.x, pagePt.y - holdAnchorInPage.y) >= jitterTolerance {
             holdAnchorInPage = pagePt
             lastMotion = touch.timestamp
             lastWindowPoint = windowPt

@@ -286,6 +286,15 @@ final class AppSettings {
         ("荧光蓝", Color(red: 110/255, green: 200/255, blue: 1)),
         ("荧光橙", Color(red: 1, green: 180/255, blue: 84/255))
     ]
+
+    /// 标准型铅笔默认五色：深黑、炭灰、浅灰、暖黄、石青。
+    static let pencilPalette: [(String, Color)] = [
+        ("深黑", Color(white: 0.12)),
+        ("炭灰", Color(white: 0.34)),
+        ("浅灰", Color(white: 0.62)),
+        ("暖黄", Color(red: 0.98, green: 0.82, blue: 0.36)),
+        ("石青", Color(red: 0.34, green: 0.55, blue: 0.62))
+    ]
     var penWidthSlots: [CGFloat] {
         didSet { saveSlots(penWidthSlots, key: "penWidthSlots") }
     }
@@ -301,6 +310,21 @@ final class AppSettings {
     }
     var markerColorSlots: [RecentInkColor] {
         didSet { saveSlots(markerColorSlots, key: "markerColorSlots") }
+    }
+    /// 标准型铅笔独立的三档粗细槽位，与书写笔族 / 荧光笔完全隔离。
+    var pencilWidthSlots: [CGFloat] {
+        didSet { saveSlots(pencilWidthSlots, key: "pencilWidthSlots") }
+    }
+    /// 标准型铅笔独立的五色预设槽位（深黑、炭灰、浅灰、暖黄、石青）。
+    var pencilColorSlots: [RecentInkColor] {
+        didSet { saveSlots(pencilColorSlots, key: "pencilColorSlots") }
+    }
+    /// 圆珠笔「工具盘捷径（实验功能）」开关。
+    var toolbarShortcutExperimentalEnabled: Bool {
+        didSet {
+            defaults.set(toolbarShortcutExperimentalEnabled,
+                         forKey: "settings.toolbarShortcutExperimentalEnabled")
+        }
     }
     var shapeAutoFill: Bool {
         didSet { defaults.set(shapeAutoFill, forKey: "settings.shapeAutoFill") }
@@ -363,6 +387,10 @@ final class AppSettings {
         let penColors: [Color] = [.black, .blue, .red, .green, .orange]
         penColorSlots = slots("penColorSlots", fallback: penColors.compactMap { RecentInkColor(color: $0) })
         markerColorSlots = slots("markerColorSlots", fallback: Self.markerPalette.compactMap { RecentInkColor(color: $0.1) })
+        pencilWidthSlots = slots("pencilWidthSlots", fallback: [1.5, 3, 5])
+        pencilColorSlots = slots("pencilColorSlots", fallback: Self.pencilPalette.compactMap { RecentInkColor(color: $0.1) })
+        toolbarShortcutExperimentalEnabled =
+            defaults.object(forKey: "settings.toolbarShortcutExperimentalEnabled") as? Bool ?? false
         shapeAutoFill = defaults.object(forKey: "settings.shapeAutoFill") as? Bool ?? false
         lassoFilterHandwriting = defaults.object(forKey: "settings.lassoFilterHandwriting") as? Bool ?? true
         lassoFilterText = defaults.object(forKey: "settings.lassoFilterText") as? Bool ?? true

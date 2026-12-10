@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "codeBaselineCommit": "d653c1a491b3b23c1a49567736ea7c5c4d9167ab",
   "codeBaselineShort": "d653c1a",
-  "branch": "sorry211311482-ui/指挥分支",
+  "branch": "sorry211311482-ui/opencode-pen-engine-148",
   "indexedPaths": [
     "Inkleaf",
     "InkleafTests",
@@ -10,10 +10,10 @@
     "project.yml"
   ],
   "stats": {
-    "sourceFiles": 82,
-    "sourceLines": 33876,
-    "unitTestFiles": 32,
-    "unitTestMethods": 284,
+    "sourceFiles": 84,
+    "sourceLines": 34324,
+    "unitTestFiles": 33,
+    "unitTestMethods": 295,
     "uiTestFiles": 25,
     "uiTestMethods": 126
   },
@@ -347,15 +347,15 @@
           "symbols": [
             {
               "label": "DrawingToolState",
-              "line": 145
+              "line": 152
             },
             {
               "label": "PencilHoverPreviewPolicy",
-              "line": 506
+              "line": 567
             },
             {
               "label": "DrawingCanvas",
-              "line": 525
+              "line": 586
             }
           ]
         },
@@ -799,7 +799,7 @@
     "Canvas": [
       {
         "file": "Inkleaf/Canvas/CanvasController.swift",
-        "lines": 420,
+        "lines": 448,
         "types": [
           {
             "kind": "class",
@@ -860,7 +860,7 @@
       },
       {
         "file": "Inkleaf/Canvas/CanvasTouchObserver.swift",
-        "lines": 210,
+        "lines": 215,
         "types": [
           {
             "kind": "class",
@@ -871,7 +871,7 @@
       },
       {
         "file": "Inkleaf/Canvas/DrawingCanvas.swift",
-        "lines": 1300,
+        "lines": 1415,
         "types": [
           {
             "kind": "enum",
@@ -881,82 +881,82 @@
           {
             "kind": "struct",
             "name": "PenSettings",
-            "line": 62
+            "line": 69
           },
           {
             "kind": "struct",
             "name": "FavoritePen",
-            "line": 92
+            "line": 99
           },
           {
             "kind": "enum",
             "name": "InkPalette",
-            "line": 123
+            "line": 130
           },
           {
             "kind": "enum",
             "name": "RuntimeEnvironment",
-            "line": 133
+            "line": 140
           },
           {
             "kind": "class",
             "name": "DrawingToolState",
-            "line": 145
+            "line": 152
           },
           {
             "kind": "enum",
             "name": "Mode",
-            "line": 146
+            "line": 153
           },
           {
             "kind": "class",
             "name": "CanvasViewport",
-            "line": 285
+            "line": 346
           },
           {
             "kind": "enum",
             "name": "HighlighterEraser",
-            "line": 324
+            "line": 385
           },
           {
             "kind": "enum",
             "name": "StraightInkStroke",
-            "line": 334
+            "line": 395
           },
           {
             "kind": "enum",
             "name": "HighlighterLine",
-            "line": 413
+            "line": 474
           },
           {
             "kind": "enum",
             "name": "DashedInkStroke",
-            "line": 434
+            "line": 495
           },
           {
             "kind": "enum",
             "name": "PencilHoverPreviewPolicy",
-            "line": 506
+            "line": 567
           },
           {
             "kind": "struct",
             "name": "DrawingCanvas",
-            "line": 525
+            "line": 586
           },
           {
             "kind": "class",
             "name": "PageCanvasView",
-            "line": 670
+            "line": 731
           },
           {
             "kind": "class",
             "name": "PageDrawingView",
-            "line": 681
+            "line": 742
           },
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 888
+            "line": 949
           }
         ]
       },
@@ -994,6 +994,28 @@
             "kind": "struct",
             "name": "PaperTemplateThumbnailView",
             "line": 473
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Canvas/PenParameters.swift",
+        "lines": 108,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PenParameters",
+            "line": 13
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/Canvas/StrokePostProcessor.swift",
+        "lines": 192,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "StrokePostProcessor",
+            "line": 13
           }
         ]
       }
@@ -3426,6 +3448,56 @@
         {
           "name": "testPageExporterRotatesPDFClockwiseAndUsesLandscapeSize",
           "line": 126
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PenParametersAndStrokeTests.swift",
+      "class": "PenParametersAndStrokeTests",
+      "methods": [
+        {
+          "name": "testDefaultParametersPerKind",
+          "line": 9
+        },
+        {
+          "name": "testParametersClampToValidRange",
+          "line": 34
+        },
+        {
+          "name": "testPenParametersPersistPerKind",
+          "line": 49
+        },
+        {
+          "name": "testLastSelectedWritingPenIgnoresPencilAndMarker",
+          "line": 69
+        },
+        {
+          "name": "testPencilSlotsAreIndependentFromWritingAndMarker",
+          "line": 83
+        },
+        {
+          "name": "testStabilizationReducesJitterAndKeepsEndpoints",
+          "line": 105
+        },
+        {
+          "name": "testPressureSensitivityWidensDynamicRange",
+          "line": 118
+        },
+        {
+          "name": "testTipFlatnessAndSharpnessReshapeNib",
+          "line": 134
+        },
+        {
+          "name": "testReducedLagDropsDuplicatePointsAndKeepsEndpoints",
+          "line": 146
+        },
+        {
+          "name": "testProcessedReturnsNilWhenParametersAreNeutral",
+          "line": 160
+        },
+        {
+          "name": "testProcessedAppliesPenPipelineAndKeepsEndpoints",
+          "line": 166
         }
       ]
     },
