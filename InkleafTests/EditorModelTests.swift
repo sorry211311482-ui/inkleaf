@@ -585,7 +585,7 @@ final class EditorModelTests: XCTestCase {
         XCTAssertEqual(reloaded.eraserSize, .large)
         XCTAssertEqual(reloaded.eraserMode, .whole)
         XCTAssertTrue(reloaded.eraseHighlighterOnly)
-        XCTAssertEqual(EraserSize.large.width, 36)
+        XCTAssertEqual(EraserSize.large.width, 72)
     }
 
     func testPerToolPenSettingsPersistAcrossInstances() {

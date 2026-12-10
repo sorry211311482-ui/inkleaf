@@ -122,8 +122,13 @@ struct FavoritePen: Codable, Identifiable {
     }
 
     func hasSameSettings(as other: FavoritePen) -> Bool {
-        kind == other.kind && width == other.width && red == other.red
-            && green == other.green && blue == other.blue && opacity == other.opacity
+        let componentTolerance: Float = 0.005
+        return kind == other.kind
+            && abs(width - other.width) <= 0.01
+            && abs(red - other.red) <= componentTolerance
+            && abs(green - other.green) <= componentTolerance
+            && abs(blue - other.blue) <= componentTolerance
+            && abs(opacity - other.opacity) <= componentTolerance
     }
 }
 
@@ -158,7 +163,7 @@ final class DrawingToolState {
     private(set) var mode: Mode = .ink
     private(set) var isAutoShape = true
     private(set) var shapeKind: ShapeKind = .line
-    var eraserWidth: CGFloat = 20
+    var eraserWidth = EraserSize.medium.width
     var eraserMode: EraserMode = .partial
     var eraseHighlighterOnly = false
 
@@ -243,7 +248,9 @@ final class DrawingToolState {
                 // 原生橡皮擦无法按笔种过滤，改用自绘手势只擦荧光笔。
                 return PKLassoTool()
             }
-            let type: PKEraserTool.EraserType = eraserMode == .whole ? .vector : .bitmap
+            // PencilKit applies the width to the bitmap eraser. Its vector eraser
+            // does not expose a configurable width.
+            let type: PKEraserTool.EraserType = eraserMode == .whole ? .vector : .fixedWidthBitmap
             return PKEraserTool(type, width: eraserWidth)
         case .lasso, .transform, .shape, .text, .image, .pdfText:
             return PKLassoTool()
@@ -611,8 +618,8 @@ struct DrawingCanvas: UIViewRepresentable {
     var onPencilTap: (() -> Void)? = nil
     /// Apple Pencil Pro 捏压回调（参数为笔尖在窗口坐标中的位置，可能为 nil）。
     var onPencilSqueeze: ((CGPoint?) -> Void)? = nil
-    /// 橡皮擦悬停预览直径。
-    var hoverPreviewWidth: CGFloat = 4
+    /// 橡皮擦悬停预览直径，未指定时与擦除宽度一致。
+    var hoverPreviewWidth: CGFloat? = nil
     var onRecognizedShape: ((ShapeElement) -> Void)? = nil
     var onLassoTrace: (([CGPoint]) -> Void)? = nil
     var textAtPoint: ((CGPoint) -> TextElement?)? = nil
@@ -620,7 +627,7 @@ struct DrawingCanvas: UIViewRepresentable {
     var onPasteSelection: ((CGPoint) -> Void)? = nil
     /// 高亮专用橡皮：只擦除荧光笔笔迹。
     var highlightEraserActive: Bool = false
-    var eraserWidth: CGFloat = 20
+    var eraserWidth = EraserSize.medium.width
     /// 当前画笔线型（纯色 / 虚线 / 点线）。
     var activeStrokeStyle: InkStrokeStyle = .solid
     /// 当前笔种的高级参数快照：确保滑块或开关变更时触发 updateUIView 同步 touchObserver。
@@ -670,7 +677,8 @@ struct DrawingCanvas: UIViewRepresentable {
         view.addGestureRecognizer(highlightEraser)
         context.coordinator.highlightEraser = highlightEraser
         context.coordinator.onPencilSqueeze = onPencilSqueeze
-        context.coordinator.hoverPreviewWidth = hoverPreviewWidth
+        context.coordinator.eraserWidth = eraserWidth
+        context.coordinator.hoverPreviewWidth = hoverPreviewWidth ?? eraserWidth
         let hover = UIHoverGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleHover(_:))
@@ -719,7 +727,7 @@ struct DrawingCanvas: UIViewRepresentable {
         }
         coordinator.onPencilChanged = onPencilTap
         coordinator.onPencilSqueeze = onPencilSqueeze
-        coordinator.hoverPreviewWidth = hoverPreviewWidth
+        coordinator.hoverPreviewWidth = hoverPreviewWidth ?? eraserWidth
         coordinator.eraserWidth = eraserWidth
         coordinator.highlightEraser?.isEnabled = highlightEraserActive
         coordinator.onPasteSelection = onPasteSelection
@@ -752,9 +760,33 @@ struct DrawingCanvas: UIViewRepresentable {
         }
     }
 
+    private final class EraserCursorView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = UIColor.white.withAlphaComponent(0.18)
+            layer.borderColor = UIColor.systemBlue.withAlphaComponent(0.75).cgColor
+            layer.borderWidth = 1.25
+            isHidden = true
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func setDiameter(_ width: CGFloat) {
+            bounds.size = CGSize(width: width, height: width)
+            layer.cornerRadius = width / 2
+        }
+
+        func show(at point: CGPoint, width: CGFloat) {
+            setDiameter(width)
+            center = point
+            isHidden = false
+        }
+    }
+
     final class PageDrawingView: UIView {
         let canvas = PageCanvasView()
-        private let eraserCursor = UIView()
+        private let eraserCursor = EraserCursorView()
         var pageID: UUID?
         var appliedInitialDrawing = false
         private var transformOverlay: LassoTransformOverlay?
@@ -769,11 +801,6 @@ struct DrawingCanvas: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             addSubview(canvas)
-            eraserCursor.isUserInteractionEnabled = false
-            eraserCursor.backgroundColor = UIColor.white.withAlphaComponent(0.36)
-            eraserCursor.layer.borderColor = UIColor.systemBlue.withAlphaComponent(0.75).cgColor
-            eraserCursor.layer.borderWidth = 1
-            eraserCursor.isHidden = true
             eraserCursor.accessibilityIdentifier = "canvas.eraserCursor"
             addSubview(eraserCursor)
         }
@@ -781,10 +808,7 @@ struct DrawingCanvas: UIViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         func showCursor(at point: CGPoint, width: CGFloat) {
-            eraserCursor.bounds.size = CGSize(width: width, height: width)
-            eraserCursor.center = point
-            eraserCursor.layer.cornerRadius = width / 2
-            eraserCursor.isHidden = false
+            eraserCursor.show(at: point, width: width)
         }
 
         func hideCursor() {
@@ -981,10 +1005,16 @@ struct DrawingCanvas: UIViewRepresentable {
         weak var page: PageDrawingView?
         var onPasteSelection: ((CGPoint) -> Void)?
         var highlightEraser: UILongPressGestureRecognizer?
-        var eraserWidth: CGFloat = 20
+        var eraserWidth = EraserSize.medium.width
         var onPencilSqueeze: ((CGPoint?) -> Void)?
-        var hoverPreviewWidth: CGFloat = 4
-        private var hoverPreview: UIView?
+        var hoverPreviewWidth = EraserSize.medium.width {
+            didSet {
+                if oldValue != hoverPreviewWidth {
+                    hoverPreview?.setDiameter(hoverPreviewWidth)
+                }
+            }
+        }
+        private var hoverPreview: EraserCursorView?
         private var isUsingTool = false
         private var markerBaseline: PKDrawing?
         private var markerLifted = false
@@ -1096,26 +1126,13 @@ struct DrawingCanvas: UIViewRepresentable {
             }
 
             page.hideCursor()
-            let point = gesture.location(in: page)
-            let size = max(hoverPreviewWidth, 4)
             let preview = hoverPreview ?? {
-                let view = UIView()
-                view.isUserInteractionEnabled = false
-                view.layer.borderWidth = 0.75
-                view.layer.borderColor = UIColor.secondaryLabel.withAlphaComponent(0.45).cgColor
-                view.backgroundColor = UIColor.label.withAlphaComponent(0.03)
+                let view = EraserCursorView()
                 page.addSubview(view)
                 hoverPreview = view
                 return view
             }()
-            preview.frame = CGRect(
-                x: point.x - size / 2,
-                y: point.y - size / 2,
-                width: size,
-                height: size
-            )
-            preview.layer.cornerRadius = size / 2
-            preview.isHidden = false
+            preview.show(at: gesture.location(in: page), width: hoverPreviewWidth)
         }
 
         func hideHoverPreview() {

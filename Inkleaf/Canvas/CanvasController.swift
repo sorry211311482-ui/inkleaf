@@ -208,9 +208,9 @@ enum EraserSize: String, CaseIterable, Identifiable {
 
     var width: CGFloat {
         switch self {
-        case .small: return 12
-        case .medium: return 20
-        case .large: return 36
+        case .small: return 16
+        case .medium: return 36
+        case .large: return 72
         }
     }
 }
@@ -465,8 +465,27 @@ final class AppSettings {
         }
     }
 
+    func matchingFavoritePen(for pen: FavoritePen) -> FavoritePen? {
+        favoritePens.first { $0.hasSameSettings(as: pen) }
+    }
+
+    func isFavoritePen(_ pen: FavoritePen) -> Bool {
+        matchingFavoritePen(for: pen) != nil
+    }
+
+    @discardableResult
+    func toggleFavoritePen(_ pen: FavoritePen) -> Bool {
+        if isFavoritePen(pen) {
+            // Older versions could persist near-identical pens as separate favorites.
+            favoritePens.removeAll { $0.hasSameSettings(as: pen) }
+            return false
+        }
+        favoritePens.append(pen)
+        return true
+    }
+
     func addFavoritePen(_ pen: FavoritePen) {
-        guard !favoritePens.contains(where: { $0.hasSameSettings(as: pen) }) else { return }
+        guard !isFavoritePen(pen) else { return }
         favoritePens.append(pen)
     }
 

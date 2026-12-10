@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import PencilKit
+import UIKit.UIGestureRecognizerSubclass
 @testable import Inkleaf
 
 final class PenSlotsAndEraserTests: XCTestCase {
@@ -80,6 +81,125 @@ final class PenSlotsAndEraserTests: XCTestCase {
         tools.toggleEraser()
         tools.restoreAfterAutoErase()
         XCTAssertEqual(tools.mode, .lasso)
+    }
+
+    @MainActor
+    func testEraserPresetWidthsBindToNativeToolAndCursors() throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settings = AppSettings(defaults: defaults)
+        let tools = DrawingToolState(defaults: defaults)
+        XCTAssertEqual(settings.eraserSize, .medium)
+        XCTAssertEqual(tools.eraserWidth, 36)
+        tools.select(.eraser)
+
+        let page = DrawingCanvas.PageDrawingView()
+        let cursor = try XCTUnwrap(page.subviews.first { $0.accessibilityIdentifier == "canvas.eraserCursor" })
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
+        coordinator.page = page
+        let center = CGPoint(x: 100, y: 120)
+        let hover = HoverGestureStub()
+        hover.point = center
+        let presets: [(EraserSize, CGFloat)] = [(.small, 16), (.medium, 36), (.large, 72)]
+        for (size, width) in presets {
+            settings.eraserSize = size
+            tools.eraserWidth = AppSettings(defaults: defaults).eraserSize.width
+            XCTAssertEqual(tools.eraserWidth, width)
+
+            for (mode, type) in [(EraserMode.partial, PKEraserTool.EraserType.fixedWidthBitmap), (.whole, .vector)] {
+                tools.eraserMode = mode
+                let nativeTool = try XCTUnwrap(tools.tool(on: .white) as? PKEraserTool)
+                XCTAssertEqual(nativeTool.eraserType, type)
+                // PencilKit clamps bitmap widths and ignores width for the vector tool.
+                let range = type.validWidthRange
+                let supportedWidth = min(max(width, range.lowerBound), range.upperBound)
+                XCTAssertEqual(nativeTool.width, supportedWidth, accuracy: 0.001, "Requested \(width) pt for \(mode)")
+            }
+
+            page.showCursor(at: center, width: tools.eraserWidth)
+            XCTAssertEqual(cursor.bounds.size, CGSize(width: width, height: width))
+            XCTAssertEqual(cursor.layer.cornerRadius, width / 2)
+            XCTAssertEqual(cursor.center, center)
+            XCTAssertFalse(cursor.isHidden)
+
+            page.canvas.tool = tools.tool(on: .white)
+            XCTAssertTrue(page.canvas.tool is PKEraserTool)
+            coordinator.hoverPreviewWidth = tools.eraserWidth
+            coordinator.handleHover(hover)
+            let preview = try XCTUnwrap(page.subviews.first { $0 !== page.canvas && $0 !== cursor })
+            XCTAssertEqual(preview.bounds.size, CGSize(width: width, height: width))
+            XCTAssertEqual(preview.layer.cornerRadius, width / 2)
+            XCTAssertEqual(preview.center, center)
+            XCTAssertEqual(try XCTUnwrap(preview.backgroundColor?.cgColor.alpha), 0.18, accuracy: 0.001)
+            XCTAssertEqual(preview.layer.borderWidth, 1.25)
+            XCTAssertFalse(preview.isHidden)
+            XCTAssertTrue(cursor.isHidden)
+        }
+        XCTAssertEqual(try XCTUnwrap(cursor.backgroundColor?.cgColor.alpha), 0.18, accuracy: 0.001)
+        XCTAssertEqual(cursor.layer.borderWidth, 1.25)
+    }
+
+    private final class HoverGestureStub: UIHoverGestureRecognizer {
+        var point: CGPoint = .zero
+
+        override var state: UIGestureRecognizer.State {
+            get { .began }
+            set { }
+        }
+
+        override func location(in view: UIView?) -> CGPoint { point }
+    }
+
+    func testFavoritePenMatchesColorSpaceRoundTripDriftWithinTolerance() {
+        let environment = EnvironmentValues()
+        let sRGB = Color(.sRGB, red: 0.4, green: 0.5, blue: 0.6, opacity: 0.8).resolve(in: environment)
+        let pen = FavoritePen(kind: .pen, width: 4, color: sRGB)
+        let linear = Color(.sRGBLinear, red: Double(sRGB.linearRed) + 0.00001,
+                           green: Double(sRGB.linearGreen) - 0.00001,
+                           blue: Double(sRGB.linearBlue) + 0.00001,
+                           opacity: Double(sRGB.opacity) - 0.00001).resolve(in: environment)
+
+        XCTAssertTrue(pen.hasSameSettings(as: FavoritePen(kind: .pen, width: 4.009, color: linear)))
+        XCTAssertFalse(pen.hasSameSettings(as: FavoritePen(kind: .pen, width: 4.011, color: linear)))
+        XCTAssertFalse(pen.hasSameSettings(as: FavoritePen(kind: .pencil, width: 4, color: linear)))
+
+        let rgba = [sRGB.linearRed, sRGB.linearGreen, sRGB.linearBlue, sRGB.opacity].map(Double.init)
+        for component in rgba.indices {
+            for delta in [0.004, 0.006] {
+                var shifted = rgba
+                shifted[component] -= delta
+                let color = Color(.sRGBLinear, red: shifted[0], green: shifted[1], blue: shifted[2],
+                                  opacity: shifted[3]).resolve(in: environment)
+                let matching = pen.hasSameSettings(as: FavoritePen(kind: .pen, width: 4, color: color))
+                XCTAssertEqual(matching, delta <= 0.005, "RGBA component \(component), difference \(delta)")
+            }
+        }
+    }
+
+    func testToggleFavoritePenAddsAndRemovesMatchingSettingsAcrossReloads() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settings = AppSettings(defaults: defaults)
+        let color = Color(.sRGBLinear, red: 0.1, green: 0.2, blue: 0.3).resolve(in: EnvironmentValues())
+        let favorite = FavoritePen(kind: .pen, width: 4, color: color)
+        let query = FavoritePen(kind: .pen, width: 4.005, color: favorite.color.resolve(in: EnvironmentValues()))
+        let distinct = FavoritePen(kind: .pen, width: 6, color: color)
+        XCTAssertNotEqual(favorite.id, query.id)
+        XCTAssertFalse(settings.isFavoritePen(query))
+        XCTAssertNil(settings.matchingFavoritePen(for: query))
+
+        XCTAssertTrue(settings.toggleFavoritePen(favorite))
+        XCTAssertTrue(settings.toggleFavoritePen(distinct))
+        XCTAssertTrue(settings.isFavoritePen(query))
+        settings.addFavoritePen(query)
+        XCTAssertEqual(settings.favoritePens.map(\.id), [favorite.id, distinct.id])
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.matchingFavoritePen(for: query)?.id, favorite.id)
+        XCTAssertFalse(reloaded.toggleFavoritePen(query))
+        XCTAssertFalse(reloaded.isFavoritePen(favorite))
+        XCTAssertNil(reloaded.matchingFavoritePen(for: query))
+        let afterRemoval = AppSettings(defaults: defaults)
+        XCTAssertFalse(afterRemoval.isFavoritePen(query))
+        XCTAssertEqual(afterRemoval.favoritePens.map(\.id), [distinct.id])
     }
 
     func testBlackInkStaysBlackInDarkModeLiteralImage() throws {
