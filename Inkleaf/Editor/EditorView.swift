@@ -1863,9 +1863,6 @@ struct EditorView: View {
                     controller: controller,
                     onPencilTap: handlePencilTap,
                     onPencilSqueeze: { point in handlePencilSqueeze(at: point) },
-                    hoverPreviewWidth: tools.mode == .eraser
-                        ? tools.eraserWidth
-                        : tools.settings(for: tools.kind).width,
                     onRecognizedShape: tools.mode == .ink ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,

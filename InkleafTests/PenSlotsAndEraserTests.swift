@@ -84,66 +84,252 @@ final class PenSlotsAndEraserTests: XCTestCase {
     }
 
     @MainActor
-    func testEraserPresetWidthsBindToNativeToolAndCursors() throws {
+    func testEraserUsesOnePageCursorAcrossHoverContactAndToolChanges() throws {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let settings = AppSettings(defaults: defaults)
         let tools = DrawingToolState(defaults: defaults)
         XCTAssertEqual(settings.eraserSize, .medium)
         XCTAssertEqual(tools.eraserWidth, 36)
-        tools.select(.eraser)
 
-        let page = DrawingCanvas.PageDrawingView()
+        let viewport = UIView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
+        let page = DrawingCanvas.PageDrawingView(frame: CGRect(x: 50, y: 50, width: 280, height: 250))
+        viewport.addSubview(page)
         let cursor = try XCTUnwrap(page.subviews.first { $0.accessibilityIdentifier == "canvas.eraserCursor" })
         let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
         coordinator.page = page
         let center = CGPoint(x: 100, y: 120)
         let hover = HoverGestureStub()
+        let contact = EraseGestureStub()
         hover.point = center
-        let presets: [(EraserSize, CGFloat)] = [(.small, 16), (.medium, 36), (.large, 72)]
-        for (size, width) in presets {
+        contact.point = center
+        let presets: [(EraserSize, CGFloat, CGFloat)] = [(.small, 16, 0.75), (.medium, 36, 1), (.large, 72, 2.5)]
+
+        func assertCursor(_ visible: Bool, width: CGFloat, zoom: CGFloat,
+                          file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(page.subviews.filter { $0 !== page.canvas }, [cursor], file: file, line: line)
+            XCTAssertEqual(!cursor.isHidden, visible, file: file, line: line)
+            guard visible else { return }
+            XCTAssertEqual(cursor.bounds.size, CGSize(width: width, height: width), file: file, line: line)
+            XCTAssertEqual(cursor.layer.cornerRadius, width / 2, file: file, line: line)
+            XCTAssertEqual(cursor.convert(cursor.bounds, to: viewport).width, width * zoom, accuracy: 0.001,
+                           file: file, line: line)
+        }
+
+        for (size, width, zoom) in presets {
             settings.eraserSize = size
             tools.eraserWidth = AppSettings(defaults: defaults).eraserSize.width
             XCTAssertEqual(tools.eraserWidth, width)
-
-            for (mode, type) in [(EraserMode.partial, PKEraserTool.EraserType.fixedWidthBitmap), (.whole, .vector)] {
+            page.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+            // Inner backing scale is independent of the visible viewport scale.
+            page.canvas.transform = CGAffineTransform(scaleX: 0.5, y: 0.5)
+            for (mode, markerOnly) in [(EraserMode.partial, false), (.whole, false), (.partial, true)] {
+                tools.select(.eraser)
                 tools.eraserMode = mode
-                let nativeTool = try XCTUnwrap(tools.tool(on: .white) as? PKEraserTool)
-                XCTAssertEqual(nativeTool.eraserType, type)
-                // PencilKit clamps bitmap widths and ignores width for the vector tool.
-                let range = type.validWidthRange
-                let supportedWidth = min(max(width, range.lowerBound), range.upperBound)
-                XCTAssertEqual(nativeTool.width, supportedWidth, accuracy: 0.001, "Requested \(width) pt for \(mode)")
+                tools.eraseHighlighterOnly = markerOnly
+                coordinator.configureTool(tools.tool(on: .white), highlightEraserActive: markerOnly,
+                                          eraserWidth: tools.eraserWidth)
+                XCTAssertTrue(page.canvas.tool is PKLassoTool)
+                XCTAssertFalse(page.canvas.isUserInteractionEnabled)
+                XCTAssertFalse(page.canvas.drawingGestureRecognizer.isEnabled)
+                XCTAssertTrue(coordinator.eraseGesture.isEnabled)
+                assertCursor(false, width: width, zoom: zoom)
+
+                hover.state = .began
+                coordinator.handleHover(hover)
+                assertCursor(true, width: width, zoom: zoom)
+                XCTAssertEqual(cursor.center, center)
+
+                contact.state = .began
+                coordinator.handleErase(contact)
+                hover.state = .ended
+                coordinator.handleHover(hover) // A pending hover exit must not hide the drag cursor.
+                assertCursor(true, width: width, zoom: zoom)
+
+                contact.state = .changed
+                contact.point = CGPoint(x: center.x + 25, y: center.y)
+                coordinator.handleErase(contact)
+                hover.state = .changed
+                coordinator.handleHover(hover) // A stale hover update must not move the drag cursor.
+                assertCursor(true, width: width, zoom: zoom)
+                XCTAssertEqual(cursor.center, contact.point)
+
+                contact.state = .ended
+                coordinator.handleErase(contact)
+                assertCursor(false, width: width, zoom: zoom)
+                coordinator.handleHover(hover) // A continued .changed must not resurrect a finished hover.
+                assertCursor(false, width: width, zoom: zoom)
+                hover.state = .began
+                coordinator.handleHover(hover)
+                assertCursor(true, width: width, zoom: zoom)
+                hover.state = .cancelled
+                coordinator.handleHover(hover)
+                assertCursor(false, width: width, zoom: zoom)
+
+                hover.state = .began
+                coordinator.handleHover(hover)
+                hover.point = CGPoint(x: -1, y: center.y)
+                hover.state = .changed
+                coordinator.handleHover(hover)
+                assertCursor(false, width: width, zoom: zoom)
+                hover.point = center
+                coordinator.handleHover(hover)
+                assertCursor(true, width: width, zoom: zoom)
+
+                contact.state = .began
+                coordinator.handleErase(contact)
+                contact.state = .cancelled
+                coordinator.handleErase(contact)
+                assertCursor(false, width: width, zoom: zoom)
+
+                hover.state = .began
+                coordinator.handleHover(hover)
+                tools.select(.pen)
+                coordinator.configureTool(tools.tool(on: .white), highlightEraserActive: false,
+                                          eraserWidth: tools.eraserWidth)
+                assertCursor(false, width: width, zoom: zoom)
+                coordinator.handleHover(hover)
+                assertCursor(false, width: width, zoom: zoom)
+                XCTAssertTrue(page.canvas.isUserInteractionEnabled)
+                XCTAssertTrue(page.canvas.drawingGestureRecognizer.isEnabled)
+                XCTAssertFalse(coordinator.eraseGesture.isEnabled)
             }
-
-            page.showCursor(at: center, width: tools.eraserWidth)
-            XCTAssertEqual(cursor.bounds.size, CGSize(width: width, height: width))
-            XCTAssertEqual(cursor.layer.cornerRadius, width / 2)
-            XCTAssertEqual(cursor.center, center)
-            XCTAssertFalse(cursor.isHidden)
-
-            page.canvas.tool = tools.tool(on: .white)
-            XCTAssertTrue(page.canvas.tool is PKEraserTool)
-            coordinator.hoverPreviewWidth = tools.eraserWidth
-            coordinator.handleHover(hover)
-            let preview = try XCTUnwrap(page.subviews.first { $0 !== page.canvas && $0 !== cursor })
-            XCTAssertEqual(preview.bounds.size, CGSize(width: width, height: width))
-            XCTAssertEqual(preview.layer.cornerRadius, width / 2)
-            XCTAssertEqual(preview.center, center)
-            XCTAssertEqual(try XCTUnwrap(preview.backgroundColor?.cgColor.alpha), 0.18, accuracy: 0.001)
-            XCTAssertEqual(preview.layer.borderWidth, 1.25)
-            XCTAssertFalse(preview.isHidden)
-            XCTAssertTrue(cursor.isHidden)
         }
         XCTAssertEqual(try XCTUnwrap(cursor.backgroundColor?.cgColor.alpha), 0.18, accuracy: 0.001)
         XCTAssertEqual(cursor.layer.borderWidth, 1.25)
     }
 
+    @MainActor
+    func testPartialEraserCutsAtTheDisplayedRadiusForEveryPreset() throws {
+        let original = PKDrawing(strokes: [eraserTestStroke(throughY: 100)])
+        let center = CGPoint(x: 100, y: 100)
+        for size in EraserSize.allCases {
+            let width = size.width
+            let eraser = PageEraser(mode: .partial, width: width)
+            let updated = try XCTUnwrap(eraser.apply(to: original, from: center, to: center), "\(size)")
+            XCTAssertEqual(updated.strokes.count, 2)
+            for side in [-1.0, 1.0] {
+                let inside = CGPoint(x: center.x + side * (width / 2 - 2), y: center.y)
+                let outside = CGPoint(x: center.x + side * (width / 2 + 2), y: center.y)
+                XCTAssertGreaterThan(try inkAlpha(at: inside, in: original), 0)
+                XCTAssertEqual(try inkAlpha(at: inside, in: updated), 0, "Inside \(width) pt footprint")
+                XCTAssertGreaterThan(try inkAlpha(at: outside, in: updated), 0, "Outside \(width) pt footprint")
+            }
+        }
+    }
+
+    @MainActor
+    func testEraserUsesTheSameSweptRadiusForWholeAndMarkerOnlyModes() throws {
+        let pen = eraserTestStroke(throughY: 100)
+        let marker = eraserTestStroke(throughY: 104, ink: .marker)
+        let untouched = eraserTestStroke(throughY: 145)
+        let original = PKDrawing(strokes: [pen, marker, untouched])
+        let from = CGPoint(x: 100, y: 65)
+        let to = CGPoint(x: 100, y: 120)
+        let whole = PageEraser(mode: .whole, width: 36)
+        let highlighter = PageEraser(mode: .highlighterOnly, width: 36)
+        let wholeResult = try XCTUnwrap(whole.apply(to: original, from: from, to: to))
+        let highlighterResult = try XCTUnwrap(highlighter.apply(to: original, from: from, to: to))
+        XCTAssertEqual(wholeResult.strokes.map(\.renderBounds), [untouched.renderBounds])
+        XCTAssertEqual(highlighterResult.strokes.map(\.renderBounds), [pen.renderBounds, untouched.renderBounds])
+        XCTAssertNil(whole.apply(to: original, from: from, to: from))
+    }
+
+    @MainActor
+    func testEraserLeavesInkOutsideTheCircleAndUndoesAnEntireDrag() throws {
+        let corner = eraserTestStroke(throughY: 116, transform: CGAffineTransform(translationX: 96, y: 0))
+        let center = CGPoint(x: 100, y: 100)
+        let untouched = PKDrawing(strokes: [corner])
+        let whole = PageEraser(mode: .whole, width: 36)
+        XCTAssertTrue(corner.renderBounds.intersects(CGRect(x: 82, y: 82, width: 36, height: 36)))
+        XCTAssertNil(whole.apply(to: untouched, from: center, to: center))
+        XCTAssertNil(whole.eraseWithMask(corner, in: CGPath(ellipseIn: CGRect(x: 82, y: 82, width: 36, height: 36),
+                                                           transform: nil)))
+
+        let page = DrawingCanvas.PageDrawingView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
+        coordinator.page = page
+        let original = PKDrawing(strokes: [eraserTestStroke(throughY: 75), eraserTestStroke(throughY: 140)])
+        page.canvas.drawing = original
+        coordinator.configureTool(PKEraserTool(.vector), highlightEraserActive: false, eraserWidth: 36)
+
+        let undo = try XCTUnwrap(page.canvas.undoManager)
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        let contact = EraseGestureStub()
+        contact.state = .began
+        contact.point = CGPoint(x: 100, y: 75)
+        coordinator.handleErase(contact)
+        contact.state = .changed
+        contact.point = CGPoint(x: 100, y: 130)
+        coordinator.handleErase(contact)
+        contact.state = .ended
+        coordinator.handleErase(contact)
+        undo.endUndoGrouping()
+        XCTAssertTrue(page.canvas.drawing.strokes.isEmpty)
+
+        undo.undo()
+        XCTAssertEqual(page.canvas.drawing.strokes.map(\.renderBounds), original.strokes.map(\.renderBounds))
+        XCTAssertFalse(undo.canUndo)
+        undo.redo()
+        XCTAssertTrue(page.canvas.drawing.strokes.isEmpty)
+    }
+
+    @MainActor
+    func testLegacyPartialMaskUsesPageCoordinatesForTransformedStrokes() throws {
+        let stroke = eraserTestStroke(throughY: 0, transform: CGAffineTransform(translationX: 0, y: 100))
+        let area = CGPath(ellipseIn: CGRect(x: 82, y: 82, width: 36, height: 36), transform: nil)
+        let eraser = PageEraser(mode: .partial, width: 36)
+        let pieces = try XCTUnwrap(eraser.eraseWithMask(stroke, in: area))
+        XCTAssertEqual(pieces.count, 2)
+        let updated = PKDrawing(strokes: pieces)
+        XCTAssertEqual(try inkAlpha(at: CGPoint(x: 116, y: 100), in: updated), 0)
+        XCTAssertGreaterThan(try inkAlpha(at: CGPoint(x: 120, y: 100), in: updated), 0)
+    }
+
+    private func eraserTestStroke(throughY y: CGFloat, ink: PKInk.InkType = .monoline,
+                                  transform: CGAffineTransform = .identity) -> PKStroke {
+        let points = [20.0, 90.0, 160.0, 230.0].enumerated().map { index, x in
+            PKStrokePoint(location: CGPoint(x: x, y: y), timeOffset: Double(index) * 0.01,
+                          size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        return PKStroke(ink: PKInk(ink, color: .black),
+                        path: PKStrokePath(controlPoints: points, creationDate: Date()), transform: transform)
+    }
+
+    private func inkAlpha(at point: CGPoint, in drawing: PKDrawing) throws -> UInt8 {
+        guard !drawing.strokes.isEmpty else { return 0 }
+        let rect = CGRect(x: point.x - 0.5, y: point.y - 0.5, width: 1, height: 1)
+        let image = try XCTUnwrap(drawing.literalImage(from: rect, scale: 1).cgImage)
+        var rgba = [UInt8](repeating: 0, count: 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                                  bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue
+                                                    | CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(origin: .zero, size: rect.size))
+        }
+        return rgba[3]
+    }
+
     private final class HoverGestureStub: UIHoverGestureRecognizer {
         var point: CGPoint = .zero
+        private var stubState: UIGestureRecognizer.State = .possible
 
         override var state: UIGestureRecognizer.State {
-            get { .began }
-            set { }
+            get { stubState }
+            set { stubState = newValue }
+        }
+
+        override func location(in view: UIView?) -> CGPoint { point }
+    }
+
+    private final class EraseGestureStub: UILongPressGestureRecognizer {
+        var point: CGPoint = .zero
+        private var stubState: UIGestureRecognizer.State = .possible
+
+        override var state: UIGestureRecognizer.State {
+            get { stubState }
+            set { stubState = newValue }
         }
 
         override func location(in view: UIView?) -> CGPoint { point }
