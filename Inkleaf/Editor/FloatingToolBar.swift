@@ -23,6 +23,7 @@ struct FloatingToolBar: View {
     @Environment(\.self) private var environment
     @State private var showingColors = false
     private var layoutSettings = EditorLayoutSettings.shared
+    private var penUIState = PenPopoverUIState.shared
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
     private var showsLassoControls: Bool { tools.mode == .lasso || tools.mode == .transform }
@@ -39,16 +40,34 @@ struct FloatingToolBar: View {
     @State private var lastWidthSlot: Int?
     @State private var lastColorSlot: Int?
     private var isMarker: Bool { tools.mode == .ink && tools.kind == .marker }
-    private var widths: [CGFloat] { isMarker ? settings.markerWidthSlots : settings.penWidthSlots }
-    private var colors: [RecentInkColor] { isMarker ? settings.markerColorSlots : settings.penColorSlots }
+    private var isPencil: Bool { tools.mode == .ink && tools.kind == .pencil }
+    private var isWritingFamily: Bool {
+        tools.mode == .ink && PenPopoverUIState.writingFamilyKinds.contains(tools.kind)
+    }
+    // MARK: - #148 Backend Binding Hook: Pencil Dedicated Width & Color Slots
+    private var widths: [CGFloat] {
+        if isMarker { return settings.markerWidthSlots }
+        if isPencil { return penUIState.pencilWidthSlots }
+        return settings.penWidthSlots
+    }
+    private var colors: [RecentInkColor] {
+        if isMarker { return settings.markerColorSlots }
+        if isPencil { return penUIState.pencilColorSlots }
+        return settings.penColorSlots
+    }
     private let widthIDs = ["thin", "medium", "thick"]
     private let colorIDs = ["black", "blue", "red", "green", "orange"]
-    private var widthRange: ClosedRange<CGFloat> { isMarker ? 8...40 : 0.5...16 }
+    private var widthRange: ClosedRange<CGFloat> {
+        if isMarker { return 8...40 }
+        if isPencil { return 1...14 }
+        return 0.5...16
+    }
 
     private func widthBinding(slot: Int?) -> Binding<CGFloat> {
         Binding(get: { current.width }, set: { value in
             if let slot {
                 if isMarker { settings.markerWidthSlots[slot] = value }
+                else if isPencil { penUIState.pencilWidthSlots[slot] = value }
                 else { settings.penWidthSlots[slot] = value }
             }
             tools.update(width: value, for: tools.kind)
@@ -59,6 +78,7 @@ struct FloatingToolBar: View {
         Binding(get: { colors[slot].color }, set: { color in
             guard let entry = RecentInkColor(color: color) else { return }
             if isMarker { settings.markerColorSlots[slot] = entry }
+            else if isPencil { penUIState.pencilColorSlots[slot] = entry }
             else { settings.penColorSlots[slot] = entry }
             tools.update(color: entry.color, for: tools.kind)
             editor = nil
@@ -66,7 +86,7 @@ struct FloatingToolBar: View {
     }
 
     private var supportsStrokeStyles: Bool {
-        tools.mode == .ink && (tools.kind == .ballpoint || tools.kind == .pen)
+        tools.mode == .ink && (tools.kind == .ballpoint || tools.kind == .pen || tools.kind == .brush)
     }
 
     private func styleBinding(slot: Int) -> Binding<InkStrokeStyle> {
@@ -87,15 +107,14 @@ struct FloatingToolBar: View {
         if let editor {
             switch editor {
             case .pen:
-                ToolSlotPopoverView(
-                    title: tools.kind.title,
-                    detail: tools.kind.tip,
-                    content: .width(widthBinding(slot: nil), widthRange, current.color),
-                    selectedPen: tools.kind,
-                    strokeStyle: supportsStrokeStyles ? styleBinding(slot: min(max(0, settings.activePenWidthSlot), 2)) : nil,
-                    penColorForKind: { tools.settings(for: $0).color },
-                    choosePen: { tools.select($0) },
+                PenPopoverView(
+                    kind: tools.kind,
+                    uiState: penUIState,
                     markerStraightLine: $settings.highlighterStraightLine,
+                    choosePen: { kind in
+                        penUIState.recordSelectedPen(kind)
+                        tools.select(kind)
+                    },
                     dismiss: { self.editor = nil }
                 )
             case .width(let index):
@@ -129,9 +148,15 @@ struct FloatingToolBar: View {
         .overlay(alignment: .bottom) {
             slotPopover.alignmentGuide(.bottom) { $0[.top] }
         }
-        .onAppear { controller.toolState = tools }
+        .onAppear {
+            controller.toolState = tools
+            penUIState.recordSelectedPen(tools.kind)
+        }
         .onChange(of: tools.mode) { editor = nil }
-        .onChange(of: tools.kind) { if editor != .pen { editor = nil } }
+        .onChange(of: tools.kind) { _, newKind in
+            penUIState.recordSelectedPen(newKind)
+            if editor != .pen { editor = nil }
+        }
         .onChange(of: controller.revision) { editor = nil }
         .onChange(of: showingColors) { editor = nil }
         .onChange(of: showPenPopoverRequest) { _, _ in
@@ -148,10 +173,10 @@ struct FloatingToolBar: View {
 
     // MARK: - 双胶囊行
 
-    private static let capsuleHeight: CGFloat = 38
-    private static let capsuleCornerRadius: CGFloat = 13
+    private static let capsuleHeight: CGFloat = 40
+    private static let capsuleCornerRadius: CGFloat = 14
     private static let historyBalanceWidth: CGFloat = 86
-    private static let capsuleAccent = Color(red: 0.44, green: 0.75, blue: 1.0)
+    private static let capsuleAccent = Color(red: 0.24, green: 0.62, blue: 1.0)
 
     private var toolbarRow: some View {
         ViewThatFits(in: .horizontal) {
@@ -227,8 +252,9 @@ struct FloatingToolBar: View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(.ultraThinMaterial)
+            // GoodNotes 暗色磨砂质感（#1E1F22）
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color(red: 0.13, green: 0.15, blue: 0.19).opacity(0.86))
+                .fill(Color(red: 0.118, green: 0.122, blue: 0.133).opacity(0.90))
         }
     }
 
@@ -237,7 +263,7 @@ struct FloatingToolBar: View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .strokeBorder(
                 LinearGradient(
-                    colors: [Color.white.opacity(0.20), Color.white.opacity(0.10)],
+                    colors: [Color.white.opacity(0.18), Color.white.opacity(0.08)],
                     startPoint: .top,
                     endPoint: .bottom
                 ),
@@ -279,9 +305,6 @@ struct FloatingToolBar: View {
                 colorButton()
             }
             favoriteControls
-            if isMarker {
-                toggleCapsule("绘制直线", id: "tool.highlighter.straightLine", isOn: $settings.highlighterStraightLine)
-            }
         case .eraser:
             HStack(spacing: 8) {
                 goodNotesEraserDropdown
@@ -330,68 +353,105 @@ struct FloatingToolBar: View {
         }
     }
 
-    // MARK: 画笔
+    // MARK: 画笔（#149：书写笔族入口 + 标准型铅笔 + 荧光笔）
 
     private var penKindButtons: some View {
-        HStack(spacing: 2) {
-            ForEach(PenKind.toolbarCases) { kind in
-                let isSelected = tools.kind == kind && tools.mode == .ink
-                let penColor = tools.settings(for: kind).color
-                Button {
-                    if tools.kind == kind && tools.mode == .ink {
-                        editor = editor == .pen ? nil : .pen
-                    } else {
-                        tools.select(kind)
-                    }
-                } label: {
-                    HStack(spacing: 2.5) {
-                        PenNibIllustration(kind: kind, inkColor: penColor, isSelected: isSelected)
-                            .frame(width: 20, height: 20)
-                        if isSelected {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.86))
-                        }
-                    }
-                    .padding(.horizontal, isSelected ? 7 : 4.5)
-                    .frame(height: 30)
-                    .background {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                                .fill(Color.white.opacity(0.16))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
-                                }
-                        }
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+        let writingKind = isWritingFamily ? tools.kind : penUIState.activeWritingPenKind
+        return HStack(spacing: 3) {
+            penCapsuleButton(
+                displayKind: writingKind,
+                isSelected: isWritingFamily,
+                label: writingKind.title,
+                identifier: "tool.pen"
+            ) {
+                if isWritingFamily {
+                    editor = editor == .pen ? nil : .pen
+                } else {
+                    tools.select(penUIState.activeWritingPenKind)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(kind.title)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("tool.\(kind.rawValue)")
+            }
+
+            penCapsuleButton(
+                displayKind: .pencil,
+                isSelected: isPencil,
+                label: "标准型铅笔",
+                identifier: "tool.pencil"
+            ) {
+                if isPencil {
+                    editor = editor == .pen ? nil : .pen
+                } else {
+                    tools.select(.pencil)
+                }
+            }
+
+            penCapsuleButton(
+                displayKind: .marker,
+                isSelected: isMarker,
+                label: "荧光笔",
+                identifier: "tool.marker"
+            ) {
+                if isMarker {
+                    editor = editor == .pen ? nil : .pen
+                } else {
+                    tools.select(.marker)
+                }
             }
         }
         .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 10.5, style: .continuous)
                 .fill(Color.white.opacity(0.05))
         )
+    }
+
+    private func penCapsuleButton(
+        displayKind: PenKind,
+        isSelected: Bool,
+        label: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let penColor = tools.settings(for: displayKind).color
+        return Button(action: action) {
+            HStack(spacing: 3) {
+                PenNibIllustration(kind: displayKind, inkColor: penColor, isSelected: isSelected)
+                    .frame(width: 20, height: 20)
+                if isSelected {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+            }
+            .padding(.horizontal, isSelected ? 7.5 : 5)
+            .frame(height: 31)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Self.capsuleAccent.opacity(0.28))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(Self.capsuleAccent.opacity(0.62), lineWidth: 0.85)
+                        }
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
     }
 
     private var quickWidthButtons: some View {
         HStack(spacing: 2) {
             ForEach(widths.indices, id: \.self) { index in
                 let width = widths[index]
-                let selected = lastWidthSlot.flatMap { widths[$0] == current.width ? $0 : nil }
+                let selected = lastWidthSlot.flatMap { widths.indices.contains($0) && widths[$0] == current.width ? $0 : nil }
                     ?? widths.firstIndex(of: current.width)
                 let isSelected = selected == index
                 let slotStyle = supportsStrokeStyles && settings.penStyleSlots.indices.contains(index)
                     ? settings.penStyleSlots[index]
                     : .solid
-                let dotDiameter: CGFloat = [5.5, 9.0, 13.0][min(index, 2)]
-                let displayThickness: CGFloat = [1.8, 3.0, 4.6][min(index, 2)]
                 Button {
                     lastWidthSlot = index
                     settings.activePenWidthSlot = index
@@ -401,29 +461,22 @@ struct FloatingToolBar: View {
                     ZStack {
                         if isSelected {
                             Circle()
-                                .fill(Color.white.opacity(0.20))
+                                .fill(Color.white.opacity(0.18))
                                 .overlay {
                                     Circle()
-                                        .strokeBorder(Color.white.opacity(0.38), lineWidth: 0.9)
+                                        .strokeBorder(Color.white.opacity(0.36), lineWidth: 0.9)
                                 }
-                                .frame(width: 26, height: 26)
+                                .frame(width: 27, height: 27)
                         }
 
-                        if slotStyle == .solid {
-                            Circle()
-                                .fill(Color.white.opacity(isSelected ? 0.98 : 0.78))
-                                .frame(width: dotDiameter, height: dotDiameter)
-                        } else {
-                            StrokeStylePreviewGlyph(
-                                style: slotStyle,
-                                color: .white.opacity(isSelected ? 0.98 : 0.76),
-                                lineWidth: displayThickness,
-                                isTexturedPencil: tools.kind == .pencil
-                            )
-                            .frame(width: 17, height: 10)
-                        }
+                        PenWidthSlotGlyph(
+                            penKind: tools.kind,
+                            slotIndex: index,
+                            strokeStyle: slotStyle,
+                            isSelected: isSelected
+                        )
                     }
-                    .frame(width: 28, height: 30)
+                    .frame(width: 29, height: 31)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)

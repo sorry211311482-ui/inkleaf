@@ -160,7 +160,10 @@ final class FloatingToolBarUITests: XCTestCase {
         openEditor(named: "FloatingFocus", in: app)
         assertTopToolbar(app)
 
-        app.buttons["editor.focus"].tap()
+        app.buttons["editor.more"].tap()
+        let focusButton = app.buttons["editor.more.focus"]
+        XCTAssertTrue(focusButton.waitForExistence(timeout: 5), "更多菜单中应提供全屏专注模式入口")
+        focusButton.tap()
         let exit = app.buttons["editor.focus.exit"]
         XCTAssertTrue(exit.waitForExistence(timeout: 5), "全屏后应有退出按钮")
         XCTAssertFalse(app.buttons["tool.pen"].exists, "全屏应隐藏主悬浮胶囊")
@@ -185,7 +188,9 @@ final class FloatingToolBarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.quickWidth.medium"].exists, "应有中笔粗快捷按钮")
         XCTAssertTrue(app.buttons["tool.quickWidth.thick"].exists, "应有粗笔粗快捷按钮")
 
-        app.buttons["tool.pen"].tap()
+        if !app.buttons["tool.pen"].isSelected {
+            app.buttons["tool.pen"].tap()
+        }
         // 统一成黑色，避免上一个用例残留的红色影响像素统计。
         app.buttons["tool.quickColor.black"].tap()
         app.buttons["tool.quickWidth.thin"].tap()

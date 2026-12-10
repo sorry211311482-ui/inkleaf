@@ -61,12 +61,19 @@ final class PenSlotsAndEraserUITests: XCTestCase {
             let value = app.buttons["tool.quickWidth." + slot].value as? String
             XCTAssertTrue(value?.hasSuffix(width) == true)
         }
-        let straight = app.buttons["tool.highlighter.straightLine"]
-        XCTAssertFalse(straight.isSelected, "荧光笔默认应关闭自动拉直，保持自由手绘")
+        // #149：直线绘制已收敛到荧光笔 Popover 内，胶囊条保持清爽
+        XCTAssertFalse(app.switches["tool.highlighter.straightLine"].exists,
+                       "未打开荧光笔 Popover 时不应在胶囊条上直接堆叠直线绘制开关")
+        // 再次点击已选中的荧光笔弹出 Popover
+        app.buttons["tool.marker"].tap()
+        let straight = app.switches["tool.highlighter.straightLine"]
+        XCTAssertTrue(straight.waitForExistence(timeout: 3), "荧光笔 Popover 应包含直线绘制开关")
+        XCTAssertEqual(straight.value as? String, "已关闭", "荧光笔默认应关闭直线绘制")
         straight.tap()
-        XCTAssertTrue(straight.isSelected, "点击开关后应开启绘制直线")
+        XCTAssertEqual(straight.value as? String, "已开启", "点击开关后应开启直线绘制")
         straight.tap()
-        XCTAssertFalse(straight.isSelected)
+        XCTAssertEqual(straight.value as? String, "已关闭")
+        app.buttons["penPopover.close"].tap()
         app.buttons["tool.pen"].tap()
         XCTAssertFalse(straight.exists)
     }
@@ -74,9 +81,12 @@ final class PenSlotsAndEraserUITests: XCTestCase {
     func testStraightenedMarkerCanUndoAndRedoInOneStep() throws {
         let app = openEditor()
         app.buttons["tool.marker"].tap()
-        let straight = app.buttons["tool.highlighter.straightLine"]
-        if !straight.isSelected { straight.tap() }
-        XCTAssertTrue(straight.isSelected)
+        app.buttons["tool.marker"].tap()
+        let straight = app.switches["tool.highlighter.straightLine"]
+        XCTAssertTrue(straight.waitForExistence(timeout: 3))
+        if (straight.value as? String) != "已开启" { straight.tap() }
+        XCTAssertEqual(straight.value as? String, "已开启")
+        app.buttons["penPopover.close"].tap()
         app.buttons["tool.quickWidth.thin"].tap()
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.43))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.47))
@@ -141,11 +151,10 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         app.buttons["newNotebook.create"].tap()
         enterNotebook(app)
 
-        // 验证圆珠笔 / 钢笔 / 铅笔 / 荧光笔四款画笔顺序清晰且均无空白缺失。
+        // 验证 #149 三联笔具入口（书写笔族 / 标准型铅笔 / 荧光笔）顺序清晰且均无空白缺失。
         let ordered = [
-            ("tool.ballpoint", "圆珠笔"),
             ("tool.pen", "钢笔"),
-            ("tool.pencil", "铅笔"),
+            ("tool.pencil", "标准型铅笔"),
             ("tool.marker", "荧光笔")
         ]
         var lastMaxX: CGFloat = 0
@@ -153,12 +162,16 @@ final class PenSlotsAndEraserUITests: XCTestCase {
             let btn = app.buttons[id]
             XCTAssertTrue(btn.exists && btn.isHittable, "\(id) 应可见且可点击")
             XCTAssertEqual(btn.label, expectedLabel)
-            XCTAssertGreaterThan(btn.frame.minX, lastMaxX - 2, "画笔应按 圆珠笔→钢笔→铅笔→荧光笔 依次排列")
+            XCTAssertGreaterThan(btn.frame.minX, lastMaxX - 2, "画笔应按 书写笔族→标准型铅笔→荧光笔 依次排列")
             lastMaxX = btn.frame.maxX
         }
 
-        // 深色模式下选择黑色圆珠笔粗笔在白纸中央画线，验证黑色笔迹清晰可见而非反相隐形。
-        app.buttons["tool.ballpoint"].tap()
+        // 通过书写笔族 Popover 切换到圆珠笔，深色模式下选择黑色粗笔在白纸中央画线，验证黑色笔迹清晰可见。
+        app.buttons["tool.pen"].tap()
+        let ballpointCard = app.buttons["penPopover.type.ballpoint"]
+        XCTAssertTrue(ballpointCard.waitForExistence(timeout: 3), "书写笔 Popover 应提供圆珠笔卡片")
+        ballpointCard.tap()
+        app.buttons["penPopover.close"].tap()
         app.buttons["tool.quickColor.black"].tap()
         app.buttons["tool.quickWidth.thick"].tap()
 
@@ -210,5 +223,94 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         let holdEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.63))
         holdStart.press(forDuration: 0.05, thenDragTo: holdEnd, withVelocity: .default, thenHoldForDuration: 0.65)
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled, "停留拉直笔画应写入撤销栈")
+    }
+
+    // MARK: - #149 & #150 5 种 GoodNotes 暗色圆角笔具 Popover 与动态槽位验收
+
+    private func saveAcceptanceScreenshot(named name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let dir = URL(fileURLWithPath: "/tmp/inkleaf_149_150_screenshots")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? shot.pngRepresentation.write(to: dir.appendingPathComponent("\(name).png"))
+    }
+
+    func testFiveGoodNotesPenPopoversAndDynamicSlots() {
+        let app = openEditor()
+        saveAcceptanceScreenshot(named: "01_floating_capsule_writing")
+
+        // 1. 钢笔 Popover
+        XCTAssertTrue(app.buttons["tool.pen"].isSelected)
+        app.buttons["tool.pen"].tap()
+        XCTAssertTrue(app.staticTexts["penPopover.title"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "钢笔")
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.pen"].exists, "钢笔应展示 S 型笔迹预览曲线")
+        XCTAssertTrue(app.buttons["penPopover.type.pen"].isSelected)
+        XCTAssertTrue(app.sliders["penPopover.slider.tipSharpness"].exists)
+        XCTAssertTrue(app.sliders["penPopover.slider.pressureSensitivity"].exists)
+        XCTAssertTrue(app.sliders["penPopover.slider.tipFlatness"].exists)
+        XCTAssertTrue(app.sliders["penPopover.slider.stabilization"].exists)
+        XCTAssertTrue(app.buttons["penPopover.row.penSettings"].exists)
+        XCTAssertTrue(app.buttons["penPopover.row.writingAids"].exists)
+        XCTAssertTrue(app.buttons["penPopover.row.mathAssist"].exists)
+        saveAcceptanceScreenshot(named: "02_popover_fountain_pen")
+
+        // 2. 切到圆珠笔 Popover
+        app.buttons["penPopover.type.ballpoint"].tap()
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "圆珠笔")
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.ballpoint"].exists)
+        XCTAssertTrue(app.buttons["penPopover.type.ballpoint"].isSelected)
+        XCTAssertTrue(app.sliders["penPopover.slider.stabilization"].exists)
+        XCTAssertTrue(app.buttons["penPopover.row.hoverShortcut"].exists, "圆珠笔应包含工具盘捷径（实验功能）")
+        saveAcceptanceScreenshot(named: "03_popover_ballpoint")
+
+        // 3. 切到画笔 Popover
+        app.buttons["penPopover.type.brush"].tap()
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "画笔")
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.brush"].exists)
+        XCTAssertTrue(app.buttons["penPopover.type.brush"].isSelected)
+        XCTAssertTrue(app.sliders["penPopover.slider.pressureSensitivity"].exists)
+        XCTAssertTrue(app.sliders["penPopover.slider.stabilization"].exists)
+        saveAcceptanceScreenshot(named: "04_popover_brush")
+
+        app.buttons["penPopover.close"].tap()
+        XCTAssertEqual(app.buttons["tool.pen"].label, "画笔", "关闭后书写笔族入口应记住当前选中的画笔")
+
+        // 4. 切到标准型铅笔 + 独立笔宽槽位 + Popover
+        app.buttons["tool.pencil"].tap()
+        XCTAssertTrue(app.buttons["tool.pencil"].isSelected)
+        for (slot, width) in [("thin", "2 pt"), ("medium", "4.5 pt"), ("thick", "8 pt")] {
+            let value = app.buttons["tool.quickWidth." + slot].value as? String
+            XCTAssertTrue(value?.hasSuffix(width) == true, "铅笔槽位 \(slot) 应为 \(width)，实际 \(value ?? "nil")")
+        }
+        saveAcceptanceScreenshot(named: "05_floating_capsule_pencil")
+
+        app.buttons["tool.pencil"].tap()
+        XCTAssertTrue(app.staticTexts["penPopover.title"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "标准型铅笔")
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.pencil"].exists)
+        XCTAssertTrue(app.switches["penPopover.toggle.reduceLatency"].exists)
+        XCTAssertTrue(app.buttons["penPopover.row.drawAndHold"].exists)
+        XCTAssertTrue(app.buttons["penPopover.row.disconnectPencil"].exists)
+        saveAcceptanceScreenshot(named: "06_popover_pencil")
+        app.buttons["penPopover.close"].tap()
+
+        // 5. 切到荧光笔 + 实心圆点笔宽槽位 + Popover
+        app.buttons["tool.marker"].tap()
+        XCTAssertTrue(app.buttons["tool.marker"].isSelected)
+        saveAcceptanceScreenshot(named: "07_floating_capsule_highlighter")
+
+        app.buttons["tool.marker"].tap()
+        XCTAssertTrue(app.staticTexts["penPopover.title"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["penPopover.title"].label, "荧光笔")
+        XCTAssertTrue(app.sliders["penPopover.slider.stabilization"].exists)
+        XCTAssertTrue(app.switches["penPopover.toggle.reduceLatency"].exists)
+        XCTAssertTrue(app.switches["tool.highlighter.straightLine"].exists)
+        XCTAssertTrue(app.buttons["penPopover.row.disconnectPencil"].exists)
+        saveAcceptanceScreenshot(named: "08_popover_highlighter")
+        app.buttons["penPopover.close"].tap()
     }
 }

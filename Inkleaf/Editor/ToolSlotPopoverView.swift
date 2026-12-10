@@ -154,13 +154,32 @@ struct PenNibIllustration: View {
                 context.stroke(body, with: .color(outlineColor), style: strokeStyle)
 
             case .brush:
+                // 柔润毛笔/水彩画笔：水滴毛锋 + 金属箍环 + 笔杆
                 var tuft = Path()
                 tuft.move(to: pt(0.50, 0.08))
-                tuft.addQuadCurve(to: pt(0.33, 0.52), control: pt(0.26, 0.30))
-                tuft.addLine(to: pt(0.67, 0.52))
-                tuft.addQuadCurve(to: pt(0.50, 0.08), control: pt(0.74, 0.30))
+                tuft.addQuadCurve(to: pt(0.33, 0.48), control: pt(0.25, 0.28))
+                tuft.addLine(to: pt(0.67, 0.48))
+                tuft.addQuadCurve(to: pt(0.50, 0.08), control: pt(0.75, 0.28))
+                tuft.closeSubpath()
                 context.fill(tuft, with: .color(visibleTipColor))
                 context.stroke(tuft, with: .color(outlineColor), style: strokeStyle)
+
+                var ferrule = Path()
+                ferrule.addRect(CGRect(x: 0.34 * side, y: 0.48 * side, width: 0.32 * side, height: 0.14 * side))
+                if isSelected {
+                    context.fill(ferrule, with: .color(.white.opacity(0.22)))
+                }
+                context.stroke(ferrule, with: .color(outlineColor), style: strokeStyle)
+
+                var handle = Path()
+                handle.move(to: pt(0.35, 0.62))
+                handle.addLine(to: pt(0.38, 0.94))
+                handle.addLine(to: pt(0.62, 0.94))
+                handle.addLine(to: pt(0.65, 0.62))
+                if isSelected {
+                    context.fill(handle, with: .color(.white.opacity(0.12)))
+                }
+                context.stroke(handle, with: .color(outlineColor), style: strokeStyle)
             }
         }
         .accessibilityHidden(true)
@@ -184,9 +203,9 @@ struct ToolSlotPopoverView: View {
     var markerStraightLine: Binding<Bool>? = nil
     let dismiss: () -> Void
 
-    private static let cardBg = Color(red: 0.114, green: 0.118, blue: 0.133)
-    private static let selectedCardBg = Color(red: 0.188, green: 0.196, blue: 0.220)
-    private static let skyAccent = Color(red: 0.42, green: 0.74, blue: 0.98)
+    private static let cardBg = Color(red: 0.110, green: 0.110, blue: 0.118)
+    private static let selectedCardBg = Color(red: 0.141, green: 0.141, blue: 0.149)
+    private static let skyAccent = Color(red: 0.24, green: 0.62, blue: 1.0)
 
     private func millimeterText(for ptWidth: CGFloat) -> String {
         let mm: CGFloat

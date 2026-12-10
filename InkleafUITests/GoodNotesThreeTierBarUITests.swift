@@ -90,7 +90,7 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
             "tool.text", "tool.shape", "tool.image", "tool.tape", "tool.laser", "tool.pdfText",
             "editor.aiSidebar", "editor.addPage", "editor.share", "editor.more",
             "tool.undo", "tool.redo",
-            "tool.pen", "tool.ballpoint", "tool.pencil", "tool.marker",
+            "tool.pen", "tool.pencil", "tool.marker",
             "tool.quickWidth.thin", "tool.quickWidth.medium", "tool.quickWidth.thick",
             "tool.width", "tool.color",
             "tool.quickColor.black", "tool.quickColor.blue", "tool.quickColor.red",
@@ -227,7 +227,7 @@ final class GoodNotesThreeTierBarUITests: XCTestCase {
         XCTAssertFalse(app.buttons["tool.eraserOptionsMenu"].exists,
                        "切回画笔后橡皮擦二级属性应收起")
 
-        for identifier in ["tool.pen", "tool.ballpoint", "tool.pencil", "tool.marker",
+        for identifier in ["tool.pen", "tool.pencil", "tool.marker",
                            "tool.quickWidth.thin", "tool.quickWidth.medium", "tool.quickWidth.thick",
                            "tool.quickColor.black", "tool.quickColor.blue", "tool.quickColor.red",
                            "tool.quickColor.green", "tool.quickColor.orange"] {
