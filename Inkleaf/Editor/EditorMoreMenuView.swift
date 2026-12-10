@@ -18,6 +18,7 @@ struct EditorMoreMenuView: View {
     var onAddToOutline: () -> Void
     var onScrollDirectionChange: (ScrollDirection) -> Void
     var onPageFitModeChange: ((PageFitMode) -> Void)? = nil
+    var onResetZoom: (() -> Void)? = nil
     var onFocus: (() -> Void)? = nil
     var onOpenSettings: () -> Void
     var onChangeTemplate: (PaperTemplate) -> Void
@@ -137,6 +138,11 @@ struct EditorMoreMenuView: View {
                         }
                     }
                 }
+            }
+            if let onResetZoom {
+                divider
+                menuRow(title: "重置缩放", icon: "arrow.up.left.and.down.right.magnifyingglass",
+                        identifier: "editor.more.resetZoom", action: onResetZoom)
             }
             divider
             pullToAddRow

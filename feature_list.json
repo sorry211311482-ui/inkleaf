@@ -1805,5 +1805,29 @@
     ],
     "passes": true,
     "verifiedOn": "iPad Air 11-inch (M4) 模拟器：PenParametersAndStrokeTests 新增 3 项 #151 单测与 PenSlotsAndEraserUITests/testPenSettingsSubsheetsAndApplePencilControls 通过，覆盖全部二级设置页、工具盘捷径持久化与断开 Apple Pencil 切换手指书写。"
+  },
+  {
+    "id": 152,
+    "category": "交互与性能",
+    "description": "消除横向单页与纵向长卷双指缩放时和松手时的视口抖动",
+    "steps": [
+      "缩放中连续计算居中留白，保持可滚动轴上的 UIKit 捏合锚点，松手不重复应用倍率或大幅重排视口",
+      "PencilKit 不在捏合开始时重置背板清晰度，PDF 不重复取消并调度同尺寸位图，SwiftUI 只接收去重后的最终倍率",
+      "单元测试覆盖居中边界连续性、缩放回调误差与无重复回写，以及 PencilKit 背板稳定性"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建成功。iPad Pro 13-inch (M5)、iPadOS 27.2 模拟器全量 InkleafTests 303/303、GhostPullAndNewPageUITests 6/6 通过；实体 iPad 的捏合手感仍需实机复核。"
+  },
+  {
+    "id": 153,
+    "category": "交互与性能",
+    "description": "水平翻页和纵向跨页导航保留当前缩放倍率",
+    "steps": [
+      "横向上一页和下一页在目标纸张允许范围内继承当前倍率，放大后在纸内移动，抵达边缘后向外再滑可翻页",
+      "纵向长卷滚动、页码跳转、PDF 内链和原生目录保持当前倍率，返回历史仍恢复原有倍率与锚点",
+      "显式使用更多菜单的重置缩放或页面适配选项才恢复到 100%，回归覆盖 1.6x、0.75x 和混合尺寸的下限钳制"
+    ],
+    "passes": true,
+    "verifiedOn": "iPad Pro 13-inch (M5)、iPadOS 27.2 模拟器。PDFReadingAndJumpHistoryTests 21/21 通过，覆盖切换顺序、不同纸张的缩放下限与纵向页顶跳转；GhostPullAndNewPageUITests 6/6 通过，覆盖缩小后双向滑页、放大后从纸面边缘翻页以及显式重置；横纵 PDF 内链、原生目录与返回历史两项定向 UI 用例均通过。"
   }
 ]

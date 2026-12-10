@@ -184,7 +184,10 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
     }
 
     private func setFingerDrawing(_ enabled: Bool, in app: XCUIApplication) {
-        app.buttons["editor.settings"].tap()
+        app.buttons["editor.more"].tap()
+        let settings = app.buttons["editor.more.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
         let toggle = app.switches["settings.fingerDrawing"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let expected = enabled ? "1" : "0"
@@ -196,10 +199,26 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.3)
     }
 
-    private func drawStroke(in viewport: XCUIElement) {
-        // 落在“Formula A”下方留白区，避开其上方的 PDF 内链热区。
-        let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.68))
-        let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.74))
+    private func openPDFOutline(in app: XCUIApplication) {
+        app.buttons["editor.pages"].tap()
+        let outline = app.buttons["sidebar.tab.outline"]
+        XCTAssertTrue(outline.waitForExistence(timeout: 5))
+        outline.tap()
+    }
+
+    private func drawStroke(in viewport: XCUIElement, avoiding links: [CGRect] = []) {
+        let frame = viewport.frame
+        // Pinch and pan move the link relative to the screen. Find a clear path on the currently visible paper.
+        guard let y = [0.68, 0.54, 0.78, 0.42].first(where: { y in
+            let path = CGRect(x: frame.minX + frame.width * 0.28, y: frame.minY + frame.height * y,
+                              width: frame.width * 0.34, height: frame.height * 0.06).insetBy(dx: -8, dy: -8)
+            return !links.contains { $0.intersects(path) }
+        }) else {
+            XCTFail("No visible path for writing outside the PDF link hit areas")
+            return
+        }
+        let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: y))
+        let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: y + 0.06))
         start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.05)
         Thread.sleep(forTimeInterval: 0.35)
     }
@@ -459,6 +478,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         link.tap()
 
         waitForPageIndicator("第 4 页，共 4 页", in: app)
+        waitForZoom(near: zoomedPercent, tolerance: 2, in: app)
         XCTAssertTrue(jumpBack.waitForExistence(timeout: 5), "通过 PDF 内链跳走后应显示返回跳转前按钮")
         XCTAssertTrue(jumpBack.isHittable)
 
@@ -474,15 +494,13 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
 
         // 返回后立即继续书写应正常落笔。
         setFingerDrawing(true, in: app)
-        drawStroke(in: viewport)
+        let externalLink = app.buttons["editor.pdf.link.2"]
+        drawStroke(in: viewport, avoiding: [link, externalLink].filter(\.exists).map(\.frame))
         XCTAssertTrue(app.buttons["tool.undo"].isEnabled, "返回跳转前位置后应可继续书写")
         setFingerDrawing(false, in: app)
 
         // 4. 用 PDF 原生目录连续跳两次（第 2 页 -> 第 3 页 -> 第 4 页），收起侧栏并切标签再切回，按相反顺序逐步返回。
-        app.buttons["editor.outline"].tap()
-        let viewOutline = app.buttons["editor.outline.view"]
-        XCTAssertTrue(viewOutline.waitForExistence(timeout: 5))
-        viewOutline.tap()
+        openPDFOutline(in: app)
 
         let chapter1 = app.buttons["outline.pdf.1"]
         let chapter2 = app.buttons["outline.pdf.2"]
@@ -495,6 +513,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
 
         chapter2.tap()
         waitForPageIndicator("第 4 页，共 4 页", in: app)
+        waitForZoom(near: zoomedPercent, tolerance: 2, in: app)
 
         // 收起目录侧栏后当前页不得偏移，返回按钮仍可触达。
         app.buttons["sidebar.close"].tap()
@@ -535,9 +554,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         XCTAssertTrue(jumpBack.waitForNonExistence(timeout: 5), "全部返回后按钮应收起")
 
         // 5. 历史中的原页已删除时安全跳过：第 2 页 -> 第 3 页 -> 第 4 页，删除第 3 页后一键直接回到第 2 页。
-        app.buttons["editor.outline"].tap()
-        XCTAssertTrue(viewOutline.waitForExistence(timeout: 5))
-        viewOutline.tap()
+        openPDFOutline(in: app)
         XCTAssertTrue(chapter1.waitForExistence(timeout: 8))
         chapter1.tap()
         waitForPageIndicator("第 3 页，共 4 页", in: app)
@@ -591,6 +608,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         XCTAssertTrue(link.waitForExistence(timeout: 8) && link.isHittable)
         link.tap()
         waitForPageIndicator("第 4 页，共 4 页", in: app)
+        waitForZoom(near: zoomedPercent, tolerance: 2, in: app)
         XCTAssertTrue(jumpBack.waitForExistence(timeout: 5))
 
         jumpBack.tap()
@@ -604,10 +622,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         XCTAssertTrue(jumpBack.waitForNonExistence(timeout: 5))
 
         // 纵向模式下通过 PDF 目录连续跳到第 3 页、末页第 4 页；收起侧栏不跳回第 3 页，再逐步返回至第 2 页。
-        app.buttons["editor.outline"].tap()
-        let viewOutline = app.buttons["editor.outline.view"]
-        XCTAssertTrue(viewOutline.waitForExistence(timeout: 5))
-        viewOutline.tap()
+        openPDFOutline(in: app)
         let chapter1 = app.buttons["outline.pdf.1"]
         let chapter2 = app.buttons["outline.pdf.2"]
         XCTAssertTrue(chapter1.waitForExistence(timeout: 8))
@@ -616,6 +631,7 @@ final class PDFReadingPositionAndJumpBackUITests: XCTestCase {
         waitForPageIndicator("第 3 页，共 4 页", in: app)
         chapter2.tap()
         waitForPageIndicator("第 4 页，共 4 页", in: app)
+        waitForZoom(near: zoomedPercent, tolerance: 2, in: app)
 
         app.buttons["sidebar.close"].tap()
         Thread.sleep(forTimeInterval: 0.45)

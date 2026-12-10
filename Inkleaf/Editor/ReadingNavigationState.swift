@@ -53,17 +53,17 @@ struct NotebookReadingPosition: Equatable, Hashable {
 struct ViewportRestoreRequest: Equatable {
     let id: UUID
     let position: NotebookReadingPosition
-    /// 为真时在纵向模式下以 100% 回到目标页顶部（用于 PDF 内链/目录跳入目标页）。
-    let alignTopInVertical: Bool
+    /// 对齐目标页的阅读起点，不改变请求中的倍率（PDF 链接、目录和显式适配）。
+    let alignToPageStart: Bool
 
     init(
         id: UUID = UUID(),
         position: NotebookReadingPosition,
-        alignTopInVertical: Bool = false
+        alignToPageStart: Bool = false
     ) {
         self.id = id
         self.position = position
-        self.alignTopInVertical = alignTopInVertical
+        self.alignToPageStart = alignToPageStart
     }
 }
 
@@ -81,14 +81,14 @@ struct PDFJumpHistory: Equatable {
 
     /// 判定本次 PDF 内链/原生目录跳转是否应写入返回历史。
     ///
-    /// 跨页跳转、当前已缩放（会重置为 100%）或纵向同页回顶确实产生可视位移时记录原位，
+    /// 跨页跳转或同页回到阅读起点确实产生可视位移时记录原位，
     /// 避免重复点击同一页页顶制造无意义空记录。
     static func shouldRecordOrigin(
         _ origin: NotebookReadingPosition,
         targetPageID: UUID,
-        verticalSamePageWillScroll: Bool
+        samePageWillScroll: Bool
     ) -> Bool {
-        origin.pageID != targetPageID || abs(origin.zoomScale - 1.0) > 0.02 || verticalSamePageWillScroll
+        origin.pageID != targetPageID || samePageWillScroll
     }
 
     /// 记录一次跳转前的位置。
@@ -143,6 +143,29 @@ enum EditorCanvasMetrics {
 }
 
 enum ViewportPositionMath {
+    /// Continuous on both sides of the fit boundary, including the floating toolbar exclusion.
+    static func centeringInsets(bounds: CGSize, content: CGSize, topPadding: CGFloat = 0,
+                                bottomPadding: CGFloat = 0) -> UIEdgeInsets {
+        let horizontal = max(0, (bounds.width - content.width) / 2)
+        let freeHeight = bounds.height - content.height
+        let top = max(topPadding, freeHeight / 2)
+        let bottom = max(0, freeHeight - top) + min(bottomPadding, max(0, topPadding - freeHeight))
+        return UIEdgeInsets(top: top, left: horizontal, bottom: bottom, right: horizontal)
+    }
+
+    /// Let the inner view use sideways drags while there is paper left in that direction.
+    static func canPageHorizontally(motion: CGPoint, offset: CGFloat, boundsWidth: CGFloat,
+                                    contentWidth: CGFloat, inset: UIEdgeInsets) -> Bool {
+        guard abs(motion.x) >= abs(motion.y) else { return false }
+        let minX = -inset.left
+        let maxX = contentWidth + inset.right - boundsWidth
+        let edgeTolerance: CGFloat = 2
+        if maxX - minX <= edgeTolerance { return true }
+        if motion.x > 0 { return offset <= minX + edgeTolerance }
+        if motion.x < 0 { return offset >= maxX - edgeTolerance }
+        return false
+    }
+
     /// 纵向 `LazyVStack` 中页面容器左右各留窄边距，这里提取真实纸面矩形。
     static func verticalPaperRect(
         for pageFrame: CGRect,
@@ -229,16 +252,17 @@ enum ViewportPositionMath {
         return CGPoint(x: x, y: y)
     }
 
-    /// 纵向模式以 100% 对齐目标页顶部时的合法 `contentOffset.y`。
+    /// 纵向模式按当前倍率对齐目标页顶部时的合法 `contentOffset.y`。
     static func verticalTopOffsetY(
         for pageFrame: CGRect,
         boundsHeight: CGFloat,
         contentHeight: CGFloat,
-        contentInset: UIEdgeInsets
+        contentInset: UIEdgeInsets,
+        zoom: CGFloat = 1
     ) -> CGFloat {
         let minY = -contentInset.top
         let maxY = max(minY, contentHeight + contentInset.bottom - boundsHeight)
-        return min(max(pageFrame.minY, minY), maxY)
+        return min(max(pageFrame.minY * zoom, minY), maxY)
     }
 
     /// 纵向模式下从当前偏移跳到目标页页顶是否会产生明显滚动位移。
@@ -248,13 +272,15 @@ enum ViewportPositionMath {
         boundsHeight: CGFloat,
         contentHeight: CGFloat,
         contentInset: UIEdgeInsets,
+        zoom: CGFloat = 1,
         threshold: CGFloat = 8
     ) -> Bool {
         let targetY = verticalTopOffsetY(
             for: pageFrame,
             boundsHeight: boundsHeight,
             contentHeight: contentHeight,
-            contentInset: contentInset
+            contentInset: contentInset,
+            zoom: zoom
         )
         return abs(currentOffsetY - targetY) > threshold
     }
@@ -303,11 +329,11 @@ enum ViewportPositionMath {
 /// 由 `EditorViewport` 与 `HorizontalPageZoomContainer` 弱引用实现的实时位置读取接口。
 protocol ReadingPositionReadable: AnyObject {
     func currentReadingPosition() -> NotebookReadingPosition?
-    func verticalTopJumpWillMove(to pageID: UUID) -> Bool
+    func pageStartJumpWillMove(to pageID: UUID) -> Bool
 }
 
 extension ReadingPositionReadable {
-    func verticalTopJumpWillMove(to pageID: UUID) -> Bool { false }
+    func pageStartJumpWillMove(to pageID: UUID) -> Bool { false }
 }
 
 /// 连接 SwiftUI `EditorView` 与底层 `UIScrollView` 控制器的轻量弱引用桥接器。
@@ -317,6 +343,8 @@ final class EditorViewportPositionBridge {
     private weak var verticalReader: ReadingPositionReadable?
     private weak var currentHorizontalReader: ReadingPositionReadable?
     private var currentHorizontalPageID: UUID?
+    /// Written synchronously by the active UIKit page, even before SwiftUI gets its settled display value.
+    private(set) var horizontalPagingZoom: CGFloat = 1
 
     /// 最近一次在视图有效布局下采集到的稳定阅读位置，防止 `onDisappear` 拆解视图时覆盖为默认 100%。
     private(set) var lastCapturedPosition: NotebookReadingPosition?
@@ -339,10 +367,14 @@ final class EditorViewportPositionBridge {
         lastCapturedPosition = position
     }
 
-    /// 判断纵向模式跳到目标页页顶（100%）是否会导致可视位置发生实质移动。
-    func verticalTopJumpWillMove(scrollDirection: ScrollDirection, to pageID: UUID) -> Bool {
-        guard scrollDirection == .vertical else { return false }
-        return verticalReader?.verticalTopJumpWillMove(to: pageID) ?? false
+    func recordHorizontalZoom(_ zoom: CGFloat, for pageID: UUID) {
+        guard currentHorizontalPageID == pageID else { return }
+        horizontalPagingZoom = zoom
+    }
+
+    func pageStartJumpWillMove(scrollDirection: ScrollDirection, to pageID: UUID) -> Bool {
+        let reader = scrollDirection == .vertical ? verticalReader : currentHorizontalReader
+        return reader?.pageStartJumpWillMove(to: pageID) ?? false
     }
 
     /// 优先同步读取当前活跃 `UIScrollView` 的真实缩放与页内位置；视图尚未就绪或已拆解时退回最近稳定快照。

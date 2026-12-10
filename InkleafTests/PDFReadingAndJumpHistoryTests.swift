@@ -26,8 +26,8 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         XCTAssertEqual(NotebookReadingPosition.freeZoomMinimum(fitPageScale: 1), 0.5)
         XCTAssertEqual(NotebookReadingPosition.freeZoomMinimum(fitPageScale: 0.4), 0.4)
         XCTAssertEqual(NotebookReadingPosition.freeZoomMinimum(fitPageScale: 0.2), 0.25)
-        XCTAssertTrue(PDFJumpHistory.shouldRecordOrigin(
-            zoomedOut, targetPageID: pageID, verticalSamePageWillScroll: false
+        XCTAssertFalse(PDFJumpHistory.shouldRecordOrigin(
+            zoomedOut, targetPageID: pageID, samePageWillScroll: false
         ))
 
         let tooLarge = NotebookReadingPosition(
@@ -509,6 +509,14 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         XCTAssertFalse(canvas.bouncesZoom)
         XCTAssertNotEqual(canvas.pinchGestureRecognizer?.isEnabled, true)
 
+        host.scrollViewWillBeginZooming(scroll, with: zoomView)
+        XCTAssertEqual(canvas.zoomScale, 2.4, accuracy: 0.001,
+                       "A new pinch must not drop the already visible PencilKit backing to 1x")
+        scroll.setZoomScale(2.3, animated: false)
+        XCTAssertEqual(canvas.zoomScale, 2.4, accuracy: 0.001,
+                       "Only the outer transform should scale the existing backing during the pinch")
+        host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: 2.3)
+
         // 在基准比例轻捏后，纵向还有可滚区域，不能跳回页顶。
         scroll.setZoomScale(1, animated: false)
         scroll.contentOffset.y = 250
@@ -567,8 +575,8 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
             defer { window.isHidden = true }
             host.view.frame = window.bounds
 
-            var reportedZoom: CGFloat = 1
-            host.onZoomChanged = { reportedZoom = $0 }
+            var reports: [CGFloat] = []
+            host.onZoomChanged = { reports.append($0) }
             func update(_ enlarged: Bool) {
                 host.update(pageID: id, content: content(enlarged), isCurrentPage: true, paperSize: paper,
                             requiresTwoFingerPan: false, fingerDrawingEnabled: false, restoreRequest: nil)
@@ -581,24 +589,30 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
             let zoomView = try XCTUnwrap(host.viewForZooming(in: scroll))
             XCTAssertEqual(scroll.minimumZoomScale, 0.5, accuracy: 0.001)
             for scale: CGFloat in [0.65, 2.2] {
-                let previousReport = reportedZoom
-                let previousInset = scroll.contentInset
+                let reportCount = reports.count
                 host.scrollViewWillBeginZooming(scroll, with: zoomView)
                 scroll.setZoomScale(scale, animated: false)
-                XCTAssertEqual(scroll.contentInset, previousInset, "Pinch frames must not mutate UIKit's insets")
                 if scale > 1 { scroll.contentOffset = CGPoint(x: 120, y: 120) }
-                host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale)
-                XCTAssertEqual(reportedZoom, previousReport, accuracy: 0.001, "SwiftUI writeback must be deferred")
-                let offset = scroll.contentOffset
+                host.scrollViewDidZoom(scroll)
+                let pinchEndOffset = scroll.contentOffset
+                let pinchEndInset = scroll.contentInset
+                host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale + 0.002)
+                XCTAssertEqual(reports.count, reportCount, "SwiftUI writeback must be deferred")
+                XCTAssertEqual(scroll.contentInset, pinchEndInset, "There is no new inset when the pinch ends")
+                XCTAssertEqual(scroll.contentOffset.x, pinchEndOffset.x, accuracy: 0.5)
+                XCTAssertEqual(scroll.contentOffset.y, pinchEndOffset.y, accuracy: 0.5)
                 let position = try XCTUnwrap(host.currentReadingPosition())
                 update(scale > 1)
                 RunLoop.main.run(until: Date().addingTimeInterval(0.03))
                 host.view.layoutIfNeeded()
 
                 XCTAssertEqual(scroll.zoomScale, scale, accuracy: 0.001)
-                XCTAssertEqual(reportedZoom, scale, accuracy: 0.001)
-                XCTAssertEqual(scroll.contentOffset.x, offset.x, accuracy: 0.5)
-                XCTAssertEqual(scroll.contentOffset.y, offset.y, accuracy: 0.5)
+                XCTAssertEqual(try XCTUnwrap(reports.last), scale, accuracy: 0.001)
+                host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                XCTAssertEqual(reports.count, reportCount + 1, "An identical final scale is not published again")
+                XCTAssertEqual(scroll.contentOffset.x, pinchEndOffset.x, accuracy: 0.5)
+                XCTAssertEqual(scroll.contentOffset.y, pinchEndOffset.y, accuracy: 0.5)
                 XCTAssertEqual(host.currentReadingPosition(), position)
                 if scale < 1 {
                     XCTAssertEqual(zoomView.frame.midX, scroll.bounds.midX, accuracy: 0.5)
@@ -691,14 +705,15 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         XCTAssertEqual(scroll.minimumZoomScale, 0.5, accuracy: 0.001)
         for scale: CGFloat in [0.65, 2.2] {
             let previousReport = reportedZoom
-            let previousInset = scroll.contentInset
             host.scrollViewWillBeginZooming(scroll, with: zoomView)
             scroll.setZoomScale(scale, animated: false)
-            XCTAssertEqual(scroll.contentInset, previousInset)
             if scale > 1 { scroll.contentOffset = CGPoint(x: 340, y: 120) }
-            host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale)
-            XCTAssertEqual(reportedZoom, previousReport, accuracy: 0.001)
+            host.scrollViewDidZoom(scroll)
             let offset = scroll.contentOffset
+            let inset = scroll.contentInset
+            host.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale + 0.002)
+            XCTAssertEqual(reportedZoom, previousReport, accuracy: 0.001)
+            XCTAssertEqual(scroll.contentInset, inset)
             let position = try XCTUnwrap(host.currentReadingPosition())
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
             host.view.layoutIfNeeded()
@@ -715,6 +730,37 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
                 XCTAssertEqual(zoomView.frame.midY, scroll.bounds.midY, accuracy: 0.5)
             }
         }
+    }
+
+    func testCenteringInsetsAreContinuousAcrossToolbarAndFitBoundaries() {
+        let bounds = CGSize(width: 900, height: 700)
+        let top: CGFloat = 46
+        for freeHeight in [0, top - 6, top, 2 * top] {
+            func insets(delta: CGFloat) -> UIEdgeInsets {
+                ViewportPositionMath.centeringInsets(bounds: bounds,
+                    content: CGSize(width: bounds.width + delta, height: bounds.height - freeHeight + delta),
+                    topPadding: top, bottomPadding: 6)
+            }
+            let before = insets(delta: -0.05)
+            let after = insets(delta: 0.05)
+            XCTAssertEqual(before.top, after.top, accuracy: 0.1)
+            XCTAssertEqual(before.bottom, after.bottom, accuracy: 0.1)
+            XCTAssertEqual(before.left, after.left, accuracy: 0.1)
+        }
+    }
+
+    func testHorizontalPagingOnlyTakesOutwardSwipesAtZoomedPaperEdges() {
+        func canPage(_ x: CGFloat, _ y: CGFloat = 0, at offset: CGFloat) -> Bool {
+            ViewportPositionMath.canPageHorizontally(motion: CGPoint(x: x, y: y), offset: offset,
+                                                     boundsWidth: 600, contentWidth: 960, inset: .zero)
+        }
+        XCTAssertFalse(canPage(100, at: 180))
+        XCTAssertFalse(canPage(-100, at: 180))
+        XCTAssertFalse(canPage(-100, at: 0))
+        XCTAssertFalse(canPage(100, at: 360))
+        XCTAssertFalse(canPage(20, 100, at: 0))
+        XCTAssertTrue(canPage(100, at: 0))
+        XCTAssertTrue(canPage(-100, at: 360))
     }
 
     @MainActor
@@ -754,6 +800,61 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
         pageScroll.setZoomScale(1, animated: false)
         inner.scrollViewDidEndZooming(pageScroll, with: zoomView, atScale: 1)
         XCTAssertTrue(pager.gestureRecognizerShouldBegin(pager.panGestureRecognizer))
+    }
+
+    @MainActor
+    func testHorizontalPageActivationInheritsSettledZoomInEitherUpdateOrder() throws {
+        let bounds = CGSize(width: 900, height: 700)
+        let papers = [CGSize(width: 880, height: 1800), CGSize(width: 700, height: 500)]
+        let ids = [UUID(), UUID()]
+        let bridge = EditorViewportPositionBridge()
+        let root = UIViewController()
+        let window = UIWindow(frame: CGRect(origin: .zero, size: bounds))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func content(_ i: Int) -> AnyView {
+            AnyView(Color.white.frame(width: papers[i].width, height: papers[i].height))
+        }
+        let hosts = ids.indices.map { i in
+            let host = HorizontalPageZoomContainer<AnyView>.Controller(pageID: ids[i], content: content(i))
+            host.positionBridge = bridge
+            root.addChild(host)
+            root.view.addSubview(host.view)
+            host.view.frame = window.bounds
+            host.didMove(toParent: root)
+            return host
+        }
+        func update(_ i: Int, current: Bool) {
+            hosts[i].update(pageID: ids[i], content: content(i), isCurrentPage: current, paperSize: papers[i],
+                            requiresTwoFingerPan: false, fingerDrawingEnabled: false, restoreRequest: nil)
+            hosts[i].view.layoutIfNeeded()
+        }
+        let scrolls = try hosts.map { try XCTUnwrap($0.view as? UIScrollView) }
+        func pinch(_ i: Int, to scale: CGFloat) {
+            let scroll = scrolls[i]
+            let view = hosts[i].viewForZooming(in: scroll)
+            hosts[i].scrollViewWillBeginZooming(scroll, with: view)
+            scroll.setZoomScale(scale, animated: false)
+            hosts[i].scrollViewDidEndZooming(scroll, with: view, atScale: scale)
+        }
+
+        update(0, current: true)
+        update(1, current: false)
+        for scale: CGFloat in [1.6, 0.75, 0.39] {
+            pinch(0, to: scale)
+            update(1, current: false)
+            let expected = max(scale, scrolls[1].minimumZoomScale)
+            XCTAssertEqual(scrolls[1].zoomScale, expected, accuracy: 0.001, "Incoming swipe preview inherits zoom")
+            update(0, current: false)
+            update(1, current: true)
+            XCTAssertEqual(scrolls[1].zoomScale, expected, accuracy: 0.001)
+            XCTAssertEqual(scrolls[1].contentOffset.y, -scrolls[1].contentInset.top, accuracy: 0.5)
+            update(0, current: true)
+            update(1, current: false)
+            XCTAssertEqual(scrolls[0].zoomScale, expected, accuracy: 0.001, "Return inherits the active page's legal zoom")
+        }
     }
 
     @MainActor
@@ -804,7 +905,7 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
             return frames
         }
 
-        func updateLayout(width: CGFloat, targetPageID: UUID) {
+        func updateLayout(width: CGFloat, targetPageID: UUID, restore: ViewportRestoreRequest? = nil) {
             window.frame = CGRect(x: 0, y: 0, width: width, height: 960)
             controller.view.frame = window.bounds
             controller.update(
@@ -817,7 +918,7 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
                 pageCount: pageIDs.count,
                 currentPageNumber: (pageIDs.firstIndex(of: targetPageID) ?? 0) + 1,
                 expectedPageFrames: expectedFrames(width: width),
-                restoreRequest: nil,
+                restoreRequest: restore,
                 pullToAddEnabled: false,
                 floatingPageNumberEnabled: false,
                 onThreeFingerSwipeDown: nil
@@ -855,6 +956,26 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
             "收起侧栏后视口中心应跟随第 5 页一起下移，实际 midY=\(viewportMidY)，第 5 页区间=\(page5MinY820)...\(page5MaxY820)，contentSize=\(scroll.contentSize)，bounds=\(scroll.bounds)，offset=\(scroll.contentOffset)"
         )
         XCTAssertLessThanOrEqual(viewportMidY, page5MaxY820 + 20)
+
+        // Both a normal programmatic page change and a PDF outline jump retain the zoom.
+        for scale: CGFloat in [1.6, 0.75] {
+            let zoomView = controller.viewForZooming(in: scroll)
+            controller.scrollViewWillBeginZooming(scroll, with: zoomView)
+            scroll.setZoomScale(scale, animated: false)
+            controller.scrollViewDidEndZooming(scroll, with: zoomView, atScale: scale)
+            let first = pageIDs[0]
+            updateLayout(width: 820, targetPageID: first)
+            XCTAssertEqual(scroll.zoomScale, scale, accuracy: 0.001)
+            XCTAssertEqual(controller.currentReadingPosition()?.pageID, first)
+            let target = pageIDs[2]
+            let request = ViewportRestoreRequest(position: NotebookReadingPosition(
+                pageID: target, zoomScale: scale, minimum: NotebookReadingPosition.absoluteMinimumZoom
+            ), alignToPageStart: true)
+            updateLayout(width: 820, targetPageID: target, restore: request)
+            XCTAssertEqual(scroll.zoomScale, scale, accuracy: 0.001)
+            XCTAssertEqual(controller.currentReadingPosition()?.pageID, target)
+            XCTAssertEqual(scroll.contentOffset.y, try XCTUnwrap(expectedFrames(width: 820)[target]).minY * scale, accuracy: 0.5)
+        }
     }
 
     func testVerticalSamePagePDFJumpRecordsOriginWhenViewportWillScroll() {
@@ -875,7 +996,7 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
             PDFJumpHistory.shouldRecordOrigin(
                 NotebookReadingPosition(pageID: p1, zoomScale: 1.0, normalizedCenter: CGPoint(x: 0.5, y: 0.28)),
                 targetPageID: p1,
-                verticalSamePageWillScroll: atTopWillMove
+                samePageWillScroll: atTopWillMove
             )
         )
 
@@ -892,23 +1013,23 @@ final class PDFReadingAndJumpHistoryTests: XCTestCase {
             PDFJumpHistory.shouldRecordOrigin(
                 NotebookReadingPosition(pageID: p1, zoomScale: 1.0, normalizedCenter: CGPoint(x: 0.5, y: 0.68)),
                 targetPageID: p1,
-                verticalSamePageWillScroll: scrolledDownWillMove
+                samePageWillScroll: scrolledDownWillMove
             )
         )
 
-        // 跨页跳转或放大状态下同页跳转始终记录。
+        // 跨页必记，已缩放但未移动的同页跳转不重复记。
         XCTAssertTrue(
             PDFJumpHistory.shouldRecordOrigin(
                 NotebookReadingPosition(pageID: p1),
                 targetPageID: p2,
-                verticalSamePageWillScroll: false
+                samePageWillScroll: false
             )
         )
-        XCTAssertTrue(
+        XCTAssertFalse(
             PDFJumpHistory.shouldRecordOrigin(
                 NotebookReadingPosition(pageID: p1, zoomScale: 2.0),
                 targetPageID: p1,
-                verticalSamePageWillScroll: false
+                samePageWillScroll: false
             )
         )
     }

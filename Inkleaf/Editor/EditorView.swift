@@ -913,7 +913,14 @@ struct EditorView: View {
                     }
                 },
                 onScrollDirectionChange: { settings.scrollDirection = $0 },
-                onPageFitModeChange: { settings.pageFitMode = $0 },
+                onPageFitModeChange: {
+                    settings.pageFitMode = $0
+                    resetCurrentZoom()
+                },
+                onResetZoom: {
+                    showingMoreMenu = false
+                    resetCurrentZoom()
+                },
                 onFocus: {
                     closeMoreMenuThen {
                         closeFind()
@@ -1600,8 +1607,9 @@ struct EditorView: View {
                         positionBridge: positionBridge,
                         restoreRequest: restoreRequest?.position.pageID == page.id ? restoreRequest : nil,
                         onRestoreCompleted: completeRestoreRequest,
+                        pagingZoom: zoom,
                         onZoomChanged: { scale in
-                            if (scrollPageID ?? model.currentPageID) == page.id {
+                            if (scrollPageID ?? model.currentPageID) == page.id, zoom != scale {
                                 zoom = scale
                             }
                         }
@@ -2491,23 +2499,30 @@ struct EditorView: View {
 
     private func performPDFJump(to targetPageID: UUID) {
         guard model.index(of: targetPageID) != nil else { return }
-        let verticalSamePageWillScroll = positionBridge.verticalTopJumpWillMove(
+        let origin = captureCurrentReadingPosition()
+        let samePageWillScroll = positionBridge.pageStartJumpWillMove(
             scrollDirection: settings.scrollDirection,
             to: targetPageID
         )
-        if let origin = captureCurrentReadingPosition(),
+        if let origin,
            PDFJumpHistory.shouldRecordOrigin(
                origin,
                targetPageID: targetPageID,
-               verticalSamePageWillScroll: verticalSamePageWillScroll
+               samePageWillScroll: samePageWillScroll
            ) {
             openTabs.pushJumpOrigin(origin, for: notebook.id)
         }
         scrollPageID = targetPageID
         restoreRequest = ViewportRestoreRequest(
-            position: NotebookReadingPosition(pageID: targetPageID),
-            alignTopInVertical: true
+            position: NotebookReadingPosition(pageID: targetPageID, zoomScale: origin?.zoomScale ?? zoom,
+                                              minimum: NotebookReadingPosition.absoluteMinimumZoom),
+            alignToPageStart: true
         )
+    }
+
+    private func resetCurrentZoom() {
+        guard let pageID = currentPageID else { return }
+        restoreRequest = ViewportRestoreRequest(position: NotebookReadingPosition(pageID: pageID), alignToPageStart: true)
     }
 
     private func jumpBackFromPDF() {

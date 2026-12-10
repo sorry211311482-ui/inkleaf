@@ -357,10 +357,11 @@ final class CanvasViewport {
     var isPinching = false
     private let pages = NSHashTable<DrawingCanvas.PageDrawingView>.weakObjects()
 
-    var maximumBackingZoom: CGFloat {
-        guard let scrollView, !isPinching, !scrollView.isZooming, !scrollView.isZoomBouncing else { return 1 }
-        return max(1, scrollView.zoomScale)
+    var isHandlingZoom: Bool {
+        isPinching || scrollView?.isZooming == true || scrollView?.isZoomBouncing == true
     }
+
+    var maximumBackingZoom: CGFloat { max(1, scrollView?.zoomScale ?? 1) }
 
     func register(_ page: DrawingCanvas.PageDrawingView) {
         pages.add(page)
@@ -917,13 +918,27 @@ struct DrawingCanvas: UIViewRepresentable {
             guard !bounds.isEmpty else { return }
             let visible = needsViewportLayout ? viewport?.visibleRegion(in: self) ?? .null : .null
             if isRoll, visible.isEmpty { return }
-            let scale = visible.isEmpty ? 1 : max(1, min(renderingZoom, viewport?.maximumBackingZoom ?? 1))
+            let currentScale = canvas.zoomScale
+            let isZooming = !visible.isEmpty && viewport?.isHandlingZoom == true
+            let maximumScale = viewport?.maximumBackingZoom ?? 1
+            let scale: CGFloat
+            if isZooming {
+                // Reuse the existing backing throughout the pinch. If a cropped page reveals
+                // new ink, grow it with overscan and cap its pixel cost as the page shrinks.
+                if renderedPageSize == bounds.size && renderedRegion.contains(visible) { return }
+                scale = min(currentScale, maximumScale * 1.5)
+            } else {
+                scale = visible.isEmpty ? 1 : min(renderingZoom, maximumScale)
+            }
             let cropsCanvas = scale > 1 || isRoll
             if scale == canvas.zoomScale, renderedPageSize == bounds.size,
                (!cropsCanvas || renderedRegion.contains(visible)) { return }
 
             // The extra margin avoids resizing the PencilKit surface on every small pan.
-            let region = cropsCanvas ? visible.insetBy(dx: -32, dy: -32).intersection(bounds) : bounds
+            let marginX = isZooming ? max(32, visible.width / 4) : 32
+            let marginY = isZooming ? max(32, visible.height / 4) : 32
+            let region = cropsCanvas ? visible.insetBy(dx: -marginX, dy: -marginY).intersection(bounds) : bounds
+            if scale == currentScale, region == renderedRegion, renderedPageSize == bounds.size { return }
             let renderedSize = CGSize(width: region.width * scale, height: region.height * scale)
             canvas.bounds.size = renderedSize
             canvas.center = CGPoint(x: region.midX, y: region.midY)

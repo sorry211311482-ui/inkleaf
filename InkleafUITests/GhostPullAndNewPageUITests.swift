@@ -255,13 +255,56 @@ final class GhostPullAndNewPageUITests: XCTestCase {
         XCTAssertEqual(page2.frame.midX, viewport.frame.midX, accuracy: 6)
         XCTAssertEqual(page2.frame.midY, viewport.frame.midY, accuracy: 6)
 
-        // 放大后单指横拖只能平移纸面，不应翻到上一页或将倍率重置成 100%。
+        // 放大后纸面仍有横向空间时，先平移纸面，不重置倍率。
         spreadPinch(in: viewport)
         waitForZoom(zoomText, in: 101...400)
         let enlarged = try XCTUnwrap(zoomPercent(zoomText))
-        viewport.swipeRight()
-        XCTAssertTrue(waitForPageCount("第 2 页，共 2 页", in: app))
+        if page2.frame.width > viewport.frame.width + 20 {
+            viewport.swipeRight()
+            XCTAssertTrue(waitForPageCount("第 2 页，共 2 页", in: app))
+        }
         XCTAssertEqual(zoomPercent(zoomText), enlarged)
+    }
+
+    func testHorizontalSwipesKeepReducedAndEnlargedZoomUntilExplicitReset() throws {
+        let app = launchApp(pdfPages: 2)
+        openNotebook(named: "PDF 性能测试 2 页", in: app)
+        enterReadingMode(in: app)
+        let viewport = app.scrollViews["editor.viewport"]
+        let zoomText = app.staticTexts["editor.zoom"]
+        let first = "第 1 页，共 2 页"
+        let second = "第 2 页，共 2 页"
+
+        viewport.pinch(withScale: 0.65, velocity: -2)
+        waitForZoom(zoomText, in: 55...85)
+        let reduced = try XCTUnwrap(zoomPercent(zoomText))
+        viewport.swipeLeft()
+        XCTAssertTrue(waitForPageCount(second, in: app))
+        waitForZoom(zoomText, in: reduced...reduced)
+        viewport.swipeRight()
+        XCTAssertTrue(waitForPageCount(first, in: app))
+        waitForZoom(zoomText, in: reduced...reduced)
+
+        spreadPinch(in: viewport)
+        waitForZoom(zoomText, in: 120...400)
+        let enlarged = try XCTUnwrap(zoomPercent(zoomText))
+        let page1 = app.descendants(matching: .any)["editor.page.1"].firstMatch
+        XCTAssertGreaterThan(page1.frame.width, viewport.frame.width + 20)
+        viewport.swipeLeft()
+        XCTAssertTrue(waitForPageCount(first, in: app))
+        for _ in 0..<6 {
+            viewport.swipeLeft()
+            if waitForPageCount(second, in: app, timeout: 0.8) { break }
+        }
+        XCTAssertTrue(waitForPageCount(second, in: app))
+        waitForZoom(zoomText, in: enlarged...enlarged)
+
+        openMoreMenu(in: app)
+        let reset = app.buttons["editor.more.resetZoom"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
+        waitForZoom(zoomText, in: 100...100)
+        XCTAssertTrue(waitForPageCount(second, in: app))
     }
 
     func testLandscapeFitWidthPinchKeepsReducedZoomAfterRelease() throws {

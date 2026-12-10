@@ -207,8 +207,6 @@ struct PDFPageView: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            baseImageView.frame = bounds
-            tiledOverlayView.frame = bounds
             refreshBaseImageIfNeeded(force: false)
         }
 
@@ -305,7 +303,9 @@ struct PDFPageView: UIViewRepresentable {
             let sizeChanged = abs(targetSize.width - renderedTargetSize.width) > 1
                 || abs(targetSize.height - renderedTargetSize.height) > 1
                 || abs(scale - renderedDisplayScale) > 0.01
-            guard force || sizeChanged || baseImageView.image == nil else { return }
+            // Repeated layout (including native pinch frames) must not cancel and reschedule
+            // an identical in-flight bitmap. Keep the current bitmap beneath any tile redraw.
+            guard force || sizeChanged || (baseImageView.image == nil && pendingLoadToken == nil) else { return }
 
             let rotation = configuredExtraRotation
             if let exact = PDFDocumentCache.shared.cachedPageImage(
