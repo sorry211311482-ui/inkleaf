@@ -384,4 +384,152 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         XCTAssertFalse(app.buttons["penPopover.row.openBluetoothSettings"].exists)
         app.buttons["penPopover.close"].tap()
     }
+
+    // MARK: - #162 快捷颜色弹窗边界无溢出 + #163 五角星一键收藏/取消与笔↔橡皮弹簧切换 + #164 深浅色验收截图
+
+    private func saveToolbarV2Screenshot(named name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let dir = URL(fileURLWithPath: "/tmp/inkleaf_162_164_screenshots")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? shot.pngRepresentation.write(to: dir.appendingPathComponent("\(name).png"))
+    }
+
+    func testQuickColorPopoverItemsStayInsideCardBounds() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-resetLibrary", "-resetSettings",
+            "-settings.fingerDrawing", "YES",
+            "-settings.appearance", "light"
+        ]
+        app.launch()
+        let create = app.buttons["library.emptyState.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        create.tap()
+        app.buttons["newNotebook.create"].tap()
+        enterNotebook(app)
+
+        saveToolbarV2Screenshot(named: "01_light_pen_toolbar")
+
+        let slot = app.buttons["tool.quickColor.black"]
+        if !slot.isSelected { slot.tap() }
+        slot.tap()
+
+        let card = app.descendants(matching: .any)["tool.slotPopover.card"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 3), "快捷颜色弹窗容器应存在")
+        let doneButton = app.buttons["完成"]
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 3), "弹窗顶部左侧完成/重置按钮应存在")
+
+        let cardBounds = card.frame.insetBy(dx: -1.5, dy: -1.5)
+        XCTAssertGreaterThan(card.frame.width, 300, "快捷颜色弹窗卡片宽度应至少 308pt，实际 \(card.frame.width)")
+        XCTAssertTrue(cardBounds.contains(doneButton.frame),
+                      "顶部完成按钮不应超出弹窗左/上边界：btn=\(doneButton.frame), card=\(card.frame)")
+
+        for colorLabel in ["荧光黄", "荧光绿", "荧光粉", "荧光蓝", "荧光橙", "黑色", "浅灰色", "红色", "紫色"] {
+            let dot = app.buttons[colorLabel].firstMatch
+            XCTAssertTrue(dot.waitForExistence(timeout: 2), "色点 \(colorLabel) 应存在")
+            XCTAssertGreaterThanOrEqual(dot.frame.minX, card.frame.minX - 1.0,
+                                        "色点 \(colorLabel) 不应向左溢出弹窗：dot=\(dot.frame), card=\(card.frame)")
+            XCTAssertLessThanOrEqual(dot.frame.maxX, card.frame.maxX + 1.0,
+                                     "色点 \(colorLabel) 不应向右溢出弹窗：dot=\(dot.frame), card=\(card.frame)")
+            XCTAssertLessThanOrEqual(dot.frame.maxY, card.frame.maxY + 1.0,
+                                     "色点 \(colorLabel) 不应向下溢出弹窗：dot=\(dot.frame), card=\(card.frame)")
+        }
+
+        saveToolbarV2Screenshot(named: "02_light_quick_color_popover")
+        doneButton.tap()
+
+        app.buttons["tool.eraser"].tap()
+        XCTAssertTrue(app.buttons["tool.eraserOptionsMenu"].waitForExistence(timeout: 3))
+        saveToolbarV2Screenshot(named: "03_light_eraser_toolbar")
+    }
+
+    func testFavoriteStarToggleAndRepeatedPenEraserSpringTransitions() {
+        let app = openEditor()
+
+        let star = app.buttons["tool.favorite.add"]
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        XCTAssertFalse(star.isSelected, "初始状态当前笔未收藏")
+        XCTAssertEqual(star.value as? String, "未收藏")
+
+        let favPredicate = NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
+                                       "tool.favorite.", "tool.favorite.add")
+        XCTAssertEqual(app.buttons.matching(favPredicate).count, 0)
+
+        // 1. 首次点击：点亮收藏并新增收藏笔
+        star.tap()
+        XCTAssertTrue(star.isSelected, "点击五角星后应高亮选中")
+        XCTAssertEqual(star.value as? String, "已收藏")
+        XCTAssertEqual(app.buttons.matching(favPredicate).count, 1, "收藏后右侧应出现 1 枚收藏笔")
+
+        // 2. 再次点击：立刻取消收藏并恢复空心星
+        star.tap()
+        XCTAssertFalse(star.isSelected, "再次点击已收藏五角星应取消收藏")
+        XCTAssertEqual(star.value as? String, "未收藏")
+        XCTAssertEqual(app.buttons.matching(favPredicate).count, 0, "取消收藏后收藏笔应立即移除")
+
+        // 3. 第三次点击：重新收藏闭环
+        star.tap()
+        XCTAssertTrue(star.isSelected, "再次点击应能重新收藏")
+        XCTAssertEqual(star.value as? String, "已收藏")
+        XCTAssertEqual(app.buttons.matching(favPredicate).count, 1)
+
+        // 4. 笔 ↔ 橡皮反复切换，校验所有 accessibilityIdentifier 与橡皮尺寸值稳定可用
+        for cycle in 1...3 {
+            app.buttons["tool.eraser"].tap()
+            XCTAssertTrue(app.buttons["tool.eraserOptionsMenu"].waitForExistence(timeout: 3),
+                          "第 \(cycle) 轮切橡皮后应显示橡皮选项菜单")
+            for (sizeID, expectedPt) in [("small", "12 pt"), ("medium", "20 pt"), ("large", "36 pt")] {
+                let btn = app.buttons["tool.eraserSize.\(sizeID)"]
+                XCTAssertTrue(btn.exists && btn.isHittable, "第 \(cycle) 轮橡皮尺寸 \(sizeID) 应可点击")
+                let val = btn.value as? String ?? ""
+                XCTAssertTrue(val.contains(expectedPt),
+                              "橡皮尺寸 \(sizeID) 应暴露 \(expectedPt)，实际 \(val)")
+            }
+            if cycle == 1 {
+                saveToolbarV2Screenshot(named: "03_light_eraser_toolbar")
+            }
+
+            app.buttons["tool.pen"].tap()
+            XCTAssertTrue(app.buttons["tool.inkPrimary"].waitForExistence(timeout: 3),
+                          "第 \(cycle) 轮切回画笔后顶栏应恢复 tool.inkPrimary")
+            for id in ["tool.pen", "tool.pencil", "tool.marker",
+                       "tool.quickWidth.thin", "tool.quickColor.black", "tool.favorite.add"] {
+                XCTAssertTrue(app.buttons[id].exists, "第 \(cycle) 轮切回画笔后 \(id) 应存在")
+            }
+        }
+    }
+
+    func testDarkModeAdaptiveToolbarsAndColorPopoverScreenshots() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-resetLibrary", "-resetSettings",
+            "-settings.fingerDrawing", "YES",
+            "-settings.appearance", "dark"
+        ]
+        app.launch()
+        let create = app.buttons["library.emptyState.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        create.tap()
+        app.buttons["newNotebook.create"].tap()
+        enterNotebook(app)
+
+        saveToolbarV2Screenshot(named: "04_dark_pen_toolbar")
+
+        let slot = app.buttons["tool.quickColor.black"]
+        if !slot.isSelected { slot.tap() }
+        slot.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["tool.slotPopover.card"].firstMatch.waitForExistence(timeout: 3))
+        saveToolbarV2Screenshot(named: "05_dark_quick_color_popover")
+        app.buttons["完成"].tap()
+
+        app.buttons["tool.eraser"].tap()
+        XCTAssertTrue(app.buttons["tool.eraserOptionsMenu"].waitForExistence(timeout: 3))
+        saveToolbarV2Screenshot(named: "06_dark_eraser_toolbar")
+    }
 }

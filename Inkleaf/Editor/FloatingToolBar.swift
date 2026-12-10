@@ -22,8 +22,28 @@ struct FloatingToolBar: View {
     var onClearPage: (() -> Void)? = nil
     var onOpenAIWritingAssist: (() -> Void)? = nil
     @Environment(\.self) private var environment
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var capsuleSelectionNamespace
     @State private var showingColors = false
     private var layoutSettings = EditorLayoutSettings.shared
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var capsuleAccent: Color {
+        isDark ? Color(red: 0.30, green: 0.66, blue: 1.0) : Color(red: 0.08, green: 0.46, blue: 0.96)
+    }
+    private var primaryIconColor: Color {
+        isDark ? Color.white.opacity(0.90) : Color(red: 0.16, green: 0.18, blue: 0.23)
+    }
+    private var mutedIconColor: Color {
+        isDark ? Color.white.opacity(0.72) : Color(red: 0.34, green: 0.37, blue: 0.43)
+    }
+    private var disabledIconColor: Color {
+        isDark ? Color.white.opacity(0.28) : Color.black.opacity(0.22)
+    }
+    private var favoriteAmberColor: Color {
+        isDark ? Color(red: 1.0, green: 0.76, blue: 0.20) : Color(red: 0.94, green: 0.64, blue: 0.08)
+    }
+    private static let toolbarSpring: Animation = .spring(response: 0.28, dampingFraction: 0.84)
 
     private var current: PenSettings { tools.settings(for: tools.kind) }
     private var showsLassoControls: Bool { tools.mode == .lasso || tools.mode == .transform }
@@ -176,9 +196,8 @@ struct FloatingToolBar: View {
     // MARK: - 双胶囊行
 
     private static let capsuleHeight: CGFloat = 40
-    private static let capsuleCornerRadius: CGFloat = 14
+    private static let capsuleCornerRadius: CGFloat = 20
     private static let historyBalanceWidth: CGFloat = 86
-    private static let capsuleAccent = Color(red: 0.24, green: 0.62, blue: 1.0)
 
     private var toolbarRow: some View {
         ViewThatFits(in: .horizontal) {
@@ -227,15 +246,14 @@ struct FloatingToolBar: View {
         .frame(height: Self.capsuleHeight)
         .background { capsuleBackground(cornerRadius: Self.capsuleCornerRadius) }
         .overlay { capsuleBorder(cornerRadius: Self.capsuleCornerRadius) }
-        .shadow(color: .black.opacity(0.24), radius: 14, y: 5)
-        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(isDark ? 0.30 : 0.09), radius: 14, y: 5)
     }
 
     private var attributeCapsule: some View {
         HStack(spacing: 4) {
             attributeContent
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, 10)
         .frame(height: Self.capsuleHeight)
         .background { capsuleBackground(cornerRadius: Self.capsuleCornerRadius) }
         .overlay { capsuleBorder(cornerRadius: Self.capsuleCornerRadius) }
@@ -245,32 +263,43 @@ struct FloatingToolBar: View {
                     .padding(.trailing, 1)
             }
         }
-        .shadow(color: .black.opacity(0.24), radius: 14, y: 5)
-        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(isDark ? 0.30 : 0.09), radius: 14, y: 5)
+        .animation(Self.toolbarSpring, value: tools.mode)
     }
 
     @ViewBuilder
     private func capsuleBackground(cornerRadius: CGFloat) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(.ultraThinMaterial)
-            // GoodNotes 暗色磨砂质感（#1E1F22）
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color(red: 0.118, green: 0.122, blue: 0.133).opacity(0.90))
+            if isDark {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color(red: 0.125, green: 0.133, blue: 0.149).opacity(0.82))
+            } else {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(.regularMaterial)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.white.opacity(0.78))
+            }
         }
     }
 
     @ViewBuilder
     private func capsuleBorder(cornerRadius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .strokeBorder(
-                LinearGradient(
-                    colors: [Color.white.opacity(0.18), Color.white.opacity(0.08)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ),
-                lineWidth: 0.75
-            )
+        if isDark {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.18), Color.white.opacity(0.07)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.5
+                )
+        } else {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5)
+        }
     }
 
     private func hintCapsule(_ text: String, identifier: String) -> some View {
@@ -286,8 +315,8 @@ struct FloatingToolBar: View {
 
     private var smallDivider: some View {
         Capsule()
-            .fill(Color.white.opacity(0.14))
-            .frame(width: 1, height: 20)
+            .fill(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10))
+            .frame(width: 1, height: 18)
             .padding(.horizontal, 3)
             .accessibilityHidden(true)
     }
@@ -298,15 +327,18 @@ struct FloatingToolBar: View {
     private var attributeContent: some View {
         switch tools.mode {
         case .ink:
-            penKindButtons
-            smallDivider
-            quickWidthButtons
-            smallDivider
-            HStack(spacing: 3) {
-                quickColorButtons
-                colorButton()
+            HStack(spacing: 4) {
+                penKindButtons
+                smallDivider
+                quickWidthButtons
+                smallDivider
+                HStack(spacing: 3) {
+                    quickColorButtons
+                    colorButton()
+                }
+                favoriteControls
             }
-            favoriteControls
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         case .eraser:
             HStack(spacing: 8) {
                 goodNotesEraserDropdown
@@ -314,44 +346,60 @@ struct FloatingToolBar: View {
                 eraserSizeButtons
             }
             .padding(.horizontal, 2)
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         case .shape:
-            toolButton(title: "智能识形", systemImage: "wand.and.stars", isSelected: tools.isAutoShape,
-                       identifier: "tool.shapeKind.auto", action: tools.selectAutoShape)
-            shapeKindButtons
-            toggleCapsule("自动填色", id: "tool.shape.autoFill", isOn: $settings.shapeAutoFill)
-            smallDivider
-            quickWidthButtons
-            widthMenu
-            smallDivider
-            HStack(spacing: 3) {
-                quickColorButtons
-                colorButton()
+            HStack(spacing: 4) {
+                toolButton(title: "智能识形", systemImage: "wand.and.stars", isSelected: tools.isAutoShape,
+                           identifier: "tool.shapeKind.auto", action: tools.selectAutoShape)
+                shapeKindButtons
+                toggleCapsule("自动填色", id: "tool.shape.autoFill", isOn: $settings.shapeAutoFill)
+                smallDivider
+                quickWidthButtons
+                widthMenu
+                smallDivider
+                HStack(spacing: 3) {
+                    quickColorButtons
+                    colorButton()
+                }
+                if onShapeFill != nil {
+                    shapeFillMenu
+                }
             }
-            if onShapeFill != nil {
-                shapeFillMenu
-            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         case .lasso, .transform:
-            if tools.mode == .lasso {
-                toggleCapsule("手写", id: "tool.lassoFilter.handwriting", isOn: $settings.lassoFilterHandwriting)
-                toggleCapsule("文本", id: "tool.lassoFilter.text", isOn: $settings.lassoFilterText)
-                toggleCapsule("图片", id: "tool.lassoFilter.images", isOn: $settings.lassoFilterImages)
+            HStack(spacing: 4) {
+                if tools.mode == .lasso {
+                    toggleCapsule("手写", id: "tool.lassoFilter.handwriting", isOn: $settings.lassoFilterHandwriting)
+                    toggleCapsule("文本", id: "tool.lassoFilter.text", isOn: $settings.lassoFilterText)
+                    toggleCapsule("图片", id: "tool.lassoFilter.images", isOn: $settings.lassoFilterImages)
+                }
+                contextControls
             }
-            contextControls
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         case .text:
-            if let textFormatting {
-                textFormatButtons(textFormatting)
-            } else {
-                hintText("轻点页面空白处插入文本框", identifier: "tool.text.hint")
+            HStack(spacing: 4) {
+                if let textFormatting {
+                    textFormatButtons(textFormatting)
+                } else {
+                    hintText("轻点页面空白处插入文本框", identifier: "tool.text.hint")
+                }
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         case .image:
-            imageControls
-        case .pdfText:
-            hintText("拖动或手指长按 PDF 文字即可翻译或问 AI", identifier: "tool.pdfText.hint")
-            smallDivider
-            toolButton(title: "返回画笔", systemImage: "pencil.tip", isSelected: false,
-                       identifier: "tool.pdfText.done") {
-                tools.select(tools.kind)
+            HStack(spacing: 4) {
+                imageControls
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        case .pdfText:
+            HStack(spacing: 4) {
+                hintText("拖动或手指长按 PDF 文字即可翻译或问 AI", identifier: "tool.pdfText.hint")
+                smallDivider
+                toolButton(title: "返回画笔", systemImage: "pencil.tip", isSelected: false,
+                           identifier: "tool.pdfText.done") {
+                    tools.select(tools.kind)
+                }
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
     }
 
@@ -401,9 +449,10 @@ struct FloatingToolBar: View {
         }
         .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 10.5, style: .continuous)
-                .fill(Color.white.opacity(0.05))
+            Capsule()
+                .fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
         )
+        .animation(Self.toolbarSpring, value: tools.kind)
     }
 
     private func penCapsuleButton(
@@ -421,22 +470,23 @@ struct FloatingToolBar: View {
                 if isSelected {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .foregroundStyle(isDark ? Color.white.opacity(0.92) : capsuleAccent)
                 }
             }
             .padding(.horizontal, isSelected ? 7.5 : 5)
-            .frame(height: 31)
+            .frame(height: 30)
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Self.capsuleAccent.opacity(0.28))
+                    Capsule()
+                        .fill(capsuleAccent.opacity(isDark ? 0.24 : 0.14))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(Self.capsuleAccent.opacity(0.62), lineWidth: 0.85)
+                            Capsule()
+                                .strokeBorder(capsuleAccent.opacity(isDark ? 0.52 : 0.30), lineWidth: 0.75)
                         }
+                        .matchedGeometryEffect(id: "penKindSelection", in: capsuleSelectionNamespace)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -445,11 +495,11 @@ struct FloatingToolBar: View {
     }
 
     private var quickWidthButtons: some View {
-        HStack(spacing: 2) {
+        let selected = lastWidthSlot.flatMap { widths.indices.contains($0) && widths[$0] == current.width ? $0 : nil }
+            ?? widths.firstIndex(of: current.width)
+        return HStack(spacing: 2) {
             ForEach(widths.indices, id: \.self) { index in
                 let width = widths[index]
-                let selected = lastWidthSlot.flatMap { widths.indices.contains($0) && widths[$0] == current.width ? $0 : nil }
-                    ?? widths.firstIndex(of: current.width)
                 let isSelected = selected == index
                 let slotStyle = supportsStrokeStyles && settings.penStyleSlots.indices.contains(index)
                     ? settings.penStyleSlots[index]
@@ -463,12 +513,16 @@ struct FloatingToolBar: View {
                     ZStack {
                         if isSelected {
                             Circle()
-                                .fill(Color.white.opacity(0.18))
+                                .fill(isDark ? Color.white.opacity(0.16) : capsuleAccent.opacity(0.14))
                                 .overlay {
                                     Circle()
-                                        .strokeBorder(Color.white.opacity(0.36), lineWidth: 0.9)
+                                        .strokeBorder(
+                                            isDark ? Color.white.opacity(0.32) : capsuleAccent.opacity(0.38),
+                                            lineWidth: 0.85
+                                        )
                                 }
                                 .frame(width: 27, height: 27)
+                                .matchedGeometryEffect(id: "quickWidthSelection", in: capsuleSelectionNamespace)
                         }
 
                         PenWidthSlotGlyph(
@@ -488,6 +542,8 @@ struct FloatingToolBar: View {
                 .accessibilityIdentifier("tool.quickWidth.\(widthIDs[index])")
             }
         }
+        .animation(Self.toolbarSpring, value: selected)
+        .animation(Self.toolbarSpring, value: tools.mode)
     }
 
     private func slotColorName(_ entry: RecentInkColor) -> String {
@@ -514,7 +570,10 @@ struct FloatingToolBar: View {
                 ZStack {
                     if isSelected {
                         Circle()
-                            .strokeBorder(Color.white.opacity(0.95), lineWidth: 1.8)
+                            .strokeBorder(
+                                isDark ? Color.white.opacity(0.92) : Color(red: 0.16, green: 0.18, blue: 0.23).opacity(0.80),
+                                lineWidth: 1.8
+                            )
                             .frame(width: 27, height: 27)
                     }
 
@@ -523,9 +582,12 @@ struct FloatingToolBar: View {
                         .frame(width: 22, height: 22)
                         .overlay(
                             Circle()
-                                .strokeBorder(Color.white.opacity(isSelected ? 0.34 : 0.24), lineWidth: 0.7)
+                                .strokeBorder(
+                                    isDark ? Color.white.opacity(isSelected ? 0.34 : 0.22) : Color.black.opacity(isSelected ? 0.22 : 0.14),
+                                    lineWidth: 0.7
+                                )
                         )
-                        .scaleEffect(isSelected ? 1.05 : 1.0)
+                        .scaleEffect(isSelected ? 1.04 : 1.0)
                 }
                 .frame(width: 28, height: 28)
                 .contentShape(Circle())
@@ -542,17 +604,19 @@ struct FloatingToolBar: View {
     private func toggleCapsule(_ title: String, id: String, isOn: Binding<Bool>) -> some View {
         Button(title) { isOn.wrappedValue.toggle() }
             .font(.caption.weight(.medium))
-            .foregroundStyle(isOn.wrappedValue ? Color.white : Color.white.opacity(0.76))
+            .foregroundStyle(isOn.wrappedValue ? (isDark ? Color.white : capsuleAccent) : mutedIconColor)
             .padding(.horizontal, 9)
             .frame(height: 27)
             .background(
-                isOn.wrappedValue ? Self.capsuleAccent.opacity(0.24) : Color.white.opacity(0.08),
+                isOn.wrappedValue
+                    ? capsuleAccent.opacity(isDark ? 0.24 : 0.14)
+                    : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)),
                 in: Capsule()
             )
             .overlay {
                 if isOn.wrappedValue {
                     Capsule()
-                        .strokeBorder(Self.capsuleAccent.opacity(0.50), lineWidth: 0.75)
+                        .strokeBorder(capsuleAccent.opacity(isDark ? 0.50 : 0.32), lineWidth: 0.75)
                 }
             }
             .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
@@ -567,13 +631,13 @@ struct FloatingToolBar: View {
             ZStack {
                 Circle()
                     .strokeBorder(
-                        Color.white.opacity(0.55),
+                        isDark ? Color.white.opacity(0.50) : Color.black.opacity(0.32),
                         style: StrokeStyle(lineWidth: 1.15, dash: [2.6, 2.3])
                     )
                     .frame(width: 22, height: 22)
                 Image(systemName: "plus")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .foregroundStyle(primaryIconColor)
             }
             .frame(width: 28, height: 28)
             .contentShape(Circle())
@@ -601,8 +665,11 @@ struct FloatingToolBar: View {
     private var widthMenu: some View {
         Menu {
             if tools.mode == .eraser {
-                ForEach([10.0, 20.0, 40.0], id: \.self) { width in
-                    Button("\(Int(width)) pt") { tools.eraserWidth = width }
+                ForEach(EraserSize.allCases) { size in
+                    Button("\(size.title)（\(Int(size.width)) pt）") {
+                        settings.eraserSize = size
+                        tools.eraserWidth = size.width
+                    }
                 }
             } else {
                 ForEach(PenSettings.presetWidths(for: tools.kind), id: \.self) { width in
@@ -615,11 +682,11 @@ struct FloatingToolBar: View {
         } label: {
             Image(systemName: "lineweight")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(primaryIconColor)
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.plain)
-        .tint(.white)
+        .tint(primaryIconColor)
         .accessibilityLabel("粗细")
         .accessibilityValue(tools.mode == .eraser
                             ? "\(Int(tools.eraserWidth)) pt"
@@ -627,20 +694,63 @@ struct FloatingToolBar: View {
         .accessibilityIdentifier("tool.width")
     }
 
+    // MARK: - #161 Backend Wiring Hook
+    // Wave 2 合入后端 #161 后，以下收藏匹配与 toggle 辅助方法可直接替换为
+    // `settings.isFavoritePen(currentFavoriteCandidate)` 与 `settings.toggleFavoritePen(currentFavoriteCandidate)`。
+
+    private var currentFavoriteCandidate: FavoritePen {
+        FavoritePen(kind: tools.kind, width: current.width, color: current.color.resolve(in: environment))
+    }
+
+    private func matchesFavorite(_ lhs: FavoritePen, _ rhs: FavoritePen) -> Bool {
+        guard lhs.kind == rhs.kind, abs(lhs.width - rhs.width) <= 0.01 else { return false }
+        let ca = lhs.color.resolve(in: environment)
+        let cb = rhs.color.resolve(in: environment)
+        return abs(Double(ca.red) - Double(cb.red)) <= 0.005
+            && abs(Double(ca.green) - Double(cb.green)) <= 0.005
+            && abs(Double(ca.blue) - Double(cb.blue)) <= 0.005
+            && abs(Double(ca.opacity) - Double(cb.opacity)) <= 0.005
+    }
+
+    private var isCurrentPenFavorited: Bool {
+        let candidate = currentFavoriteCandidate
+        return settings.favoritePens.contains { matchesFavorite($0, candidate) }
+    }
+
+    private func toggleCurrentFavoritePen() {
+        let candidate = currentFavoriteCandidate
+        if let existing = settings.favoritePens.first(where: { matchesFavorite($0, candidate) }) {
+            settings.removeFavoritePen(existing.id)
+        } else {
+            settings.addFavoritePen(candidate)
+        }
+    }
+
     @ViewBuilder
     private var favoriteControls: some View {
+        let favorited = isCurrentPenFavorited
         Button {
-            settings.addFavoritePen(FavoritePen(kind: tools.kind, width: current.width,
-                                                color: current.color.resolve(in: environment)))
+            toggleCurrentFavoritePen()
         } label: {
-            Image(systemName: "star")
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.80))
+            Image(systemName: favorited ? "star.fill" : "star")
+                .font(.system(size: 13.5, weight: favorited ? .semibold : .medium))
+                .foregroundStyle(favorited ? favoriteAmberColor : mutedIconColor)
                 .frame(width: 28, height: 30)
+                .background {
+                    if favorited {
+                        Circle()
+                            .fill(favoriteAmberColor.opacity(isDark ? 0.20 : 0.16))
+                            .frame(width: 26, height: 26)
+                    }
+                }
+                .scaleEffect(favorited ? 1.06 : 1.0)
                 .contentShape(Rectangle())
+                .animation(.spring(response: 0.26, dampingFraction: 0.76), value: favorited)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("添加到收藏笔")
+        .accessibilityLabel(favorited ? "取消收藏当前笔" : "添加到收藏笔")
+        .accessibilityValue(favorited ? "已收藏" : "未收藏")
+        .accessibilityAddTraits(favorited ? .isSelected : [])
         .accessibilityIdentifier("tool.favorite.add")
 
         ForEach(settings.favoritePens) { favorite in
@@ -652,7 +762,13 @@ struct FloatingToolBar: View {
                     .frame(width: 28, height: 30)
                     .overlay(alignment: .bottomTrailing) {
                         Circle().fill(favorite.color)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.45), lineWidth: 0.8))
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        isDark ? Color.white.opacity(0.45) : Color.black.opacity(0.20),
+                                        lineWidth: 0.8
+                                    )
+                            )
                             .frame(width: 8, height: 8)
                             .padding(2)
                     }
@@ -667,7 +783,7 @@ struct FloatingToolBar: View {
         }
     }
 
-    // MARK: 橡皮擦（严格对齐图 2：[橡皮 标准 ⌄] + 过滤图标 + 三档白圆点蓝圈）
+    // MARK: 橡皮擦（[橡皮 标准 ⌄] + 过滤图标 + 三档自适应圆点）
 
     private var goodNotesEraserDropdown: some View {
         Menu {
@@ -718,29 +834,29 @@ struct FloatingToolBar: View {
                     .font(.system(size: 13, weight: .semibold))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
-                    .opacity(0.82)
+                    .opacity(0.75)
             }
-            .foregroundStyle(.white.opacity(0.95))
+            .foregroundStyle(primaryIconColor)
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.white.opacity(0.13))
+                Capsule()
+                    .fill(isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.055))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+                Capsule()
+                    .strokeBorder(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 0.6)
             )
         }
         .buttonStyle(.plain)
-        .tint(.white)
+        .tint(primaryIconColor)
         .accessibilityLabel("橡皮擦选项")
         .accessibilityValue(settings.eraserMode == .whole ? "笔画" : "标准")
         .accessibilityIdentifier("tool.eraserOptionsMenu")
     }
 
     private var eraserSizeButtons: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             ForEach(EraserSize.allCases) { size in
                 let isSelected = settings.eraserSize == size
                 let diameter = eraserDotDiameter(for: size)
@@ -750,30 +866,36 @@ struct FloatingToolBar: View {
                 } label: {
                     ZStack {
                         Circle()
-                            .fill(Color.white.opacity(isSelected ? 0.98 : 0.90))
+                            .fill(
+                                isDark
+                                    ? Color.white.opacity(isSelected ? 0.96 : 0.82)
+                                    : Color(red: 0.20, green: 0.22, blue: 0.28).opacity(isSelected ? 0.94 : 0.72)
+                            )
                             .frame(width: diameter, height: diameter)
                         if isSelected {
                             Circle()
-                                .strokeBorder(Color(red: 0.30, green: 0.67, blue: 1.0), lineWidth: 2.4)
-                                .frame(width: diameter + 5, height: diameter + 5)
+                                .strokeBorder(capsuleAccent, lineWidth: 2.2)
+                                .frame(width: diameter + 5.5, height: diameter + 5.5)
+                                .matchedGeometryEffect(id: "eraserSizeSelection", in: capsuleSelectionNamespace)
                         }
                     }
-                    .frame(width: 31, height: 31)
+                    .frame(width: 32, height: 32)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(size.title)橡皮擦")
-                .accessibilityValue(isSelected ? "已选择" : "")
+                .accessibilityValue(isSelected ? "已选择，\(Int(size.width)) pt" : "\(Int(size.width)) pt")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityIdentifier("tool.eraserSize.\(size.rawValue)")
             }
         }
+        .animation(Self.toolbarSpring, value: settings.eraserSize)
     }
 
     private func eraserDotDiameter(for size: EraserSize) -> CGFloat {
         switch size {
-        case .small: return 10
-        case .medium: return 16.5
+        case .small: return 9
+        case .medium: return 15.5
         case .large: return 23
         }
     }
@@ -786,13 +908,13 @@ struct FloatingToolBar: View {
         } label: {
             Image(systemName: "slider.horizontal.below.rectangle")
                 .font(.system(size: 14.5, weight: .medium))
-                .foregroundStyle(isSelected ? Self.capsuleAccent : .white.opacity(0.84))
+                .foregroundStyle(isSelected ? capsuleAccent : mutedIconColor)
                 .frame(width: 32, height: 30)
                 .background {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isSelected ? Color.white.opacity(0.16) : Color.clear)
+                    Capsule()
+                        .fill(isSelected ? capsuleAccent.opacity(isDark ? 0.22 : 0.14) : Color.clear)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("只擦荧光笔")
@@ -829,11 +951,11 @@ struct FloatingToolBar: View {
         } label: {
             Label("填充", systemImage: "paintbrush.pointed.fill")
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(primaryIconColor)
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.plain)
-        .tint(.white)
+        .tint(primaryIconColor)
         .accessibilityLabel("填充")
         .accessibilityIdentifier("tool.shape.fill")
     }
@@ -911,11 +1033,11 @@ struct FloatingToolBar: View {
         } label: {
             Label("字体", systemImage: "textformat")
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(primaryIconColor)
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.plain)
-        .tint(.white)
+        .tint(primaryIconColor)
         .accessibilityLabel("字体")
         .accessibilityIdentifier("tool.text.font")
 
@@ -926,11 +1048,11 @@ struct FloatingToolBar: View {
         } label: {
             Label("字号", systemImage: "textformat.size")
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(primaryIconColor)
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.plain)
-        .tint(.white)
+        .tint(primaryIconColor)
         .accessibilityLabel("字号")
         .accessibilityIdentifier("tool.text.size")
 
@@ -941,11 +1063,11 @@ struct FloatingToolBar: View {
         } label: {
             Label("文字颜色", systemImage: "paintpalette")
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(primaryIconColor)
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.plain)
-        .tint(.white)
+        .tint(primaryIconColor)
         .accessibilityLabel("文字颜色")
         .accessibilityIdentifier("tool.text.color")
 
@@ -961,11 +1083,11 @@ struct FloatingToolBar: View {
         } label: {
             Label("段落对齐", systemImage: "text.alignleft")
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(primaryIconColor)
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(.plain)
-        .tint(.white)
+        .tint(primaryIconColor)
         .accessibilityLabel("段落对齐")
         .accessibilityIdentifier("tool.text.align")
     }
@@ -1030,7 +1152,7 @@ struct FloatingToolBar: View {
     private func hintText(_ text: String, identifier: String) -> some View {
         Text(text)
             .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(.white.opacity(0.86))
+            .foregroundStyle(mutedIconColor)
             .lineLimit(1)
             .padding(.horizontal, 6)
             .accessibilityIdentifier(identifier)
@@ -1045,7 +1167,7 @@ struct FloatingToolBar: View {
         } label: {
             Image(systemName: "arrow.uturn.backward")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white.opacity(isDisabled ? 0.30 : 0.90))
+                .foregroundStyle(isDisabled ? disabledIconColor : primaryIconColor)
                 .frame(width: 36, height: 34)
                 .contentShape(Rectangle())
         }
@@ -1063,7 +1185,7 @@ struct FloatingToolBar: View {
         } label: {
             Image(systemName: "arrow.uturn.forward")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white.opacity(isDisabled ? 0.30 : 0.90))
+                .foregroundStyle(isDisabled ? disabledIconColor : primaryIconColor)
                 .frame(width: 36, height: 34)
                 .contentShape(Rectangle())
         }
@@ -1088,15 +1210,15 @@ struct FloatingToolBar: View {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .medium))
                 .frame(width: 30, height: 30)
-                .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.76))
+                .foregroundStyle(isSelected ? (isDark ? Color.white : capsuleAccent) : mutedIconColor)
                 .background {
-                    RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                        .fill(isSelected ? Self.capsuleAccent.opacity(0.24) : Color.clear)
+                    Capsule()
+                        .fill(isSelected ? capsuleAccent.opacity(isDark ? 0.24 : 0.14) : Color.clear)
                 }
                 .overlay {
                     if isSelected {
-                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                            .strokeBorder(Self.capsuleAccent.opacity(0.45), lineWidth: 0.75)
+                        Capsule()
+                            .strokeBorder(capsuleAccent.opacity(isDark ? 0.45 : 0.30), lineWidth: 0.75)
                     }
                 }
         }

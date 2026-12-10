@@ -1,16 +1,23 @@
 import SwiftUI
 
-/// GoodNotes 真机同款 45° 左下斜置矢量笔头图标（严格参考图 1 铅笔、图 3 圆珠笔及钢笔/荧光笔造型）。
+/// GoodNotes 真机同款 45° 左下斜置矢量笔头图标（支持深浅色自适应描边）。
 struct PenNibIllustration: View {
     let kind: PenKind
     let inkColor: Color
     var isSelected: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
 
     private var visibleTipColor: Color {
         guard let rgb = RecentInkColor(color: inkColor) else { return inkColor }
         // 在深炭灰胶囊底色上，若当前墨色为纯黑，内部用深石板色配亮白描边，既体现黑色墨水又清晰可见。
-        if rgb.red < 0.12 && rgb.green < 0.12 && rgb.blue < 0.12 {
-            return Color(red: 0.12, green: 0.13, blue: 0.16)
+        if isDark, rgb.red < 0.12 && rgb.green < 0.12 && rgb.blue < 0.12 {
+            return Color(red: 0.16, green: 0.17, blue: 0.21)
+        }
+        // 浅色胶囊底色上，若墨色近纯白，给予极淡灰底避免笔尖完全融于背景。
+        if !isDark, rgb.red > 0.94 && rgb.green > 0.94 && rgb.blue > 0.94 {
+            return Color(red: 0.88, green: 0.90, blue: 0.93)
         }
         return inkColor
     }
@@ -18,20 +25,24 @@ struct PenNibIllustration: View {
     var body: some View {
         Canvas { context, size in
             let side = min(size.width, size.height)
-            // 在居中正方形内先绘制朝上（y: 0.08 笔尖 → y: 0.94 笔身）的标准比例笔头，再统一旋转 -135°（指向左下角，与图 1/图 3 完全一致）。
+            // 在居中正方形内先绘制朝上（y: 0.08 笔尖 → y: 0.94 笔身）的标准比例笔头，再统一旋转 -135°（指向左下角）。
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: .degrees(-135))
             context.translateBy(x: -side / 2, y: -side / 2)
 
             func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * side, y: y * side) }
-            let outlineColor = Color.white.opacity(isSelected ? 0.96 : 0.86)
+            let outlineColor: Color = isDark
+                ? Color.white.opacity(isSelected ? 0.96 : 0.84)
+                : Color(red: 0.16, green: 0.18, blue: 0.23).opacity(isSelected ? 0.95 : 0.78)
+            let subtleBodyFill: Color = isDark
+                ? Color.white.opacity(0.14)
+                : Color.black.opacity(0.06)
             let lineWidth = max(1.25, side * 0.068)
             let thinLine = max(0.95, lineWidth * 0.76)
             let strokeStyle = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
 
             switch kind {
             case .ballpoint:
-                // 参考图 3 第 1 支「圆珠笔」：流畅斜切笔身 + 醒目实心彩色锥形笔尖 + 分界环线
                 var barrel = Path()
                 barrel.move(to: pt(0.32, 0.94))
                 barrel.addLine(to: pt(0.32, 0.44))
@@ -39,7 +50,7 @@ struct PenNibIllustration: View {
                 barrel.addLine(to: pt(0.68, 0.44))
                 barrel.addLine(to: pt(0.68, 0.94))
                 if isSelected {
-                    context.fill(barrel, with: .color(.white.opacity(0.14)))
+                    context.fill(barrel, with: .color(subtleBodyFill))
                 }
 
                 var tipFill = Path()
@@ -57,14 +68,13 @@ struct PenNibIllustration: View {
                 context.stroke(collar, with: .color(outlineColor), lineWidth: thinLine)
 
             case .pencil:
-                // 参考图 1 第 2 支「铅笔」：整段彩色铅笔木杆 + 波浪削木颈线 + 深色锐利铅芯尖
                 var shaft = Path()
                 shaft.move(to: pt(0.31, 0.94))
                 shaft.addLine(to: pt(0.31, 0.48))
                 shaft.addLine(to: pt(0.69, 0.48))
                 shaft.addLine(to: pt(0.69, 0.94))
                 shaft.closeSubpath()
-                context.fill(shaft, with: .color(isSelected ? visibleTipColor : .white.opacity(0.10)))
+                context.fill(shaft, with: .color(isSelected ? visibleTipColor : subtleBodyFill))
 
                 var cone = Path()
                 cone.move(to: pt(0.31, 0.48))
@@ -72,7 +82,7 @@ struct PenNibIllustration: View {
                 cone.addLine(to: pt(0.69, 0.48))
                 cone.closeSubpath()
                 if isSelected {
-                    context.fill(cone, with: .color(Color(red: 0.95, green: 0.86, blue: 0.70).opacity(0.85)))
+                    context.fill(cone, with: .color(Color(red: 0.95, green: 0.86, blue: 0.70).opacity(0.88)))
                 }
 
                 var lead = Path()
@@ -99,7 +109,6 @@ struct PenNibIllustration: View {
                 context.stroke(scallop, with: .color(outlineColor), lineWidth: thinLine)
 
             case .pen:
-                // 参考图 1/图 3「钢笔」：菱形外扩万年笔尖 + 中缝开槽与圆形呼吸孔
                 var collar = Path()
                 collar.move(to: pt(0.35, 0.94))
                 collar.addLine(to: pt(0.35, 0.72))
@@ -118,7 +127,7 @@ struct PenNibIllustration: View {
                 nib.addLine(to: pt(0.65, 0.72))
                 nib.closeSubpath()
                 if isSelected {
-                    context.fill(nib, with: .color(.white.opacity(0.18)))
+                    context.fill(nib, with: .color(isDark ? .white.opacity(0.18) : .black.opacity(0.08)))
                 }
                 context.stroke(nib, with: .color(outlineColor), style: strokeStyle)
 
@@ -133,7 +142,6 @@ struct PenNibIllustration: View {
                 context.stroke(Path(ellipseIn: hole), with: .color(outlineColor), lineWidth: thinLine)
 
             case .marker:
-                // 参考图 1/图 3「荧光笔」：矩形宽笔身 + 鲜明 30° 斜切宽荧光笔头
                 var chisel = Path()
                 chisel.move(to: pt(0.33, 0.45))
                 chisel.addLine(to: pt(0.33, 0.23))
@@ -154,7 +162,6 @@ struct PenNibIllustration: View {
                 context.stroke(body, with: .color(outlineColor), style: strokeStyle)
 
             case .brush:
-                // 柔润毛笔/水彩画笔：水滴毛锋 + 金属箍环 + 笔杆
                 var tuft = Path()
                 tuft.move(to: pt(0.50, 0.08))
                 tuft.addQuadCurve(to: pt(0.33, 0.48), control: pt(0.25, 0.28))
@@ -167,7 +174,7 @@ struct PenNibIllustration: View {
                 var ferrule = Path()
                 ferrule.addRect(CGRect(x: 0.34 * side, y: 0.48 * side, width: 0.32 * side, height: 0.14 * side))
                 if isSelected {
-                    context.fill(ferrule, with: .color(.white.opacity(0.22)))
+                    context.fill(ferrule, with: .color(isDark ? .white.opacity(0.22) : .black.opacity(0.10)))
                 }
                 context.stroke(ferrule, with: .color(outlineColor), style: strokeStyle)
 
@@ -177,7 +184,7 @@ struct PenNibIllustration: View {
                 handle.addLine(to: pt(0.62, 0.94))
                 handle.addLine(to: pt(0.65, 0.62))
                 if isSelected {
-                    context.fill(handle, with: .color(.white.opacity(0.12)))
+                    context.fill(handle, with: .color(subtleBodyFill))
                 }
                 context.stroke(handle, with: .color(outlineColor), style: strokeStyle)
             }
@@ -186,7 +193,7 @@ struct PenNibIllustration: View {
     }
 }
 
-/// 对齐图 1「笔头粗细度」与图 3「笔画设置（纯色 / 虚线 / 点线 + mm 滑杆）」的深色圆角悬浮气泡。
+/// 对齐「笔头粗细度 / 笔画设置 / 快捷颜色」的深浅色自适应现代圆角悬浮气泡。
 struct ToolSlotPopoverView: View {
     enum Content {
         case width(Binding<CGFloat>, ClosedRange<CGFloat>, Color)
@@ -203,9 +210,41 @@ struct ToolSlotPopoverView: View {
     var markerStraightLine: Binding<Bool>? = nil
     let dismiss: () -> Void
 
-    private static let cardBg = Color(red: 0.110, green: 0.110, blue: 0.118)
-    private static let selectedCardBg = Color(red: 0.141, green: 0.141, blue: 0.149)
-    private static let skyAccent = Color(red: 0.24, green: 0.62, blue: 1.0)
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var isColorMode: Bool {
+        if case .color = content { return true }
+        return false
+    }
+
+    private var cardBg: Color {
+        isDark ? Color(red: 0.125, green: 0.133, blue: 0.149) : Color(red: 0.985, green: 0.988, blue: 0.996)
+    }
+    private var selectedCardBg: Color {
+        isDark ? Color.white.opacity(0.10) : accentColor.opacity(0.12)
+    }
+    private var unselectedCardBg: Color {
+        isDark ? Color.white.opacity(0.04) : Color.black.opacity(0.035)
+    }
+    private var accentColor: Color {
+        isDark ? Color(red: 0.30, green: 0.66, blue: 1.0) : Color(red: 0.08, green: 0.46, blue: 0.96)
+    }
+    private var primaryText: Color {
+        isDark ? Color.white.opacity(0.94) : Color(red: 0.12, green: 0.14, blue: 0.18)
+    }
+    private var secondaryText: Color {
+        isDark ? Color.white.opacity(0.64) : Color(red: 0.38, green: 0.41, blue: 0.48)
+    }
+    private var hairlineBorder: Color {
+        isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.09)
+    }
+
+    private var cardWidth: CGFloat {
+        if choosePen != nil { return 336 }
+        if isColorMode { return 312 }
+        return 284
+    }
 
     private func millimeterText(for ptWidth: CGFloat) -> String {
         let mm: CGFloat
@@ -220,23 +259,23 @@ struct ToolSlotPopoverView: View {
     var body: some View {
         VStack(spacing: 0) {
             PopoverUpTriangle()
-                .fill(Self.cardBg)
+                .fill(cardBg)
                 .frame(width: 18, height: 9)
 
             VStack(alignment: .leading, spacing: 14) {
-                // 顶部栏：参考图 1 / 图 3，左侧圆形调节图标 + 居中标题
+                // 顶部栏：左侧圆形关闭/完成图标 + 居中标题
                 ZStack {
                     Text(title)
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(primaryText)
 
                     HStack {
                         Button(action: dismiss) {
                             Image(systemName: "slider.horizontal.2.gobackward")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.85))
+                                .foregroundStyle(primaryText.opacity(0.85))
                                 .frame(width: 30, height: 30)
-                                .background(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                                .background(Circle().strokeBorder(hairlineBorder, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("完成")
@@ -249,7 +288,7 @@ struct ToolSlotPopoverView: View {
                     HStack(spacing: 8) {
                         ForEach(PenKind.toolbarCases) { pen in
                             let isSelected = selectedPen == pen
-                            let previewColor = penColorForKind?(pen) ?? Self.skyAccent
+                            let previewColor = penColorForKind?(pen) ?? accentColor
                             Button {
                                 choosePen(pen)
                             } label: {
@@ -258,17 +297,17 @@ struct ToolSlotPopoverView: View {
                                         .frame(width: 28, height: 28)
                                     Text(pen.title)
                                         .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                                        .foregroundStyle(isSelected ? Self.skyAccent : .white.opacity(0.82))
+                                        .foregroundStyle(isSelected ? accentColor : primaryText.opacity(0.82))
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .fill(isSelected ? Self.selectedCardBg : Color.white.opacity(0.04))
+                                        .fill(isSelected ? selectedCardBg : unselectedCardBg)
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .strokeBorder(isSelected ? Self.skyAccent.opacity(0.75) : .clear, lineWidth: 1.2)
+                                        .strokeBorder(isSelected ? accentColor.opacity(0.65) : .clear, lineWidth: 1.1)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -281,12 +320,11 @@ struct ToolSlotPopoverView: View {
                 if let detail {
                     Text(detail)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.60))
+                        .foregroundStyle(secondaryText)
                 }
 
                 switch content {
                 case let .width(width, range, _):
-                    // 参考图 3「笔画设置」：当圆珠笔/钢笔调整槽位时展示「纯色 / 虚线 / 点线」三宫格卡片
                     if let strokeStyle {
                         HStack(spacing: 8) {
                             ForEach(InkStrokeStyle.allCases) { style in
@@ -297,19 +335,19 @@ struct ToolSlotPopoverView: View {
                                     VStack(spacing: 12) {
                                         StrokeStylePreviewGlyph(
                                             style: style,
-                                            color: active ? Self.skyAccent : .white.opacity(0.55)
+                                            color: active ? accentColor : secondaryText
                                         )
                                         .frame(width: 34, height: 10)
 
                                         Text(style.title)
                                             .font(.system(size: 13, weight: active ? .semibold : .regular))
-                                            .foregroundStyle(active ? .white : .white.opacity(0.65))
+                                            .foregroundStyle(active ? primaryText : secondaryText)
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 14)
                                     .background(
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(active ? Self.selectedCardBg : .clear)
+                                            .fill(active ? selectedCardBg : .clear)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -321,34 +359,33 @@ struct ToolSlotPopoverView: View {
 
                         Text("笔粗细")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.62))
+                            .foregroundStyle(secondaryText)
                             .padding(.top, 2)
                     }
 
-                    // 参考图 1 & 图 3：左侧毫米数值（如 0.9 mm / 0.1 mm）+ 右侧亮白滑杆
                     HStack(spacing: 14) {
                         Text(millimeterText(for: width.wrappedValue))
                             .font(.system(size: 13, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.88))
+                            .foregroundStyle(primaryText.opacity(0.88))
                             .frame(width: 52, alignment: .leading)
 
                         Slider(value: width, in: range, step: 0.5)
-                            .tint(.white)
+                            .tint(isDark ? .white : accentColor)
                             .accessibilityLabel("笔粗")
                             .accessibilityIdentifier("tool.slot.widthSlider")
                     }
                     .padding(.top, strokeStyle == nil ? 6 : 0)
 
                     if selectedPen == .marker, let markerStraightLine {
-                        Divider().overlay(.white.opacity(0.12))
+                        Divider().overlay(hairlineBorder)
                         Toggle("自动拉直为直线", isOn: markerStraightLine)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .tint(Self.skyAccent)
+                            .foregroundStyle(primaryText.opacity(0.90))
+                            .tint(accentColor)
                     }
 
                 case let .color(color):
-                    HStack(spacing: 10) {
+                    HStack(spacing: 0) {
                         ForEach(AppSettings.markerPalette, id: \.0) { entry in
                             Button {
                                 color.wrappedValue = entry.1
@@ -356,29 +393,42 @@ struct ToolSlotPopoverView: View {
                                 Circle()
                                     .fill(entry.1)
                                     .frame(width: 30, height: 30)
-                                    .overlay(Circle().strokeBorder(.white.opacity(0.28), lineWidth: 1))
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(
+                                                isDark ? Color.white.opacity(0.28) : Color.black.opacity(0.14),
+                                                lineWidth: 1
+                                            )
+                                    )
+                                    .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(entry.0)
                         }
                     }
-                    ColorPalette(selected: color.wrappedValue) { color.wrappedValue = $0 }
+
+                    Divider().overlay(hairlineBorder)
+
+                    ColorPalette(selected: color.wrappedValue, embedded: true) { color.wrappedValue = $0 }
                 }
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, isColorMode ? 16 : 18)
             .padding(.vertical, 16)
-            .frame(width: choosePen != nil ? 336 : 284)
+            .frame(width: cardWidth)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Self.cardBg)
+                    .fill(cardBg)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(.white.opacity(0.10), lineWidth: 0.8)
+                    .strokeBorder(hairlineBorder, lineWidth: isDark ? 0.75 : 0.6)
             )
-            .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipped()
+            .shadow(color: .black.opacity(isDark ? 0.38 : 0.14), radius: 18, y: 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("tool.slotPopover.card")
         }
-        .environment(\.colorScheme, .dark)
     }
 }
 

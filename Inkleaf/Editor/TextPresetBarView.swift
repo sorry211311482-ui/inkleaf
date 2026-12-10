@@ -70,6 +70,10 @@ struct TextPresetBarView: View {
     @Binding var preset: TextStylePreset
     let paper: PaperColor
     @Environment(\.self) private var environment
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var accentColor: Color { GoodNotesChromeMetrics.accent(for: colorScheme) }
 
     var body: some View {
         HStack(spacing: 7) {
@@ -149,10 +153,10 @@ struct TextPresetBarView: View {
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             title
-                .frame(width: 29, height: 32)
-                .background(isSelected ? GoodNotesChromeMetrics.sky : .clear,
-                            in: RoundedRectangle(cornerRadius: 7))
-                .foregroundStyle(isSelected ? GoodNotesChromeMetrics.selectedInk : .white)
+                .frame(width: 29, height: 30)
+                .background(isSelected ? accentColor.opacity(isDark ? 0.24 : 0.14) : .clear,
+                            in: Capsule())
+                .foregroundStyle(isSelected ? (isDark ? .white : accentColor) : (isDark ? .white.opacity(0.88) : Color(red: 0.16, green: 0.18, blue: 0.23)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -188,6 +192,9 @@ struct PresetTextDraftEditor: View {
 
 struct TextGuideCapsule: View {
     let onClose: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -205,8 +212,22 @@ struct TextGuideCapsule: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 4)
-        .foregroundStyle(Color.black.opacity(0.88))
-        .background(.white, in: Capsule())
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        .foregroundStyle(isDark ? Color.white.opacity(0.90) : Color(red: 0.16, green: 0.18, blue: 0.23))
+        .background {
+            ZStack {
+                if isDark {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(Color(red: 0.125, green: 0.133, blue: 0.149).opacity(0.86))
+                } else {
+                    Capsule().fill(.regularMaterial)
+                    Capsule().fill(Color.white.opacity(0.86))
+                }
+            }
+        }
+        .overlay {
+            Capsule()
+                .strokeBorder(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.08), lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(isDark ? 0.30 : 0.10), radius: 12, y: 4)
     }
 }

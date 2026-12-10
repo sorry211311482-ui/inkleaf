@@ -9,9 +9,13 @@ struct PenWidthSlotGlyph: View {
     let slotIndex: Int
     var strokeStyle: InkStrokeStyle = .solid
     var isSelected: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var clampedIndex: Int { min(max(0, slotIndex), 2) }
-    private var inkOpacity: Double { isSelected ? 0.98 : 0.78 }
+    private var inkOpacity: Double { isSelected ? 0.98 : 0.76 }
+    private var strokeBaseColor: Color {
+        colorScheme == .dark ? .white : Color(red: 0.16, green: 0.18, blue: 0.23)
+    }
 
     var body: some View {
         switch penKind {
@@ -31,7 +35,7 @@ struct PenWidthSlotGlyph: View {
     private var highlighterDot: some View {
         let diameter: CGFloat = [7.5, 11.5, 15.5][clampedIndex]
         return Circle()
-            .fill(Color.white.opacity(inkOpacity))
+            .fill(strokeBaseColor.opacity(inkOpacity))
             .frame(width: diameter, height: diameter)
             .accessibilityHidden(true)
     }
@@ -49,7 +53,7 @@ struct PenWidthSlotGlyph: View {
                 path.addLine(to: CGPoint(x: size.width - insetX, y: insetY))
                 context.stroke(
                     path,
-                    with: .color(.white.opacity(inkOpacity)),
+                    with: .color(strokeBaseColor.opacity(inkOpacity)),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
                 )
             }
@@ -58,7 +62,7 @@ struct PenWidthSlotGlyph: View {
         } else {
             StrokeStylePreviewGlyph(
                 style: strokeStyle,
-                color: .white.opacity(inkOpacity),
+                color: strokeBaseColor.opacity(inkOpacity),
                 lineWidth: lineWidth,
                 isTexturedPencil: false
             )
@@ -67,10 +71,15 @@ struct PenWidthSlotGlyph: View {
     }
 }
 
-/// 标准型铅笔专属：3 档带细腻石墨颗粒质感的笔触条（确定性伪随机分布，无闪烁）。
+/// 标准型铅笔专属：3 档带细腻石墨颗粒质感的笔触条（确定性伪随机分布，无闪烁，深浅色自适应）。
 struct PencilGraphiteStrokeGlyph: View {
     let thickness: CGFloat
     var opacity: Double = 0.92
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var strokeBaseColor: Color {
+        colorScheme == .dark ? .white : Color(red: 0.16, green: 0.18, blue: 0.23)
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -88,7 +97,7 @@ struct PencilGraphiteStrokeGlyph: View {
             basePath.addLine(to: end)
             context.stroke(
                 basePath,
-                with: .color(.white.opacity(opacity * 0.42)),
+                with: .color(strokeBaseColor.opacity(opacity * 0.42)),
                 style: StrokeStyle(lineWidth: thickness, lineCap: .round)
             )
 
@@ -113,7 +122,7 @@ struct PencilGraphiteStrokeGlyph: View {
                     let dotR = 0.48 + h3 * 0.62
                     let dotAlpha = opacity * (0.45 + 0.55 * (1.0 - abs(offsetRatio) * 0.6))
                     let rect = CGRect(x: px - dotR, y: py - dotR, width: dotR * 2, height: dotR * 2)
-                    context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(dotAlpha)))
+                    context.fill(Path(ellipseIn: rect), with: .color(strokeBaseColor.opacity(dotAlpha)))
                 }
             }
         }
@@ -129,13 +138,21 @@ struct PencilGraphiteStrokeGlyph: View {
 }
 
 /// 笔具 Popover 顶部三宫格笔型切换卡片专用的精简矢量图标（钢笔 / 圆珠笔 / 画笔）。
-/// 选中态呈现 GoodNotes 标志性青蓝色（`#3B9EFF`），未选中态呈现柔和浅灰白。
+/// 选中态呈现现代强调蓝，未选中态随深浅色自适应。
 struct PenPopoverTypeIcon: View {
     let kind: PenKind
     let isSelected: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     private var accentColor: Color {
-        isSelected ? Color(red: 0.24, green: 0.62, blue: 1.0) : Color.white.opacity(0.72)
+        if isSelected {
+            return colorScheme == .dark
+                ? Color(red: 0.30, green: 0.66, blue: 1.0)
+                : Color(red: 0.08, green: 0.46, blue: 0.96)
+        }
+        return colorScheme == .dark
+            ? Color.white.opacity(0.72)
+            : Color(red: 0.24, green: 0.27, blue: 0.33).opacity(0.78)
     }
 
     var body: some View {

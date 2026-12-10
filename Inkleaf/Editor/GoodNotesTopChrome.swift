@@ -1,15 +1,21 @@
 import SwiftUI
 
 enum GoodNotesChromeMetrics {
-    static let navy = Color(red: 0.090, green: 0.157, blue: 0.259)
-    static let royal = Color(red: 0.137, green: 0.294, blue: 0.486)
-    static let sky = Color(red: 0.486, green: 0.769, blue: 0.973)
-    static let selectedPill = Color(red: 0.90, green: 0.95, blue: 1.0)
-    static let selectedInk = Color(red: 19.0 / 255, green: 41.0 / 255, blue: 66.0 / 255)
-    static let white = Color.white.opacity(0.94)
+    // 现代深浅色自适应主顶栏色板（#164）
+    static let lightTabBar = Color(red: 0.949, green: 0.957, blue: 0.969)    // #F2F4F7
+    static let darkTabBar = Color(red: 0.078, green: 0.086, blue: 0.098)     // #141619
+    static let darkMainBar = Color(red: 0.110, green: 0.118, blue: 0.133)    // #1C1E22
+    static let lightAccent = Color(red: 0.08, green: 0.46, blue: 0.96)
+    static let darkAccent = Color(red: 0.30, green: 0.66, blue: 1.0)
+    static let lightInk = Color(red: 0.18, green: 0.20, blue: 0.25)
+    static let darkInk = Color.white.opacity(0.86)
     static let tabBarHeight: CGFloat = 34
     static let mainBarHeight: CGFloat = 44
     static var totalHeight: CGFloat { tabBarHeight + mainBarHeight }
+
+    static func accent(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? darkAccent : lightAccent
+    }
 }
 
 /// 两层主栏：笔记本标签、居中的工具和两侧文稿操作。
@@ -61,11 +67,21 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     @ViewBuilder var sharePopoverContent: () -> ShareContent
     @ViewBuilder var moreMenuContent: () -> MoreContent
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var primarySelectionNamespace
     @State private var infoTabID: UUID?
     @State private var tabNameDraft = ""
-    private let tabBarColor = GoodNotesChromeMetrics.navy
-    private let mainBarColor = GoodNotesChromeMetrics.royal
-    private let mainBarText = GoodNotesChromeMetrics.white
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var tabBarColor: Color { isDark ? GoodNotesChromeMetrics.darkTabBar : GoodNotesChromeMetrics.lightTabBar }
+    private var activeTabFill: Color { isDark ? GoodNotesChromeMetrics.darkMainBar : Color.white.opacity(0.96) }
+    private var accentColor: Color { GoodNotesChromeMetrics.accent(for: colorScheme) }
+    private var mainBarIconColor: Color { isDark ? GoodNotesChromeMetrics.darkInk : GoodNotesChromeMetrics.lightInk }
+    private var activeTabTextColor: Color { isDark ? Color.white.opacity(0.94) : Color(red: 0.11, green: 0.13, blue: 0.18) }
+    private var inactiveTabTextColor: Color { isDark ? Color.white.opacity(0.62) : Color(red: 0.38, green: 0.41, blue: 0.47) }
+    private var tabIconMutedColor: Color { isDark ? Color.white.opacity(0.76) : Color(red: 0.28, green: 0.31, blue: 0.37) }
+    private var tabDividerColor: Color { isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.09) }
+    private var bottomHairlineColor: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.08) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -86,7 +102,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.86))
+            .foregroundStyle(tabIconMutedColor)
             .accessibilityLabel("返回书架")
             .accessibilityIdentifier("editor.backToLibrary")
 
@@ -98,8 +114,8 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                             if index > 0, notebook.id != tabs.activeNotebookID,
                                tabs.openNotebooks[index - 1].id != tabs.activeNotebookID {
                                 Rectangle()
-                                    .fill(.white.opacity(0.14))
-                                    .frame(width: 1, height: 16)
+                                    .fill(tabDividerColor)
+                                    .frame(width: 1, height: 15)
                                     .accessibilityHidden(true)
                             }
                             tabItem(notebook, width: tabWidth)
@@ -135,7 +151,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                         .font(.system(size: 13.5, weight: active ? .semibold : .regular))
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .foregroundStyle(active ? Color.white.opacity(0.97) : Color.white.opacity(0.74))
+                        .foregroundStyle(active ? activeTabTextColor : inactiveTabTextColor)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 14)
@@ -154,7 +170,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 9.5, weight: .semibold))
                         .frame(width: 22, height: 24)
-                        .foregroundStyle(active ? Color.white.opacity(0.82) : Color.white.opacity(0.54))
+                        .foregroundStyle(active ? tabIconMutedColor : inactiveTabTextColor.opacity(0.75))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -173,7 +189,19 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                     topTrailingRadius: 10,
                     style: .continuous
                 )
-                .fill(mainBarColor)
+                .fill(activeTabFill)
+                .overlay {
+                    if !isDark {
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 10,
+                            bottomLeadingRadius: 0,
+                            bottomTrailingRadius: 0,
+                            topTrailingRadius: 10,
+                            style: .continuous
+                        )
+                        .strokeBorder(Color.black.opacity(0.05), lineWidth: 0.5)
+                    }
+                }
                 .padding(.top, 2)
             }
         }
@@ -208,7 +236,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
         } label: {
             Image(systemName: "chevron.down")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.86))
+                .foregroundStyle(tabIconMutedColor)
                 .frame(width: 20, height: 26)
                 .contentShape(Rectangle())
         }
@@ -256,10 +284,19 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
         }
         .padding(.horizontal, 12)
         .frame(height: GoodNotesChromeMetrics.mainBarHeight)
-        .background(mainBarColor)
+        .background {
+            if isDark {
+                GoodNotesChromeMetrics.darkMainBar
+            } else {
+                ZStack {
+                    Rectangle().fill(.regularMaterial)
+                    Color.white.opacity(0.88)
+                }
+            }
+        }
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(.white.opacity(0.12))
+                .fill(bottomHairlineColor)
                 .frame(height: 0.5)
         }
     }
@@ -316,18 +353,18 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                             .font(.system(size: 12, weight: .semibold))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(mainBarText)
+                    .foregroundStyle(accentColor)
                     .padding(.horizontal, 10)
-                    .frame(height: 32)
+                    .frame(height: 30)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.white.opacity(0.16))
+                        Capsule()
+                            .fill(accentColor.opacity(isDark ? 0.20 : 0.12))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
+                        Capsule()
+                            .strokeBorder(accentColor.opacity(isDark ? 0.36 : 0.24), lineWidth: 0.65)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
@@ -347,18 +384,18 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                             .font(.system(size: 12, weight: .semibold))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(mainBarText)
+                    .foregroundStyle(accentColor)
                     .padding(.horizontal, 10)
-                    .frame(height: 32)
+                    .frame(height: 30)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.white.opacity(0.16))
+                        Capsule()
+                            .fill(accentColor.opacity(isDark ? 0.20 : 0.12))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
+                        Capsule()
+                            .strokeBorder(accentColor.opacity(isDark ? 0.36 : 0.24), lineWidth: 0.65)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
@@ -373,7 +410,8 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     private var primaryToolGroup: some View {
         HStack(spacing: 5) {
             barButton(icon: "lasso", label: "套索", identifier: "tool.lasso",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && (tools.mode == .lasso || tools.mode == .transform)) {
+                      isSelected: !isReadOnlyMode && overlayTool == nil && (tools.mode == .lasso || tools.mode == .transform),
+                      isPrimaryTool: true) {
                 selectPrimary { tools.select(.lasso) }
             }
             .disabled(isReadOnlyMode)
@@ -382,13 +420,15 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 .disabled(isReadOnlyMode)
 
             barButton(icon: "eraser", label: "橡皮擦", identifier: "tool.eraser",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .eraser) {
+                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .eraser,
+                      isPrimaryTool: true) {
                 selectPrimary { tools.select(.eraser) }
             }
             .disabled(isReadOnlyMode)
 
             barButton(icon: "character.textbox", label: "文本工具", identifier: "tool.text",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .text) {
+                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .text,
+                      isPrimaryTool: true) {
                 selectPrimary { tools.select(.text) }
             }
             .disabled(isReadOnlyMode)
@@ -397,29 +437,35 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 .disabled(isReadOnlyMode)
 
             barButton(icon: "photo.on.rectangle", label: "选取图片", identifier: "tool.image",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .image) {
+                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .image,
+                      isPrimaryTool: true) {
                 selectPrimary { tools.select(.image) }
             }
             .disabled(isReadOnlyMode)
 
             barButton(icon: "bandage", label: "遮挡胶带", identifier: "tool.tape",
-                      isSelected: !isReadOnlyMode && overlayTool == .tape) { onSelectOverlayTool(.tape) }
+                      isSelected: !isReadOnlyMode && overlayTool == .tape,
+                      isPrimaryTool: true) { onSelectOverlayTool(.tape) }
                 .disabled(isReadOnlyMode)
 
             barButton(icon: "wand.and.rays", label: "激光笔", identifier: "tool.laser",
-                      isSelected: !isReadOnlyMode && overlayTool == .laser) { onSelectOverlayTool(.laser) }
+                      isSelected: !isReadOnlyMode && overlayTool == .laser,
+                      isPrimaryTool: true) { onSelectOverlayTool(.laser) }
                 .disabled(isReadOnlyMode)
 
             // 阅读模式下仍允许一键开关 PDF 划词；进入阅读模式时不自动选中它，
             // 以保证页内链接与翻页滚动默认不被遮挡。
             barButton(icon: "character.cursor.ibeam", label: "PDF 文字选择",
                       identifier: "tool.pdfText",
-                      isSelected: overlayTool == nil && tools.mode == .pdfText) {
+                      isSelected: overlayTool == nil && tools.mode == .pdfText,
+                      isPrimaryTool: true) {
                 let shouldSelect = overlayTool != nil || tools.mode != .pdfText
                 selectPrimary { tools.select(shouldSelect ? .pdfText : .ink) }
             }
             .disabled(isReadOnlyMode && !allowPDFTextInReadOnly)
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: tools.mode)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: overlayTool)
     }
 
     private func selectPrimary(_ action: () -> Void) {
@@ -431,7 +477,8 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
         let isSelected = !isReadOnlyMode && overlayTool == nil && tools.mode == .ink
         return barButton(icon: "pencil.and.scribble", label: "画笔，\(tools.kind.title)",
                          identifier: tools.mode == .ink ? "tool.inkPrimary" : "tool.pen",
-                         isSelected: isSelected) {
+                         isSelected: isSelected,
+                         isPrimaryTool: true) {
             if isSelected {
                 onRepeatPenTap?()
             } else {
@@ -449,7 +496,8 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             }
         } label: {
             barIcon(isSelected && !tools.isAutoShape ? tools.shapeKind.systemImage : "square.on.circle",
-                    isSelected: isSelected)
+                    isSelected: isSelected,
+                    isPrimaryTool: true)
         } primaryAction: {
             selectPrimary { tools.selectAutoShape() }
         }
@@ -505,9 +553,10 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
 
     private func barButton(icon: String, label: String, identifier: String,
                            isSelected: Bool = false, isHighlighted: Bool = false,
+                           isPrimaryTool: Bool = false,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            barIcon(icon, isSelected: isSelected, isHighlighted: isHighlighted)
+            barIcon(icon, isSelected: isSelected, isHighlighted: isHighlighted, isPrimaryTool: isPrimaryTool)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -516,25 +565,27 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     }
 
     private func barIcon(_ name: String, isSelected: Bool = false,
-                         isHighlighted: Bool = false) -> some View {
+                         isHighlighted: Bool = false,
+                         isPrimaryTool: Bool = false) -> some View {
         ZStack {
             if isSelected {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(GoodNotesChromeMetrics.selectedPill)
-                    .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
+                if isPrimaryTool {
+                    Capsule()
+                        .fill(accentColor.opacity(isDark ? 0.22 : 0.14))
+                        .matchedGeometryEffect(id: "primaryToolSelection", in: primarySelectionNamespace)
+                } else {
+                    Capsule()
+                        .fill(accentColor.opacity(isDark ? 0.22 : 0.14))
+                }
             } else if isHighlighted {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(0.18))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6)
-                    }
+                Capsule()
+                    .fill(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.06))
             }
             Image(systemName: name)
                 .font(.system(size: 16, weight: (isSelected || isHighlighted) ? .semibold : .medium))
-                .foregroundStyle(isSelected ? GoodNotesChromeMetrics.selectedInk : (isHighlighted ? Color.white : mainBarText))
+                .foregroundStyle(isSelected ? accentColor : (isHighlighted ? activeTabTextColor : mainBarIconColor))
         }
-        .frame(width: 38, height: 34)
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(width: 38, height: 32)
+        .contentShape(Capsule())
     }
 }

@@ -1418,41 +1418,49 @@ struct EditorView: View {
 
     @ViewBuilder
     private var editorToolOptions: some View {
-        switch overlayTool {
-        case .laser:
-            PageToolCapsules(controller: controller) {
-                LaserToolOptions(style: $laserStyle, hue: $laserHue)
-            }
-        case .tape:
-            PageToolCapsules(controller: controller) {
-                TapeToolOptions(thickness: $tapeThickness, hue: $tapeHue)
-            }
-        case nil:
-            if showsTextPreset {
+        Group {
+            switch overlayTool {
+            case .laser:
                 PageToolCapsules(controller: controller) {
-                    TextPresetBarView(preset: Binding(
-                        get: { textPreset },
-                        set: { if let data = try? JSONEncoder().encode($0) { storedTextPreset = data } }
-                    ), paper: currentPage?.paperFormat.color ?? .white)
+                    LaserToolOptions(style: $laserStyle, hue: $laserHue)
                 }
-            } else {
-                FloatingToolBar(
-                    tools: tools, controller: controller, settings: settings,
-                    showPaletteRequest: paletteRequest,
-                    showPenPopoverRequest: penPopoverRequest,
-                    onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                    onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
-                    onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
-                    textFormatting: textDraft == nil ? nil : textFormatting,
-                    onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
-                    onInsertPhoto: choosePhoto,
-                    onInsertCamera: chooseCamera,
-                    onClearPage: clearCurrentPageInk,
-                    onOpenAIWritingAssist: { openAISidebar() }
-                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case .tape:
+                PageToolCapsules(controller: controller) {
+                    TapeToolOptions(thickness: $tapeThickness, hue: $tapeHue)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case nil:
+                if showsTextPreset {
+                    PageToolCapsules(controller: controller) {
+                        TextPresetBarView(preset: Binding(
+                            get: { textPreset },
+                            set: { if let data = try? JSONEncoder().encode($0) { storedTextPreset = data } }
+                        ), paper: currentPage?.paperFormat.color ?? .white)
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
+                    FloatingToolBar(
+                        tools: tools, controller: controller, settings: settings,
+                        showPaletteRequest: paletteRequest,
+                        showPenPopoverRequest: penPopoverRequest,
+                        onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                        onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                        onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                        textFormatting: textDraft == nil ? nil : textFormatting,
+                        onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
+                        onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
+                        onInsertPhoto: choosePhoto,
+                        onInsertCamera: chooseCamera,
+                        onClearPage: clearCurrentPageInk,
+                        onOpenAIWritingAssist: { openAISidebar() }
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
             }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: tools.mode)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: overlayTool)
     }
 
     /// 单指手势用于画布元素（如套索选区拖拽、几何形状、胶带、激光笔、PDF 选字、已选中文本/图片）时，
@@ -2921,11 +2929,16 @@ struct ToolBar: View {
 struct ColorPalette: View {
     let selected: Color
     var recentColors: [RecentInkColor] = []
+    var embedded: Bool = false
     let onPick: (Color) -> Void
+
+    private var gridColumns: [GridItem] {
+        Array(repeating: GridItem(embedded ? .flexible() : .fixed(34), spacing: 10), count: 6)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 6), spacing: 10) {
+            LazyVGrid(columns: gridColumns, spacing: 10) {
                 ForEach(InkPalette.presets, id: \.name) { preset in
                     Button {
                         onPick(preset.color)
@@ -2933,7 +2946,7 @@ struct ColorPalette: View {
                         Circle()
                             .fill(preset.color)
                             .frame(width: 30, height: 30)
-                            .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                            .overlay(Circle().strokeBorder(.secondary.opacity(0.45), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(preset.name)
@@ -2945,7 +2958,7 @@ struct ColorPalette: View {
                 Text("最近使用")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 6), spacing: 10) {
+                LazyVGrid(columns: gridColumns, spacing: 10) {
                     ForEach(recentColors) { entry in
                         Button {
                             onPick(entry.color)
@@ -2953,7 +2966,7 @@ struct ColorPalette: View {
                             Circle()
                                 .fill(entry.color)
                                 .frame(width: 30, height: 30)
-                                .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                                .overlay(Circle().strokeBorder(.secondary.opacity(0.45), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("color.recent.\(entry.id.uuidString)")
@@ -2967,8 +2980,8 @@ struct ColorPalette: View {
             ), supportsOpacity: false)
                 .accessibilityIdentifier("color.custom")
         }
-        .padding(18)
-        .frame(width: 300)
+        .padding(embedded ? 0 : 18)
+        .frame(width: embedded ? nil : 300)
     }
 }
 

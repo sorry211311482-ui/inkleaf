@@ -123,14 +123,46 @@ struct PageToolCapsules<Options: View>: View {
     }
 
     private struct OptionsCapsuleStyle: ViewModifier {
+        @Environment(\.colorScheme) private var colorScheme
+
+        private var isDark: Bool { colorScheme == .dark }
+        private var primaryInk: Color {
+            isDark ? Color.white.opacity(0.90) : Color(red: 0.16, green: 0.18, blue: 0.23)
+        }
+
         func body(content: Content) -> some View {
             content
-                .frame(height: 44)
-                .foregroundStyle(GoodNotesChromeMetrics.white)
-                .tint(.white)
-                .background(Color(red: 0.16, green: 0.17, blue: 0.20), in: Capsule())
-                .overlay { Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5) }
-                .shadow(color: .black.opacity(0.28), radius: 9, y: 4)
+                .frame(height: 40)
+                .foregroundStyle(primaryInk)
+                .tint(primaryInk)
+                .background {
+                    ZStack {
+                        if isDark {
+                            Capsule().fill(.ultraThinMaterial)
+                            Capsule().fill(Color(red: 0.125, green: 0.133, blue: 0.149).opacity(0.82))
+                        } else {
+                            Capsule().fill(.regularMaterial)
+                            Capsule().fill(Color.white.opacity(0.78))
+                        }
+                    }
+                }
+                .overlay {
+                    if isDark {
+                        Capsule()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.18), Color.white.opacity(0.07)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.5
+                            )
+                    } else {
+                        Capsule()
+                            .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5)
+                    }
+                }
+                .shadow(color: .black.opacity(isDark ? 0.30 : 0.09), radius: 14, y: 5)
         }
     }
 }
@@ -138,23 +170,29 @@ struct PageToolCapsules<Options: View>: View {
 struct LaserToolOptions: View {
     @Binding var style: LaserStyle
     @Binding var hue: LaserHue
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var accent: Color { GoodNotesChromeMetrics.accent(for: colorScheme) }
 
     var body: some View {
         HStack(spacing: 8) {
             ForEach(LaserStyle.allCases, id: \.self) { option in
+                let active = style == option
                 Button { style = option } label: {
                     Label(option.title, systemImage: option.icon)
                         .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 7)
-                        .frame(height: 32)
-                        .background(style == option ? .white.opacity(0.16) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 7))
+                        .foregroundStyle(active ? (isDark ? .white : accent) : .primary.opacity(0.76))
+                        .padding(.horizontal, 8)
+                        .frame(height: 30)
+                        .background(active ? accent.opacity(isDark ? 0.24 : 0.14) : .clear,
+                                    in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tool.laser.style.\(option.rawValue)")
-                .accessibilityAddTraits(style == option ? .isSelected : [])
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
-            Divider().frame(height: 22)
+            Divider().frame(height: 20)
             ForEach(LaserHue.allCases, id: \.self) { option in
                 ToolColorDot(color: option.color, title: option.title,
                              identifier: "tool.laser.color.\(option.rawValue)",
@@ -167,23 +205,29 @@ struct LaserToolOptions: View {
 struct TapeToolOptions: View {
     @Binding var thickness: CGFloat
     @Binding var hue: TapeHue
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var accent: Color { GoodNotesChromeMetrics.accent(for: colorScheme) }
 
     var body: some View {
         HStack(spacing: 5) {
             ForEach([16, 26, 38], id: \.self) { points in
+                let active = thickness == CGFloat(points)
                 Button { thickness = CGFloat(points) } label: {
                     Text("\(points) pt")
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .padding(.horizontal, 7)
-                        .frame(height: 32)
-                        .background(thickness == CGFloat(points) ? .white.opacity(0.16) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 7))
+                        .foregroundStyle(active ? (isDark ? .white : accent) : .primary.opacity(0.76))
+                        .padding(.horizontal, 8)
+                        .frame(height: 30)
+                        .background(active ? accent.opacity(isDark ? 0.24 : 0.14) : .clear,
+                                    in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tool.tape.width.\(points)")
-                .accessibilityAddTraits(thickness == CGFloat(points) ? .isSelected : [])
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
-            Divider().frame(height: 22)
+            Divider().frame(height: 20)
             ForEach(TapeHue.allCases, id: \.self) { option in
                 ToolColorDot(color: option.color, title: option.title,
                              identifier: "tool.tape.color.\(option.rawValue)",
@@ -199,12 +243,17 @@ private struct ToolColorDot: View {
     let identifier: String
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var ringColor: Color {
+        colorScheme == .dark ? Color.white : Color(red: 0.16, green: 0.18, blue: 0.23)
+    }
 
     var body: some View {
         Button(action: action) {
             Circle()
                 .fill(color)
-                .strokeBorder(.white.opacity(isSelected ? 1 : 0.4), lineWidth: isSelected ? 2 : 1)
+                .strokeBorder(ringColor.opacity(isSelected ? 0.92 : 0.28), lineWidth: isSelected ? 2 : 1)
                 .frame(width: 19, height: 19)
                 .frame(width: 27, height: 32)
                 .contentShape(Rectangle())
