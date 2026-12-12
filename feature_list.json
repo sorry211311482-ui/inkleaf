@@ -1987,5 +1987,50 @@
     ],
     "passes": true,
     "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：GoodNotesLibraryUITests 5/5（含新增 testNewFolderSheetSymmetryAndEnlargedShelfFolderCard）全部通过。"
+  },
+  {
+    "id": 167,
+    "category": "书写引擎",
+    "description": "彻底修复真机书写断墨与写完字/短笔画突然消失（保原生墨迹、修复短笔 0 像素退化、冷页加载屏障、主 actor 串行防抖保存与外层手势隔离 Pencil）",
+    "steps": [
+      "停止普通书写上调用全页 undo() 与整页强写 canvasView.drawing；修复 StrokePostProcessor 跳过极短笔触并修正降采样保留转折点，确保 PKDrawing.image 光栅化单点/短横/短回钩 100% 可见",
+      "为主动替换（荧光笔直线/虚线/停笔识形）施加统一输入空闲与页版本门控，严禁在下一笔输入期间回写",
+      "为冷页懒加载增加输入屏障并区分空页与读取失败，将 EditorModel 防抖保存与脏页清理收归主 actor 按页版本校验，移除高频 delegate 同步 dataRepresentation() 编码",
+      "外层 UIScrollView pan/pinch 排除 .pencil 且书写活跃期屏蔽两指误触撤销，补充光栅化可见性、冷页屏障与保存并发单元测试"
+    ],
+    "passes": false
+  },
+  {
+    "id": 168,
+    "category": "书写引擎",
+    "description": "根治橡皮擦 0.5s 延迟（极速纯几何裁剪替代每帧同步光栅化）并统一收紧笔宽上限 PenWidthSpec（告别 2.4mm 过大上限）",
+    "steps": [
+      "重写 PageEraser 为极速纯几何笔触/点裁剪与增量脏区更新，消除 touchesMoved 每帧同步 PKDrawing.literalImage 光栅化、CGPath.subtracting 与整页 dataRepresentation()，并解除 UIScrollView delaysContentTouches 对橡皮起始触摸的阻塞，实现 <16ms 即时跟手擦除并保持单一轻透圆圈",
+      "新增 PenWidthSpec 收紧各笔种粗细上限（钢笔/圆珠笔 0.5...8.0 pt 即最高 1.2mm，画笔 0.5...10.0 pt 即最高 1.5mm，铅笔 0.5...8.0 pt，荧光笔 6.0...28.0 pt），并对历史持久化槽位平滑 clamp",
+      "补充单元测试验证橡皮纯几何擦除正确性与性能、PenWidthSpec 范围与旧数据 clamp"
+    ],
+    "passes": false
+  },
+  {
+    "id": 169,
+    "category": "界面",
+    "description": "重设计悬浮工具栏右侧三档笔线粗细图标与钢笔/圆珠笔/画笔精致现代矢量图标",
+    "steps": [
+      "重设计 PenStrokeGlyphs 右侧三档笔线粗细图标为现代简洁的渐变粗细圆头水平线条，替换生硬斜杠/虚线，深浅色自适应高对比",
+      "重新绘制高精细度现代简约矢量图标：钢笔（精致开缝金属笔尖与肩线）、圆珠笔（利落圆锥滚珠头）、画笔（柔顺毛峰笔毫轮廓），统一应用于悬浮工具栏与笔具 Popover 三卡片",
+      "保持全部既有 accessibilityIdentifier 兼容并更新截图验收"
+    ],
+    "passes": false
+  },
+  {
+    "id": 170,
+    "category": "界面",
+    "description": "重设计高精度抗锯齿 S 型笔迹示例曲线（PenPreviewCurveView）并同步接入收紧后的笔宽上限滑杆",
+    "steps": [
+      "重写 PenPreviewCurveView，使用高密度抗锯齿三次贝塞尔变宽多边形带替代粗糙折线，细腻呈现收锋钢笔、均匀圆珠笔、弹性压感画笔与有机石墨颗粒铅笔，拖动滑块参数实时丝滑响应",
+      "同步工具栏与 Popover 笔宽滑杆上限与毫米显示为新 PenWidthSpec 范围（书写笔最高 1.2mm、画笔最高 1.5mm），告别 2.4mm 过大滑杆",
+      "运行相关 UI 测试并截取笔具悬浮条与各笔具 Popover 模拟器截图目检验收"
+    ],
+    "passes": false
   }
 ]
