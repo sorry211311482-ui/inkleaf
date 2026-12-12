@@ -76,25 +76,15 @@ struct FloatingToolBar: View {
     }
     private let widthIDs = ["thin", "medium", "thick"]
     private let colorIDs = ["black", "blue", "red", "green", "orange"]
-    // MARK: - #168 PenWidthSpec Wiring Hook
-    // Wave 2 合入后端 #168 后可直接替换为 `PenWidthSpec.range(for: tools.kind)`。
     private var widthRange: ClosedRange<CGFloat> {
-        switch tools.kind {
-        case .marker:
-            return 6.0...28.0
-        case .brush:
-            return 0.5...10.0
-        case .pen, .ballpoint, .pencil:
-            return 0.5...8.0
-        }
+        PenWidthSpec.range(for: tools.kind)
     }
 
     private func widthBinding(slot: Int?) -> Binding<CGFloat> {
-        let range = widthRange
-        return Binding(
-            get: { min(max(current.width, range.lowerBound), range.upperBound) },
+        Binding(
+            get: { PenWidthSpec.clamped(current.width, for: tools.kind) },
             set: { rawValue in
-                let value = min(max(rawValue, range.lowerBound), range.upperBound)
+                let value = PenWidthSpec.clamped(rawValue, for: tools.kind)
                 if let slot {
                     if isMarker { settings.markerWidthSlots[slot] = value }
                     else if isPencil { settings.pencilWidthSlots[slot] = value }
@@ -507,11 +497,13 @@ struct FloatingToolBar: View {
     }
 
     private var quickWidthButtons: some View {
-        let selected = lastWidthSlot.flatMap { widths.indices.contains($0) && widths[$0] == current.width ? $0 : nil }
-            ?? widths.firstIndex(of: current.width)
+        let effectiveWidths = widths.map { PenWidthSpec.clamped($0, for: tools.kind) }
+        let selected = lastWidthSlot.flatMap {
+            effectiveWidths.indices.contains($0) && effectiveWidths[$0] == current.width ? $0 : nil
+        } ?? effectiveWidths.firstIndex(of: current.width)
         return HStack(spacing: 2) {
-            ForEach(widths.indices, id: \.self) { index in
-                let width = widths[index]
+            ForEach(effectiveWidths.indices, id: \.self) { index in
+                let width = effectiveWidths[index]
                 let isSelected = selected == index
                 let slotStyle = supportsStrokeStyles && settings.penStyleSlots.indices.contains(index)
                     ? settings.penStyleSlots[index]

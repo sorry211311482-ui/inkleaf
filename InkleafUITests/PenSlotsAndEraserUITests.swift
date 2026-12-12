@@ -57,7 +57,7 @@ final class PenSlotsAndEraserUITests: XCTestCase {
     func testMarkerHasDedicatedSlotsAndStraightLineSwitch() {
         let app = openEditor()
         app.buttons["tool.marker"].tap()
-        for (slot, width) in [("thin", "12 pt"), ("medium", "20 pt"), ("thick", "32 pt")] {
+        for (slot, width) in [("thin", "10 pt"), ("medium", "16 pt"), ("thick", "22 pt")] {
             let value = app.buttons["tool.quickWidth." + slot].value as? String
             XCTAssertTrue(value?.hasSuffix(width) == true)
         }
@@ -282,7 +282,7 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         // 4. 切到标准型铅笔 + 独立笔宽槽位 + Popover
         app.buttons["tool.pencil"].tap()
         XCTAssertTrue(app.buttons["tool.pencil"].isSelected)
-        for (slot, width) in [("thin", "1.5 pt"), ("medium", "3 pt"), ("thick", "5 pt")] {
+        for (slot, width) in [("thin", "1.6 pt"), ("medium", "3 pt"), ("thick", "5 pt")] {
             let value = app.buttons["tool.quickWidth." + slot].value as? String
             XCTAssertTrue(value?.hasSuffix(width) == true, "铅笔槽位 \(slot) 应为 \(width)，实际 \(value ?? "nil")")
         }
@@ -574,6 +574,8 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         let brushSlider = app.sliders["tool.slot.widthSlider"]
         XCTAssertTrue(brushSlider.waitForExistence(timeout: 3))
         brushSlider.adjust(toNormalizedSliderPosition: 1.0)
+        brushSlider.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: brushSlider.coordinate(withNormalizedOffset: CGVector(dx: 1.05, dy: 0.5)))
         let brushWidthLabel = app.staticTexts["tool.slot.widthValueLabel"]
         XCTAssertTrue(brushWidthLabel.waitForExistence(timeout: 2))
         XCTAssertEqual(brushWidthLabel.label, "1.50 mm", "画笔笔宽滑杆上限应收紧为 1.50 mm（10.0 pt）")
@@ -589,6 +591,8 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         let penSlider = app.sliders["tool.slot.widthSlider"]
         XCTAssertTrue(penSlider.waitForExistence(timeout: 3))
         penSlider.adjust(toNormalizedSliderPosition: 1.0)
+        penSlider.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: penSlider.coordinate(withNormalizedOffset: CGVector(dx: 1.05, dy: 0.5)))
         let penWidthLabel = app.staticTexts["tool.slot.widthValueLabel"]
         XCTAssertTrue(penWidthLabel.waitForExistence(timeout: 2))
         XCTAssertEqual(penWidthLabel.label, "1.20 mm", "钢笔笔宽滑杆上限应收紧为 1.20 mm（8.0 pt）")

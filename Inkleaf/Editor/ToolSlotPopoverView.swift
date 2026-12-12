@@ -176,20 +176,19 @@ struct ToolSlotPopoverView: View {
         return 284
     }
 
-    // MARK: - #168 PenWidthSpec Wiring Hook
-    // Wave 2 合入后端 #168 后可直接替换为 `PenWidthSpec.millimeters(for:kind:)` 与 `PenWidthSpec.step(for:)`。
     private var widthSliderStep: CGFloat {
         selectedPen == .marker ? 0.5 : 0.25
     }
 
     private func millimeterText(for ptWidth: CGFloat) -> String {
+        let clamped = selectedPen.map { PenWidthSpec.clamped(ptWidth, for: $0) } ?? ptWidth
+        let mm = PenWidthSpec.millimeterValue(for: clamped)
         if selectedPen == .marker {
-            let mm = max(1.0, (ptWidth * 0.25 * 10).rounded() / 10)
-            return String(format: "%.1f mm", mm)
+            let rounded = (mm * 10).rounded() / 10
+            return String(format: "%.1f mm", rounded)
         }
-        // 0.5...8.0 pt → 0.08 mm – 1.20 mm；画笔 0.5...10.0 pt → 0.08 mm – 1.50 mm
-        let mm = max(0.08, (ptWidth * 0.15 * 100).rounded() / 100)
-        return String(format: "%.2f mm", mm)
+        let rounded = (mm * 100).rounded() / 100
+        return String(format: "%.2f mm", rounded)
     }
 
     var body: some View {

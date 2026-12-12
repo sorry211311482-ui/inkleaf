@@ -1998,7 +1998,8 @@
       "为冷页懒加载增加输入屏障并区分空页与读取失败，将 EditorModel 防抖保存与脏页清理收归主 actor 按页版本校验，移除高频 delegate 同步 dataRepresentation() 编码",
       "外层 UIScrollView pan/pinch 排除 .pencil 且书写活跃期屏蔽两指误触撤销，补充光栅化可见性、冷页屏障与保存并发单元测试"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：InkleafTests 339/339（含 EditorModelTests、PenParametersAndStrokeTests、PenSlotsAndEraserTests 断墨/冷页屏障/保存并发单测）全部通过。"
   },
   {
     "id": 168,
@@ -2009,7 +2010,8 @@
       "新增 PenWidthSpec 收紧各笔种粗细上限（钢笔/圆珠笔 0.5...8.0 pt 即最高 1.2mm，画笔 0.5...10.0 pt 即最高 1.5mm，铅笔 0.5...8.0 pt，荧光笔 6.0...28.0 pt），并对历史持久化槽位平滑 clamp",
       "补充单元测试验证橡皮纯几何擦除正确性与性能、PenWidthSpec 范围与旧数据 clamp"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：InkleafTests 339/339、PenSlotsAndEraserUITests 12/12 与 FloatingToolBarUITests 3/3 全部通过；FloatingToolBar 与 ToolSlotPopoverView 已直连 PenWidthSpec 统一契约。"
   },
   {
     "id": 169,
@@ -2020,7 +2022,8 @@
       "重新绘制高精细度现代简约矢量图标：钢笔（精致开缝金属笔尖与肩线）、圆珠笔（利落圆锥滚珠头）、画笔（柔顺毛峰笔毫轮廓），统一应用于悬浮工具栏与笔具 Popover 三卡片",
       "保持全部既有 accessibilityIdentifier 兼容并更新截图验收"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserUITests 12/12（含 testPenVisuals169And170SliderCapsAndScreenshots）与 FloatingToolBarUITests 3/3 全部通过。"
   },
   {
     "id": 170,
@@ -2031,6 +2034,7 @@
       "同步工具栏与 Popover 笔宽滑杆上限与毫米显示为新 PenWidthSpec 范围（书写笔最高 1.2mm、画笔最高 1.5mm），告别 2.4mm 过大滑杆",
       "运行相关 UI 测试并截取笔具悬浮条与各笔具 Popover 模拟器截图目检验收"
     ],
-    "passes": false
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：FloatingToolBar 与 ToolSlotPopoverView 接入 PenWidthSpec 后，PenSlotsAndEraserUITests 12/12（验证画笔 1.50 mm / 钢笔 1.20 mm 上限与跨笔种共享槽位 clamp 选中态）与 FloatingToolBarUITests 3/3 全部通过。"
   }
 ]
