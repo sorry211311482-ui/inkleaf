@@ -300,7 +300,7 @@ struct PenPopoverView: View {
                 } label: {
                     VStack(spacing: 6) {
                         PenPopoverTypeIcon(kind: pen, isSelected: isSelected)
-                            .frame(width: 28, height: 28)
+                            .frame(width: 30, height: 30)
                         Text(pen.title)
                             .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? .white : .white.opacity(0.72))

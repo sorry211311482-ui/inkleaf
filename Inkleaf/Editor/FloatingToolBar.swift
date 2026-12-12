@@ -76,21 +76,33 @@ struct FloatingToolBar: View {
     }
     private let widthIDs = ["thin", "medium", "thick"]
     private let colorIDs = ["black", "blue", "red", "green", "orange"]
+    // MARK: - #168 PenWidthSpec Wiring Hook
+    // Wave 2 合入后端 #168 后可直接替换为 `PenWidthSpec.range(for: tools.kind)`。
     private var widthRange: ClosedRange<CGFloat> {
-        if isMarker { return 8...40 }
-        if isPencil { return 1...14 }
-        return 0.5...16
+        switch tools.kind {
+        case .marker:
+            return 6.0...28.0
+        case .brush:
+            return 0.5...10.0
+        case .pen, .ballpoint, .pencil:
+            return 0.5...8.0
+        }
     }
 
     private func widthBinding(slot: Int?) -> Binding<CGFloat> {
-        Binding(get: { current.width }, set: { value in
-            if let slot {
-                if isMarker { settings.markerWidthSlots[slot] = value }
-                else if isPencil { settings.pencilWidthSlots[slot] = value }
-                else { settings.penWidthSlots[slot] = value }
+        let range = widthRange
+        return Binding(
+            get: { min(max(current.width, range.lowerBound), range.upperBound) },
+            set: { rawValue in
+                let value = min(max(rawValue, range.lowerBound), range.upperBound)
+                if let slot {
+                    if isMarker { settings.markerWidthSlots[slot] = value }
+                    else if isPencil { settings.pencilWidthSlots[slot] = value }
+                    else { settings.penWidthSlots[slot] = value }
+                }
+                tools.update(width: value, for: tools.kind)
             }
-            tools.update(width: value, for: tools.kind)
-        })
+        )
     }
 
     private func colorBinding(slot: Int) -> Binding<Color> {
@@ -466,7 +478,7 @@ struct FloatingToolBar: View {
         return Button(action: action) {
             HStack(spacing: 3) {
                 PenNibIllustration(kind: displayKind, inkColor: penColor, isSelected: isSelected)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 21, height: 21)
                 if isSelected {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8.5, weight: .bold))
@@ -512,16 +524,16 @@ struct FloatingToolBar: View {
                 } label: {
                     ZStack {
                         if isSelected {
-                            Circle()
-                                .fill(isDark ? Color.white.opacity(0.16) : capsuleAccent.opacity(0.14))
+                            Capsule()
+                                .fill(isDark ? Color.white.opacity(0.16) : capsuleAccent.opacity(0.13))
                                 .overlay {
-                                    Circle()
+                                    Capsule()
                                         .strokeBorder(
-                                            isDark ? Color.white.opacity(0.32) : capsuleAccent.opacity(0.38),
-                                            lineWidth: 0.85
+                                            isDark ? Color.white.opacity(0.36) : capsuleAccent.opacity(0.45),
+                                            lineWidth: 0.9
                                         )
                                 }
-                                .frame(width: 27, height: 27)
+                                .frame(width: 28, height: 26)
                                 .matchedGeometryEffect(id: "quickWidthSelection", in: capsuleSelectionNamespace)
                         }
 
@@ -532,8 +544,8 @@ struct FloatingToolBar: View {
                             isSelected: isSelected
                         )
                     }
-                    .frame(width: 29, height: 31)
-                    .contentShape(Circle())
+                    .frame(width: 30, height: 30)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(["细笔粗", "中笔粗", "粗笔粗"][index])
@@ -542,6 +554,12 @@ struct FloatingToolBar: View {
                 .accessibilityIdentifier("tool.quickWidth.\(widthIDs[index])")
             }
         }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 1)
+        .background(
+            Capsule()
+                .fill(isDark ? Color.white.opacity(0.055) : Color.black.opacity(0.04))
+        )
         .animation(Self.toolbarSpring, value: selected)
         .animation(Self.toolbarSpring, value: tools.mode)
     }

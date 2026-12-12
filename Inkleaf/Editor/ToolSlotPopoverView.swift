@@ -42,30 +42,20 @@ struct PenNibIllustration: View {
             let strokeStyle = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
 
             switch kind {
-            case .ballpoint:
-                var barrel = Path()
-                barrel.move(to: pt(0.32, 0.94))
-                barrel.addLine(to: pt(0.32, 0.44))
-                barrel.addLine(to: pt(0.50, 0.10))
-                barrel.addLine(to: pt(0.68, 0.44))
-                barrel.addLine(to: pt(0.68, 0.94))
-                if isSelected {
-                    context.fill(barrel, with: .color(subtleBodyFill))
-                }
-
-                var tipFill = Path()
-                tipFill.move(to: pt(0.50, 0.10))
-                tipFill.addLine(to: pt(0.35, 0.39))
-                tipFill.addLine(to: pt(0.65, 0.39))
-                tipFill.closeSubpath()
-                context.fill(tipFill, with: .color(visibleTipColor))
-
-                context.stroke(barrel, with: .color(outlineColor), style: strokeStyle)
-
-                var collar = Path()
-                collar.move(to: pt(0.33, 0.42))
-                collar.addLine(to: pt(0.67, 0.42))
-                context.stroke(collar, with: .color(outlineColor), lineWidth: thinLine)
+            case .pen, .ballpoint, .brush:
+                let palette = WritingPenVectorRenderer.Palette(
+                    outline: outlineColor,
+                    primaryFill: isDark
+                        ? Color.white.opacity(isSelected ? 0.24 : 0.12)
+                        : Color.black.opacity(isSelected ? 0.10 : 0.05),
+                    secondaryFill: isDark
+                        ? Color.white.opacity(isSelected ? 0.12 : 0.06)
+                        : Color.black.opacity(isSelected ? 0.05 : 0.025),
+                    accent: visibleTipColor,
+                    highlight: isDark ? Color.white.opacity(0.55) : Color.white.opacity(0.75),
+                    isSelected: isSelected
+                )
+                WritingPenVectorRenderer.draw(kind: kind, in: &context, side: side, palette: palette)
 
             case .pencil:
                 var shaft = Path()
@@ -108,39 +98,6 @@ struct PenNibIllustration: View {
                 scallop.addLine(to: pt(0.69, 0.48))
                 context.stroke(scallop, with: .color(outlineColor), lineWidth: thinLine)
 
-            case .pen:
-                var collar = Path()
-                collar.move(to: pt(0.35, 0.94))
-                collar.addLine(to: pt(0.35, 0.72))
-                collar.addLine(to: pt(0.65, 0.72))
-                collar.addLine(to: pt(0.65, 0.94))
-                if isSelected {
-                    context.fill(collar, with: .color(visibleTipColor))
-                }
-                context.stroke(collar, with: .color(outlineColor), style: strokeStyle)
-
-                var nib = Path()
-                nib.move(to: pt(0.35, 0.72))
-                nib.addLine(to: pt(0.20, 0.46))
-                nib.addLine(to: pt(0.50, 0.08))
-                nib.addLine(to: pt(0.80, 0.46))
-                nib.addLine(to: pt(0.65, 0.72))
-                nib.closeSubpath()
-                if isSelected {
-                    context.fill(nib, with: .color(isDark ? .white.opacity(0.18) : .black.opacity(0.08)))
-                }
-                context.stroke(nib, with: .color(outlineColor), style: strokeStyle)
-
-                var slit = Path()
-                slit.move(to: pt(0.50, 0.09))
-                slit.addLine(to: pt(0.50, 0.44))
-                context.stroke(slit, with: .color(outlineColor), lineWidth: thinLine)
-
-                let holeR = side * 0.065
-                let hole = CGRect(x: 0.50 * side - holeR, y: 0.48 * side - holeR, width: holeR * 2, height: holeR * 2)
-                context.fill(Path(ellipseIn: hole), with: .color(visibleTipColor))
-                context.stroke(Path(ellipseIn: hole), with: .color(outlineColor), lineWidth: thinLine)
-
             case .marker:
                 var chisel = Path()
                 chisel.move(to: pt(0.33, 0.45))
@@ -160,33 +117,6 @@ struct PenNibIllustration: View {
                     context.fill(body, with: .color(inkColor.opacity(0.30)))
                 }
                 context.stroke(body, with: .color(outlineColor), style: strokeStyle)
-
-            case .brush:
-                var tuft = Path()
-                tuft.move(to: pt(0.50, 0.08))
-                tuft.addQuadCurve(to: pt(0.33, 0.48), control: pt(0.25, 0.28))
-                tuft.addLine(to: pt(0.67, 0.48))
-                tuft.addQuadCurve(to: pt(0.50, 0.08), control: pt(0.75, 0.28))
-                tuft.closeSubpath()
-                context.fill(tuft, with: .color(visibleTipColor))
-                context.stroke(tuft, with: .color(outlineColor), style: strokeStyle)
-
-                var ferrule = Path()
-                ferrule.addRect(CGRect(x: 0.34 * side, y: 0.48 * side, width: 0.32 * side, height: 0.14 * side))
-                if isSelected {
-                    context.fill(ferrule, with: .color(isDark ? .white.opacity(0.22) : .black.opacity(0.10)))
-                }
-                context.stroke(ferrule, with: .color(outlineColor), style: strokeStyle)
-
-                var handle = Path()
-                handle.move(to: pt(0.35, 0.62))
-                handle.addLine(to: pt(0.38, 0.94))
-                handle.addLine(to: pt(0.62, 0.94))
-                handle.addLine(to: pt(0.65, 0.62))
-                if isSelected {
-                    context.fill(handle, with: .color(subtleBodyFill))
-                }
-                context.stroke(handle, with: .color(outlineColor), style: strokeStyle)
             }
         }
         .accessibilityHidden(true)
@@ -246,14 +176,20 @@ struct ToolSlotPopoverView: View {
         return 284
     }
 
+    // MARK: - #168 PenWidthSpec Wiring Hook
+    // Wave 2 合入后端 #168 后可直接替换为 `PenWidthSpec.millimeters(for:kind:)` 与 `PenWidthSpec.step(for:)`。
+    private var widthSliderStep: CGFloat {
+        selectedPen == .marker ? 0.5 : 0.25
+    }
+
     private func millimeterText(for ptWidth: CGFloat) -> String {
-        let mm: CGFloat
         if selectedPen == .marker {
-            mm = max(1.0, (ptWidth * 0.25 * 10).rounded() / 10)
-        } else {
-            mm = max(0.1, (ptWidth * 0.15 * 10).rounded() / 10)
+            let mm = max(1.0, (ptWidth * 0.25 * 10).rounded() / 10)
+            return String(format: "%.1f mm", mm)
         }
-        return String(format: "%.1f mm", mm)
+        // 0.5...8.0 pt → 0.08 mm – 1.20 mm；画笔 0.5...10.0 pt → 0.08 mm – 1.50 mm
+        let mm = max(0.08, (ptWidth * 0.15 * 100).rounded() / 100)
+        return String(format: "%.2f mm", mm)
     }
 
     var body: some View {
@@ -363,15 +299,17 @@ struct ToolSlotPopoverView: View {
                             .padding(.top, 2)
                     }
 
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         Text(millimeterText(for: width.wrappedValue))
                             .font(.system(size: 13, weight: .medium).monospacedDigit())
                             .foregroundStyle(primaryText.opacity(0.88))
-                            .frame(width: 52, alignment: .leading)
+                            .frame(width: 58, alignment: .leading)
+                            .accessibilityIdentifier("tool.slot.widthValueLabel")
 
-                        Slider(value: width, in: range, step: 0.5)
+                        Slider(value: width, in: range, step: widthSliderStep)
                             .tint(isDark ? .white : accentColor)
                             .accessibilityLabel("笔粗")
+                            .accessibilityValue(millimeterText(for: width.wrappedValue))
                             .accessibilityIdentifier("tool.slot.widthSlider")
                     }
                     .padding(.top, strokeStyle == nil ? 6 : 0)
@@ -456,11 +394,26 @@ struct StrokeStylePreviewGlyph: View {
                 case .solid:
                     context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 case .dashed:
-                    context.stroke(path, with: .color(color),
-                                   style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [4, 3.2]))
+                    let dashLen = max(3.2, lineWidth * 1.6)
+                    let gapLen = max(3.0, lineWidth * 1.4)
+                    context.stroke(
+                        path,
+                        with: .color(color),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [dashLen, gapLen])
+                    )
                 case .dotted:
-                    context.stroke(path, with: .color(color),
-                                   style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [0.6, 3.8]))
+                    let dotRadius = max(0.85, min(lineWidth * 0.52, 1.8))
+                    let spacing = max(dotRadius * 3.1, 3.8)
+                    let startX = dotRadius + 1.5
+                    let endX = size.width - dotRadius - 1.5
+                    let span = max(0, endX - startX)
+                    let count = max(3, Int((span / spacing).rounded()) + 1)
+                    for idx in 0..<count {
+                        let t = count > 1 ? CGFloat(idx) / CGFloat(count - 1) : 0.5
+                        let cx = startX + span * t
+                        let rect = CGRect(x: cx - dotRadius, y: y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
+                        context.fill(Path(ellipseIn: rect), with: .color(color))
+                    }
                 }
             }
         }

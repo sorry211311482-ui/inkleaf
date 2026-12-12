@@ -532,4 +532,79 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.eraserOptionsMenu"].waitForExistence(timeout: 3))
         saveToolbarV2Screenshot(named: "06_dark_eraser_toolbar")
     }
+
+    // MARK: - #169 & #170 新三档笔线图标、新三支笔矢量图标、新 S 型笔迹预览曲线与收紧后的笔宽上限
+
+    private func savePenVisualsScreenshot(named name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let dir = URL(fileURLWithPath: "/tmp/inkleaf_169_170_screenshots")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? shot.pngRepresentation.write(to: dir.appendingPathComponent("\(name).png"))
+    }
+
+    func testPenVisuals169And170SliderCapsAndScreenshots() {
+        let app = openEditor()
+        savePenVisualsScreenshot(named: "01_light_floating_toolbar_fountain")
+
+        // 1. 钢笔 Popover（新 S 型曲线 + 新三支笔卡片）
+        app.buttons["tool.pen"].tap()
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.pen"].waitForExistence(timeout: 3))
+        savePenVisualsScreenshot(named: "02_popover_fountain_pen_scurve")
+
+        // 2. 圆珠笔 Popover
+        app.buttons["penPopover.type.ballpoint"].tap()
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.ballpoint"].waitForExistence(timeout: 3))
+        savePenVisualsScreenshot(named: "03_popover_ballpoint_scurve")
+
+        // 3. 画笔 Popover
+        app.buttons["penPopover.type.brush"].tap()
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.brush"].waitForExistence(timeout: 3))
+        savePenVisualsScreenshot(named: "04_popover_brush_scurve")
+        app.buttons["penPopover.close"].tap()
+        savePenVisualsScreenshot(named: "05_light_floating_toolbar_brush")
+
+        // 4. 画笔笔宽上限验证（0.5...10.0 pt → 1.50 mm）
+        let mediumSlot = app.buttons["tool.quickWidth.medium"]
+        if !mediumSlot.isSelected { mediumSlot.tap() }
+        mediumSlot.tap()
+        let brushSlider = app.sliders["tool.slot.widthSlider"]
+        XCTAssertTrue(brushSlider.waitForExistence(timeout: 3))
+        brushSlider.adjust(toNormalizedSliderPosition: 1.0)
+        let brushWidthLabel = app.staticTexts["tool.slot.widthValueLabel"]
+        XCTAssertTrue(brushWidthLabel.waitForExistence(timeout: 2))
+        XCTAssertEqual(brushWidthLabel.label, "1.50 mm", "画笔笔宽滑杆上限应收紧为 1.50 mm（10.0 pt）")
+        savePenVisualsScreenshot(named: "06_width_slider_brush_cap_150mm")
+        app.buttons["完成"].tap()
+
+        // 5. 切回钢笔验证笔宽上限（0.5...8.0 pt → 1.20 mm）
+        app.buttons["tool.pen"].tap()
+        app.buttons["penPopover.type.pen"].tap()
+        app.buttons["penPopover.close"].tap()
+        if !mediumSlot.isSelected { mediumSlot.tap() }
+        mediumSlot.tap()
+        let penSlider = app.sliders["tool.slot.widthSlider"]
+        XCTAssertTrue(penSlider.waitForExistence(timeout: 3))
+        penSlider.adjust(toNormalizedSliderPosition: 1.0)
+        let penWidthLabel = app.staticTexts["tool.slot.widthValueLabel"]
+        XCTAssertTrue(penWidthLabel.waitForExistence(timeout: 2))
+        XCTAssertEqual(penWidthLabel.label, "1.20 mm", "钢笔笔宽滑杆上限应收紧为 1.20 mm（8.0 pt）")
+        savePenVisualsScreenshot(named: "07_width_slider_pen_cap_120mm")
+        app.buttons["完成"].tap()
+
+        // 6. 标准型铅笔悬浮条与 Popover（新水平石墨条 + 新有机微粒 S 曲线）
+        app.buttons["tool.pencil"].tap()
+        savePenVisualsScreenshot(named: "08_light_floating_toolbar_pencil")
+        app.buttons["tool.pencil"].tap()
+        XCTAssertTrue(app.otherElements["penPopover.previewCurve.pencil"].waitForExistence(timeout: 3))
+        savePenVisualsScreenshot(named: "09_popover_pencil_scurve")
+        app.buttons["penPopover.close"].tap()
+
+        // 7. 荧光笔悬浮条（3 档比例克制实心圆点）
+        app.buttons["tool.marker"].tap()
+        savePenVisualsScreenshot(named: "10_light_floating_toolbar_marker")
+    }
 }
