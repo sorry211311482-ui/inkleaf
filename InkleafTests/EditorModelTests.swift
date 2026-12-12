@@ -385,6 +385,81 @@ final class EditorModelTests: XCTestCase {
 
     // MARK: 保存
 
+    @MainActor
+    func testColdPageRejectsEditsUntilItsOriginalDrawingLoads() async throws {
+        let store = makeStore()
+        let pages = (0..<4).map { _ in Page(template: .blank) }
+        try store.save(NotebookDocument(id: notebook.id, name: notebook.name, pages: pages))
+        let cold = pages[3].id
+        try store.saveDrawing(PKDrawing(strokes: [makeStroke(), makeStroke()]), pageID: cold)
+        let originalBytes = try Data(contentsOf: store.drawingURL(pageID: cold))
+        let model = makeModel(loadDrawings: false)
+        model.ensureDrawingLoadedAsync(cold)
+        XCTAssertFalse(model.isDrawingLoaded(cold))
+        model.updateDrawing(PKDrawing(strokes: [makeStroke()]), pageID: cold)
+        model.saveNow()
+        XCTAssertFalse(model.isDirty)
+        XCTAssertEqual(try Data(contentsOf: store.drawingURL(pageID: cold)), originalBytes)
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !model.isDrawingLoaded(cold), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(model.isDrawingLoaded(cold))
+        XCTAssertEqual(model.drawing(for: cold).strokes.count, 2)
+        XCTAssertFalse(model.isDirty)
+    }
+
+    @MainActor
+    func testDrawingReadFailureKeepsOriginalFileAndBlocksEdits() throws {
+        let store = makeStore()
+        let model = makeModel()
+        let page = try XCTUnwrap(model.pages.first?.id)
+        try store.saveDrawing(PKDrawing(), pageID: page)
+        let corrupt = Data("invalid PencilKit data".utf8)
+        try corrupt.write(to: store.drawingURL(pageID: page))
+
+        let reopen = makeModel()
+        XCTAssertFalse(reopen.isDrawingLoaded(page))
+        XCTAssertNotNil(reopen.lastError)
+        reopen.updateDrawing(PKDrawing(strokes: [makeStroke()]), pageID: page)
+        reopen.clearPageInk(page)
+        reopen.saveNow()
+        XCTAssertEqual(try Data(contentsOf: store.drawingURL(pageID: page)), corrupt)
+        XCTAssertNotNil(reopen.lastError)
+        XCTAssertFalse(reopen.isDirty)
+    }
+
+    @MainActor
+    func testOlderAutosaveKeepsNewDrawingDirtyUntilItsVersionIsSaved() async throws {
+        let store = makeStore()
+        let oldWriteStarted = expectation(description: "The older snapshot reached disk I/O")
+        let unblockWrite = DispatchSemaphore(value: 0)
+        let model = EditorModel(notebook: notebook, store: store) { store, drawing, id in
+            if drawing.strokes.count == 1 {
+                oldWriteStarted.fulfill()
+                _ = unblockWrite.wait(timeout: .now() + 3)
+            }
+            return try store.saveDrawing(drawing, pageID: id)
+        }
+        let page = try XCTUnwrap(model.pages.first?.id)
+        let olderDrawing = PKDrawing(strokes: [makeStroke()])
+        let newerDrawing = PKDrawing(strokes: olderDrawing.strokes + [makeStroke()])
+        model.updateDrawing(olderDrawing, pageID: page)
+        let autosave = Task { await model.savePendingChanges() }
+        await fulfillment(of: [oldWriteStarted], timeout: 2)
+        model.updateDrawing(newerDrawing, pageID: page)
+        unblockWrite.signal()
+        await autosave.value
+
+        XCTAssertTrue(model.isDirty)
+        XCTAssertEqual(store.loadDrawing(pageID: page).strokes.count, 1)
+        XCTAssertEqual(model.drawing(for: page).strokes.count, 2)
+        model.saveNow()
+        XCTAssertFalse(model.isDirty)
+        XCTAssertEqual(store.loadDrawing(pageID: page).strokes.count, 2)
+    }
+
     func testSaveNowWritesDocumentAndDrawings() {
         let model = makeModel()
         let pageID = model.pages[0].id
@@ -599,7 +674,7 @@ final class EditorModelTests: XCTestCase {
 
         let reloaded = DrawingToolState(defaults: suite)
         XCTAssertEqual(reloaded.settings(for: .pen).width, 6, "钢笔粗细应保留")
-        XCTAssertEqual(reloaded.settings(for: .marker).width, 18, "荧光笔粗细互不影响")
+        XCTAssertEqual(reloaded.settings(for: .marker).width, 16, "荧光笔粗细互不影响")
 
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(reloaded.settings(for: .pen).color).getRed(&r, green: &g, blue: &b, alpha: &a)

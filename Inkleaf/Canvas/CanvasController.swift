@@ -403,13 +403,16 @@ final class AppSettings {
                   saved.count == fallback.count else { return fallback }
             return saved
         }
-        penWidthSlots = slots("penWidthSlots", fallback: [2, 5, 9])
+        func widthSlots(_ key: String, kind: PenKind) -> [CGFloat] {
+            slots(key, fallback: PenWidthSpec.presets(for: kind)).map { PenWidthSpec.clamped($0, for: kind) }
+        }
+        penWidthSlots = widthSlots("penWidthSlots", kind: DrawingToolState.storedWritingPen(in: defaults))
         penStyleSlots = slots("penStyleSlots", fallback: [.solid, .solid, .solid])
-        markerWidthSlots = slots("markerWidthSlots", fallback: [12, 20, 32])
+        markerWidthSlots = widthSlots("markerWidthSlots", kind: .marker)
         let penColors: [Color] = [.black, .blue, .red, .green, .orange]
         penColorSlots = slots("penColorSlots", fallback: penColors.compactMap { RecentInkColor(color: $0) })
         markerColorSlots = slots("markerColorSlots", fallback: Self.markerPalette.compactMap { RecentInkColor(color: $0.1) })
-        pencilWidthSlots = slots("pencilWidthSlots", fallback: [1.5, 3, 5])
+        pencilWidthSlots = widthSlots("pencilWidthSlots", kind: .pencil)
         pencilColorSlots = slots("pencilColorSlots", fallback: Self.pencilPalette.compactMap { RecentInkColor(color: $0.1) })
         toolbarShortcutExperimentalEnabled =
             defaults.object(forKey: "settings.toolbarShortcutExperimentalEnabled") as? Bool ?? false
@@ -425,8 +428,8 @@ final class AppSettings {
         lassoFilterImages = defaults.object(forKey: "settings.lassoFilterImages") as? Bool ?? true
         highlighterStraightLine = defaults.object(forKey: "settings.highlighterStraightLineManual") as? Bool ?? false
         eraserAutoDeselect = defaults.bool(forKey: "settings.eraserAutoDeselect")
-        favoritePens = defaults.data(forKey: Key.favoritePens)
-            .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []
+        favoritePens = (defaults.data(forKey: Key.favoritePens)
+            .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []).map { $0.clampedWidth() }
         if defaults.object(forKey: Key.fingerDrawing) == nil {
             fingerDrawingEnabled = RuntimeEnvironment.isSimulator
         } else {

@@ -1,5 +1,34 @@
 import Foundation
 
+/// Shared width limits and presets for the editor and its tool controls.
+public enum PenWidthSpec {
+    public static func range(for kind: PenKind) -> ClosedRange<CGFloat> {
+        switch kind {
+        case .pen, .ballpoint, .pencil: return 0.5...8
+        case .brush: return 0.5...10
+        case .marker: return 6...28
+        }
+    }
+
+    public static func presets(for kind: PenKind) -> [CGFloat] {
+        switch kind {
+        case .pen, .ballpoint: return [1.8, 3.2, 5.2]
+        case .brush: return [2.2, 4.2, 7]
+        case .pencil: return [1.6, 3, 5]
+        case .marker: return [10, 16, 22]
+        }
+    }
+
+    public static func clamped(_ width: CGFloat, for kind: PenKind) -> CGFloat {
+        let limits = range(for: kind)
+        return width.isNaN ? presets(for: kind)[1] : min(limits.upperBound, max(limits.lowerBound, width))
+    }
+
+    public static func millimeterValue(for width: CGFloat) -> Double {
+        Double(width) * 0.15
+    }
+}
+
 /// 单支笔的高级参数模型（Feature #148）。
 ///
 /// 五种笔具共享同一个 `Codable, Equatable` 结构，但每种笔只使用与自己相关的字段：

@@ -5,7 +5,7 @@ import PencilKit
 // MARK: - 工具状态
 
 /// 书写时可用的画笔种类。
-enum PenKind: String, CaseIterable, Codable, Identifiable {
+public enum PenKind: String, CaseIterable, Codable, Identifiable {
     case pen
     case ballpoint
     case brush
@@ -22,7 +22,7 @@ enum PenKind: String, CaseIterable, Codable, Identifiable {
     /// 是否属于共享书写槽位的笔族。
     var isWritingFamily: Bool { Self.writingFamilyCases.contains(self) }
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
     var title: String {
         switch self {
@@ -78,28 +78,22 @@ struct PenSettings: Equatable {
     }
 
     static let defaults: [PenKind: PenSettings] = [
-        .pen: PenSettings(color: .black, width: 3),
-        .ballpoint: PenSettings(color: .black, width: 2),
-        .pencil: PenSettings(color: .init(white: 0.25), width: 4),
-        .brush: PenSettings(color: .black, width: 6),
-        .marker: PenSettings(color: AppSettings.markerPalette[0].1, width: 18)
+        .pen: PenSettings(color: .black, width: PenWidthSpec.presets(for: .pen)[1]),
+        .ballpoint: PenSettings(color: .black, width: PenWidthSpec.presets(for: .ballpoint)[1]),
+        .pencil: PenSettings(color: .init(white: 0.25), width: PenWidthSpec.presets(for: .pencil)[1]),
+        .brush: PenSettings(color: .black, width: PenWidthSpec.presets(for: .brush)[1]),
+        .marker: PenSettings(color: AppSettings.markerPalette[0].1, width: PenWidthSpec.presets(for: .marker)[1])
     ]
 
     static func presetWidths(for kind: PenKind) -> [CGFloat] {
-        switch kind {
-        case .brush: return [3, 6, 12]
-        case .pen: return [1.5, 3, 6]
-        case .ballpoint: return [1, 2, 4]
-        case .pencil: return [2, 4, 8]
-        case .marker: return [10, 18, 28]
-        }
+        PenWidthSpec.presets(for: kind)
     }
 }
 
 struct FavoritePen: Codable, Identifiable {
     let id: UUID
     let kind: PenKind
-    let width: CGFloat
+    private(set) var width: CGFloat
     private let red: Float
     private let green: Float
     private let blue: Float
@@ -108,7 +102,7 @@ struct FavoritePen: Codable, Identifiable {
     init(kind: PenKind, width: CGFloat, color: Color.Resolved) {
         id = UUID()
         self.kind = kind
-        self.width = width
+        self.width = PenWidthSpec.clamped(width, for: kind)
         red = color.linearRed
         green = color.linearGreen
         blue = color.linearBlue
@@ -119,6 +113,12 @@ struct FavoritePen: Codable, Identifiable {
         if red == 0, green == 0, blue == 0, opacity == 1 { return .black }
         return Color(.sRGBLinear, red: Double(red), green: Double(green), blue: Double(blue),
                      opacity: Double(opacity))
+    }
+
+    func clampedWidth() -> Self {
+        var favorite = self
+        favorite.width = PenWidthSpec.clamped(width, for: kind)
+        return favorite
     }
 
     func hasSameSettings(as other: FavoritePen) -> Bool {
@@ -195,9 +195,13 @@ final class DrawingToolState {
         }
         loadSettings()
         loadParameters()
-        let writingRaw = defaults.string(forKey: Self.lastWritingPenKey) ?? ""
-        lastSelectedWritingPen = PenKind(rawValue: writingRaw)
-            .flatMap { PenKind.writingFamilyCases.contains($0) ? $0 : nil } ?? .pen
+        lastSelectedWritingPen = Self.storedWritingPen(in: defaults)
+    }
+
+    static func storedWritingPen(in defaults: UserDefaults) -> PenKind {
+        let raw = defaults.string(forKey: lastWritingPenKey) ?? ""
+        guard let kind = PenKind(rawValue: raw), kind.isWritingFamily else { return .pen }
+        return kind
     }
 
     /// 读取某支笔当前的高级参数（缺省时回落到该笔种默认值）。
@@ -231,7 +235,7 @@ final class DrawingToolState {
 
     func update(width: CGFloat, for kind: PenKind) {
         var current = settings(for: kind)
-        current.width = width
+        current.width = PenWidthSpec.clamped(width, for: kind)
         settings[kind] = current
         persistSettings()
     }
@@ -270,7 +274,7 @@ final class DrawingToolState {
             else { continue }
             settings[kind] = PenSettings(
                 color: Color(.sRGB, red: r, green: g, blue: b, opacity: a),
-                width: w
+                width: PenWidthSpec.clamped(w, for: kind)
             )
         }
     }
@@ -367,6 +371,8 @@ final class CanvasViewport {
     var isHandlingZoom: Bool {
         isPinching || scrollView?.isZooming == true || scrollView?.isZoomBouncing == true
     }
+
+    var hasPendingInk: Bool { pages.allObjects.contains { $0.hasPendingInk } }
 
     var maximumBackingZoom: CGFloat { max(1, scrollView?.zoomScale ?? 1) }
 
@@ -606,100 +612,199 @@ struct PageEraser: Equatable {
     let width: CGFloat
 
     func apply(to drawing: PKDrawing, from start: CGPoint, to end: CGPoint) -> PKDrawing? {
-        let area = footprint(from: start, to: end)
-        let areaBounds = area.boundingBoxOfPath
-        var changed = false
-        var strokes: [PKStroke] = []
-        for stroke in drawing.strokes {
-            guard areaBounds.intersects(stroke.renderBounds),
-                  mode != .highlighterOnly || stroke.ink.inkType == .marker else {
-                strokes.append(stroke)
-                continue
-            }
-            let replacement: [PKStroke]?
-            if #available(iOS 27.0, *) {
-                replacement = eraseWithPencilKit(stroke, from: start, to: end, in: area)
-            } else {
-                replacement = eraseWithMask(stroke, in: area)
-            }
-            if let replacement {
-                changed = true
-                strokes.append(contentsOf: replacement)
-            } else {
-                strokes.append(stroke)
-            }
-        }
-        guard changed else { return nil }
-        var updated = drawing
-        updated.strokes = strokes
-        return updated
+        var drag = Drag(drawing)
+        return drag.apply(self, from: start, to: end)
     }
 
-    private func footprint(from start: CGPoint, to end: CGPoint) -> CGPath {
-        if start == end {
-            return CGPath(ellipseIn: CGRect(x: start.x - width / 2, y: start.y - width / 2,
-                                           width: width, height: width), transform: nil)
+    /// Reuse page-space bounds throughout a drag. Only changed strokes need new bounds.
+    struct Drag {
+        private var drawing: PKDrawing
+        private var strokes: [BoundedStroke]
+
+        init(_ drawing: PKDrawing) {
+            self.drawing = drawing
+            self.strokes = drawing.strokes.map(BoundedStroke.init)
         }
-        let line = CGMutablePath()
-        line.move(to: start)
-        line.addLine(to: end)
-        return line.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 1)
+
+        mutating func apply(_ eraser: PageEraser, from start: CGPoint, to end: CGPoint) -> PKDrawing? {
+            let capsule = Capsule(start: start, end: end, radius: eraser.width / 2)
+            var updated: [BoundedStroke] = []
+            var unchangedStart = 0
+            for (index, entry) in strokes.enumerated() {
+                guard capsule.bounds.intersects(entry.bounds),
+                      eraser.mode != .highlighterOnly || entry.stroke.ink.inkType == .marker,
+                      let pieces = eraser.erase(entry.stroke, with: capsule) else { continue }
+                updated.append(contentsOf: strokes[unchangedStart..<index])
+                updated.append(contentsOf: pieces.map(BoundedStroke.init))
+                unchangedStart = index + 1
+            }
+            guard unchangedStart > 0 else { return nil }
+            updated.append(contentsOf: strokes[unchangedStart...])
+            strokes = updated
+            drawing.strokes = strokes.map(\.stroke)
+            return drawing
+        }
     }
 
-    @available(iOS 27.0, *)
-    private func eraseWithPencilKit(_ stroke: PKStroke, from start: CGPoint, to end: CGPoint,
-                                    in area: CGPath) -> [PKStroke]? {
-        // Give PencilKit a path that covers the area, then clip it to the exact cursor footprint.
-        let points = [start, end].enumerated().map { index, point in
-            PKStrokePoint(location: point, timeOffset: Double(index) * 0.01,
-                          size: CGSize(width: width * 2, height: width * 2),
-                          opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+    private struct BoundedStroke {
+        let stroke: PKStroke
+        let bounds: CGRect
+
+        init(_ stroke: PKStroke) {
+            self.stroke = stroke
+            self.bounds = stroke.renderBounds
         }
-        let path = PKStrokePath(controlPoints: points, creationDate: Date())
-        let original = PKDrawing(strokes: [stroke])
-        let remaining = original.erasingPath(path, mask: UIBezierPath(cgPath: area)).strokes
-        // The new drawing itself has a different identity even if it contains the same ink.
-        if remaining.count == 1, let unchanged = remaining.first,
-           unchanged.id == stroke.id, unchanged.mask?.cgPath == stroke.mask?.cgPath {
-            return nil
-        }
-        return mode == .partial ? remaining : []
     }
 
-    // On iPadOS 17–26, clip the same footprint out of PencilKit's pre-transform stroke mask.
-    func eraseWithMask(_ stroke: PKStroke, in area: CGPath) -> [PKStroke]? {
-        let region = stroke.renderBounds.intersection(area.boundingBoxOfPath).integral
-        guard !region.isEmpty else { return nil }
-        // A stroke's renderBounds can encompass a lot of blank paper. Check the actual ink
-        // in the small candidate region before deleting a whole stroke or adding a mask.
-        let image = PKDrawing(strokes: [stroke]).literalImage(from: region, scale: 1)
-        let rgba = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let ink = image.cgImage,
-              let context = CGContext(data: nil, width: ink.width, height: ink.height,
-                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: rgba),
-              let buffer = context.data else { return nil }
-        var toBitmap = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: -region.minX, ty: region.maxY)
-        guard let bitmapArea = area.copy(using: &toBitmap) else { return nil }
-        context.addPath(bitmapArea)
-        context.clip()
-        context.draw(ink, in: CGRect(origin: .zero, size: region.size))
-        let pixels = buffer.bindMemory(to: UInt8.self, capacity: context.bytesPerRow * context.height)
-        let hitsInk = (0..<context.height).contains { row in
-            let rowStart = row * context.bytesPerRow
-            return (0..<context.width).contains { pixels[rowStart + $0 * 4 + 3] > 0 }
-        }
-        guard hitsInk else { return nil }
-        guard mode == .partial else { return [] }
+    private func erase(_ stroke: PKStroke, with capsule: Capsule) -> [PKStroke]? {
+        let path = stroke.path
+        guard let first = path.first else { return nil }
+        let transform = stroke.transform
+        let scale = max(hypot(transform.a, transform.b), hypot(transform.c, transform.d)) / 2
+        let end = CGFloat(path.count - 1)
+        let visibleRanges = stroke.mask == nil ? [CGFloat.zero...end] : stroke.maskedPathRanges
+        var hits: [ClosedRange<CGFloat>] = []
 
-        var inverse = stroke.transform.inverted()
-        let renderBounds = CGPath(rect: stroke.renderBounds, transform: nil)
-        guard let cut = area.copy(using: &inverse),
-              let mask = stroke.mask?.cgPath ?? renderBounds.copy(using: &inverse) else { return nil }
-        return mask.subtracting(cut).componentsSeparated().compactMap { component in
-            let result = PKStroke(ink: stroke.ink, path: stroke.path, transform: stroke.transform,
-                                  mask: UIBezierPath(cgPath: component), randomSeed: stroke.randomSeed)
-            return result.renderBounds.isEmpty ? nil : result
+        for range in visibleRanges {
+            var lower = range.lowerBound
+            var point = lower == 0 ? first : path.interpolatedPoint(at: lower)
+            if lower == range.upperBound {
+                let location = point.location.applying(transform)
+                if capsule.interval(from: location, to: location, extraRadius: max(point.size.width, point.size.height) * scale) != nil {
+                    if mode != .partial || path.count == 1 { return [] }
+                    hits.append(lower...lower)
+                }
+            }
+            while lower < range.upperBound {
+                // Sample the rendered spline between control indices, including tight turns.
+                let upper = min(range.upperBound, lower + 0.5)
+                let next = path.interpolatedPoint(at: upper)
+                let radius = max(point.size.width, point.size.height, next.size.width, next.size.height) * scale
+                if let interval = capsule.interval(from: point.location.applying(transform),
+                                                   to: next.location.applying(transform),
+                                                   extraRadius: radius) {
+                    if mode != .partial { return [] }
+                    let span = upper - lower
+                    let cut = (lower + interval.lowerBound * span)...(lower + interval.upperBound * span)
+                    if cut.upperBound - cut.lowerBound > 0.00001 {
+                        if let last = hits.last, cut.lowerBound <= last.upperBound {
+                            hits[hits.count - 1] = last.lowerBound...max(last.upperBound, cut.upperBound)
+                        } else {
+                            hits.append(cut)
+                        }
+                    }
+                }
+                lower = upper
+                point = next
+            }
+        }
+        guard !hits.isEmpty else { return nil }
+
+        var pieces: [PKStroke] = []
+        var position: CGFloat = 0
+        for cut in hits {
+            if cut.lowerBound > position {
+                pieces.append(piece(of: stroke, range: position...cut.lowerBound))
+            }
+            position = cut.upperBound
+        }
+        if position < end { pieces.append(piece(of: stroke, range: position...end)) }
+        return pieces
+    }
+
+    private func piece(of stroke: PKStroke, range: ClosedRange<CGFloat>) -> PKStroke {
+        let path = stroke.path
+        var points = [path.interpolatedPoint(at: range.lowerBound)]
+        let firstInterior = Int(range.lowerBound.rounded(.down)) + 1
+        let lastInterior = Int(range.upperBound.rounded(.up)) - 1
+        if firstInterior <= lastInterior {
+            points.append(contentsOf: path[firstInterior...lastInterior])
+        }
+        points.append(path.interpolatedPoint(at: range.upperBound))
+        var piece = PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: path.creationDate),
+                             transform: stroke.transform, mask: stroke.mask, randomSeed: stroke.randomSeed)
+        if #available(iOS 27.0, *) { piece.renderGroupID = stroke.renderGroupID }
+        return piece
+    }
+
+    private struct Capsule {
+        let start: CGPoint
+        let end: CGPoint
+        let radius: CGFloat
+        let bounds: CGRect
+        private let direction: CGVector
+        private let length: CGFloat
+
+        init(start: CGPoint, end: CGPoint, radius: CGFloat) {
+            self.start = start
+            self.end = end
+            self.radius = radius
+            let dx = end.x - start.x
+            let dy = end.y - start.y
+            length = hypot(dx, dy)
+            direction = length > 0 ? CGVector(dx: dx / length, dy: dy / length) : .zero
+            bounds = CGRect(x: min(start.x, end.x) - radius, y: min(start.y, end.y) - radius,
+                            width: abs(dx) + 2 * radius, height: abs(dy) + 2 * radius)
+        }
+
+        func interval(from a: CGPoint, to b: CGPoint, extraRadius: CGFloat) -> ClosedRange<CGFloat>? {
+            let radius = radius + extraRadius
+            let broadPhase = bounds.insetBy(dx: -extraRadius, dy: -extraRadius)
+            guard max(a.x, b.x) >= broadPhase.minX, min(a.x, b.x) <= broadPhase.maxX,
+                  max(a.y, b.y) >= broadPhase.minY, min(a.y, b.y) <= broadPhase.maxY else { return nil }
+            let dx = b.x - a.x, dy = b.y - a.y
+            let squaredLength = dx * dx + dy * dy
+            let leading = diskInterval(center: start, x: a.x, y: a.y, dx: dx, dy: dy,
+                                       squaredLength: squaredLength, radius: radius)
+            guard length > 0 else { return leading }
+
+            let trailing = diskInterval(center: end, x: a.x, y: a.y, dx: dx, dy: dy,
+                                        squaredLength: squaredLength, radius: radius)
+            let x = a.x - start.x, y = a.y - start.y
+            let along = x * direction.dx + y * direction.dy
+            let across = y * direction.dx - x * direction.dy
+            let alongDelta = dx * direction.dx + dy * direction.dy
+            let acrossDelta = dy * direction.dx - dx * direction.dy
+            var lower: CGFloat = 1
+            var upper: CGFloat = 0
+            if let axial = slabInterval(at: along, delta: alongDelta, between: 0...length),
+               let lateral = slabInterval(at: across, delta: acrossDelta, between: (-radius)...radius) {
+                lower = max(axial.lowerBound, lateral.lowerBound)
+                upper = min(axial.upperBound, lateral.upperBound)
+                if lower > upper { (lower, upper) = (1, 0) }
+            }
+            for interval in [leading, trailing] {
+                if let interval {
+                    lower = min(lower, interval.lowerBound)
+                    upper = max(upper, interval.upperBound)
+                }
+            }
+            return lower <= upper ? lower...upper : nil
+        }
+
+        private func diskInterval(center: CGPoint, x: CGFloat, y: CGFloat, dx: CGFloat, dy: CGFloat,
+                                  squaredLength: CGFloat, radius: CGFloat) -> ClosedRange<CGFloat>? {
+            let x = x - center.x, y = y - center.y
+            let squaredRadius = radius * radius
+            guard squaredLength > 0 else { return x * x + y * y <= squaredRadius ? 0...1 : nil }
+            let projection = -(x * dx + y * dy) / squaredLength
+            let cross = x * dy - y * dx
+            let reach = squaredRadius - cross * cross / squaredLength
+            guard reach >= 0 else { return nil }
+            let halfSpan = sqrt(reach / squaredLength)
+            let lower = max(0, projection - halfSpan)
+            let upper = min(1, projection + halfSpan)
+            return lower <= upper ? lower...upper : nil
+        }
+
+        private func slabInterval(at origin: CGFloat, delta: CGFloat,
+                                  between limits: ClosedRange<CGFloat>) -> ClosedRange<CGFloat>? {
+            guard delta != 0 else { return limits.contains(origin) ? 0...1 : nil }
+            let a = (limits.lowerBound - origin) / delta
+            let b = (limits.upperBound - origin) / delta
+            let lower = max(0, min(a, b))
+            let upper = min(1, max(a, b))
+            return lower <= upper ? lower...upper : nil
         }
     }
 }
@@ -758,10 +863,11 @@ struct DrawingCanvas: UIViewRepresentable {
         view.maximumZoomScale = 1
         view.isScrollEnabled = false         // 滚动交给外层 ScrollView
         view.contentInsetAdjustmentBehavior = .never
-        view.drawing = initialDrawing
-        page.appliedInitialDrawing = drawingLoaded
+        view.delaysContentTouches = false
         view.delegate = context.coordinator
         context.coordinator.page = page
+        page.inputIsPending = { [weak coordinator = context.coordinator] in coordinator?.hasPendingInk ?? false }
+        if drawingLoaded { page.applyInitialDrawing(initialDrawing) }
         view.addGestureRecognizer(context.coordinator.touchObserver)
         view.addGestureRecognizer(context.coordinator.textDoubleTap)
         view.drawingGestureRecognizer.require(toFail: context.coordinator.textDoubleTap)
@@ -802,10 +908,7 @@ struct DrawingCanvas: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onDrawingChanged = onDrawingChanged
         let view = page.canvas
-        if drawingLoaded, !page.appliedInitialDrawing {
-            view.drawing = initialDrawing
-            page.appliedInitialDrawing = true
-        }
+        if drawingLoaded { page.applyInitialDrawing(initialDrawing) }
         coordinator.configureTool(tool, highlightEraserActive: highlightEraserActive,
                                   eraserWidth: eraserWidth, usesCustomLasso: onLassoTrace != nil)
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
@@ -863,7 +966,10 @@ struct DrawingCanvas: UIViewRepresentable {
         let canvas = PageCanvasView()
         private let eraserCursor = EraserCursorView()
         var pageID: UUID?
-        var appliedInitialDrawing = false
+        private(set) var appliedInitialDrawing = false
+        private(set) var isApplyingInitialDrawing = false
+        var inputIsPending: (() -> Bool)?
+        var hasPendingInk: Bool { inputIsPending?() ?? false }
         private var transformOverlay: LassoTransformOverlay?
         var customEraserActive = false {
             didSet { canvas.isUserInteractionEnabled = !customEraserActive && transformOverlay == nil }
@@ -878,12 +984,23 @@ struct DrawingCanvas: UIViewRepresentable {
 
         override init(frame: CGRect) {
             super.init(frame: frame)
+            isUserInteractionEnabled = false
             addSubview(canvas)
             eraserCursor.accessibilityIdentifier = "canvas.eraserCursor"
             addSubview(eraserCursor)
         }
 
         required init?(coder: NSCoder) { nil }
+
+        func applyInitialDrawing(_ drawing: PKDrawing) {
+            guard !appliedInitialDrawing else { return }
+            appliedInitialDrawing = true
+            isApplyingInitialDrawing = true
+            canvas.drawing = drawing
+            isApplyingInitialDrawing = false
+            transformOverlay?.updateDrawing(drawing)
+            isUserInteractionEnabled = true
+        }
 
         func showCursor(at point: CGPoint, width: CGFloat) {
             eraserCursor.show(at: point, width: width)
@@ -905,7 +1022,7 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func setAdjustmentEnabled(_ enabled: Bool, controller: CanvasController) {
-            if !enabled {
+            if !enabled || !appliedInitialDrawing {
                 guard let transformOverlay else { return }
                 transformOverlay.removeFromSuperview()
                 self.transformOverlay = nil
@@ -1065,6 +1182,7 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func applyAdjustment(_ updated: PKDrawing, actionName: String = "调整笔迹") {
+            guard appliedInitialDrawing else { return }
             let previous = canvas.drawing
             canvas.undoManager?.registerUndo(withTarget: self) { page in
                 page.applyAdjustment(previous, actionName: actionName)
@@ -1091,20 +1209,36 @@ struct DrawingCanvas: UIViewRepresentable {
         private var lastErasePoint: CGPoint?
         private var hoverIsActive = false
         private var isUsingTool = false
-        private var markerBaseline: PKDrawing?
-        private var markerLifted = false
+        private var awaitsNativeCommit = false
         private var eraseStartDrawing: PKDrawing?
+        private var eraseDrag: PageEraser.Drag?
+        private var updatingErasePreview = false
         private let controller: CanvasController
         private var onRecognizedShape: ((ShapeElement) -> Void)?
-        private var recognitionBaseline: PKDrawing?
-        private var strokeStartBaseline: PKDrawing?
-        /// 笔触后处理基线：落笔前整页 drawing，用于安全替换刚落下的单条笔触。
-        private var strokePostProcessBaseline: PKDrawing?
-        private var strokePostProcessSuppressed = false
         private var contactNumber = 0
-        private var heldBeforeLift = false
+        private var nativeInputNumber = 0
+        private var drawingRevision = 0
         private var pendingHoldLine: (start: CGPoint, end: CGPoint)?
-        private var strokeToolEnded = false
+        private var heldBeforeLift = false
+        private var strokeInput: StrokeInput?
+
+        private struct StrokeInput {
+            let before: PKDrawing
+            let pen: PKInkingTool
+            let style: InkStrokeStyle
+            let straightMarker: Bool
+        }
+
+        var hasPendingInk: Bool {
+            isUsingTool || hasActiveDrawingGesture || awaitsNativeCommit || strokeInput != nil ||
+                lastErasePoint != nil || touchObserver.isTrackingTouch
+        }
+
+        private var hasActiveDrawingGesture: Bool {
+            let state = page?.canvas.drawingGestureRecognizer.state
+            return state == .began || state == .changed
+        }
+
         var activeStrokeStyle: InkStrokeStyle = .solid
         private var textAtPoint: ((CGPoint) -> TextElement?)?
         private var onEditText: ((TextElement) -> Void)?
@@ -1144,19 +1278,15 @@ struct DrawingCanvas: UIViewRepresentable {
             observer.onContact = { [weak self] in
                 guard let self else { return }
                 contactNumber &+= 1
-                recognitionBaseline = page?.canvas.drawing
                 heldBeforeLift = false
                 pendingHoldLine = nil
+                if !isUsingTool { strokeInput = nil }
             }
             observer.onLift = { [weak self] straightLine, held in
                 guard let self else { return }
                 pendingHoldLine = straightLine
                 heldBeforeLift = held
-                if held || straightLine != nil {
-                    recognizeIfReady()
-                } else {
-                    recognitionBaseline = nil
-                }
+                scheduleStrokeReplacement()
             }
             return observer
         }()
@@ -1202,7 +1332,7 @@ struct DrawingCanvas: UIViewRepresentable {
                 mode = nil
             }
             if mode != eraser?.mode {
-                finishErase(in: page)
+                finishErase(in: page, commit: false)
             }
             if mode != nil, eraser?.width != eraserWidth {
                 page.resizeCursor(to: eraserWidth)
@@ -1219,15 +1349,16 @@ struct DrawingCanvas: UIViewRepresentable {
                 // Assigning the same tool again can discard an active PencilKit selection.
                 canvas.tool = tool
             }
-            if eraseGesture.isEnabled != customErase { eraseGesture.isEnabled = customErase }
-            let usesNativeGesture = !customErase && !usesCustomLasso
+            let eraseEnabled = customErase && page.appliedInitialDrawing
+            if eraseGesture.isEnabled != eraseEnabled { eraseGesture.isEnabled = eraseEnabled }
+            let usesNativeGesture = page.appliedInitialDrawing && !customErase && !usesCustomLasso
             if canvas.drawingGestureRecognizer.isEnabled != usesNativeGesture {
                 canvas.drawingGestureRecognizer.isEnabled = usesNativeGesture
             }
         }
 
         @objc func handleHover(_ gesture: UIHoverGestureRecognizer) {
-            guard let page, lastErasePoint == nil else { return }
+            guard let page, page.appliedInitialDrawing, lastErasePoint == nil else { return }
             switch gesture.state {
             case .began: hoverIsActive = true
             case .changed: break
@@ -1248,16 +1379,21 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            guard page?.appliedInitialDrawing == true else { return }
+            contactNumber &+= 1
+            nativeInputNumber &+= 1
             isUsingTool = true
             page?.hideCursor()
-            let inking = canvasView.tool as? PKInkingTool
-            markerBaseline = inking?.inkType == .marker && AppSettings.shared.highlighterStraightLine
-                ? canvasView.drawing : nil
-            strokeStartBaseline = inking != nil && activeStrokeStyle != .solid ? canvasView.drawing : nil
-            strokePostProcessSuppressed = inking == nil || activeStrokeStyle != .solid
-            strokePostProcessBaseline = strokePostProcessSuppressed ? nil : canvasView.drawing
-            markerLifted = false
-            strokeToolEnded = false
+            pendingHoldLine = nil
+            heldBeforeLift = false
+            if let pen = canvasView.tool as? PKInkingTool {
+                awaitsNativeCommit = true
+                strokeInput = StrokeInput(before: canvasView.drawing, pen: pen, style: activeStrokeStyle,
+                                          straightMarker: pen.inkType == .marker && AppSettings.shared.highlighterStraightLine)
+            } else {
+                awaitsNativeCommit = false
+                strokeInput = nil
+            }
             controller.canvas = canvasView
             controller.bump()
         }
@@ -1265,83 +1401,96 @@ struct DrawingCanvas: UIViewRepresentable {
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
             isUsingTool = false
             page?.hideCursor()
-            markerLifted = markerBaseline != nil
-            // 停留拉直、封闭图形识别或荧光笔直线会替换整条笔触，需跳过通用后处理。
-            let suppressPostProcess = heldBeforeLift || pendingHoldLine != nil || markerBaseline != nil
-            strokeToolEnded = true
-            fitFinishedMarker(in: canvasView)
-            recognizeIfReady()
-            applyPatternIfNeeded(in: canvasView)
-            if suppressPostProcess || strokePostProcessSuppressed {
-                strokePostProcessBaseline = nil
-            } else {
-                applyStrokePostProcessing(in: canvasView)
+            scheduleStrokeReplacement()
+
+            // A cancelled native stroke may end without a drawing change. Let late pressure
+            // updates commit first, and expire the pending input if no change arrives.
+            guard awaitsNativeCommit else { return }
+            let nativeInput = nativeInputNumber
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+                guard let self, nativeInputNumber == nativeInput, !isUsingTool, awaitsNativeCommit else { return }
+                awaitsNativeCommit = false
+                strokeInput = nil
             }
         }
 
-        /// 按当前笔种与 `PenParameters` 对刚落下的单条笔触执行后处理（稳定性 / 压感 / 收锋 / 降延迟）。
-        private func applyStrokePostProcessing(in canvas: PKCanvasView) {
-            guard let before = strokePostProcessBaseline else { return }
-            defer { strokePostProcessBaseline = nil }
-            guard let toolState = controller.toolState,
-                  let pen = canvas.tool as? PKInkingTool else { return }
-            let kind = toolState.kind
-            guard pen.inkType == kind.inkType else { return }
-            let parameters = toolState.penParameters(for: kind)
-            let strokes = canvas.drawing.strokes
-            guard strokes.count == before.strokes.count + 1,
-                  let last = strokes.last,
-                  let processed = StrokePostProcessor.processed(last, kind: kind, parameters: parameters)
-            else { return }
-
+        private func scheduleStrokeReplacement() {
+            guard !isUsingTool, !awaitsNativeCommit, strokeInput != nil else { return }
             let contact = contactNumber
-            // 延迟到 PencilKit 提交自身撤销操作之后再替换，保证一步撤销。
-            DispatchQueue.main.async { [weak self, weak canvas] in
-                guard let self, let canvas, contactNumber == contact,
-                      sameStrokes(canvas.drawing.strokes, strokes),
-                      let undo = canvas.undoManager, undo.canUndo,
-                      !undo.isUndoing, !undo.isRedoing else { return }
-                undo.undo()
-                guard sameStrokes(canvas.drawing.strokes, before.strokes) else {
-                    if undo.canRedo { undo.redo() }
-                    return
-                }
-                var updated = before
-                updated.strokes.append(processed)
-                page?.applyAdjustment(updated, actionName: "笔触后处理")
+            let revision = drawingRevision
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let page, page.appliedInitialDrawing,
+                      !isUsingTool, !awaitsNativeCommit, !touchObserver.isTrackingTouch, lastErasePoint == nil,
+                      contactNumber == contact, drawingRevision == revision,
+                      let input = strokeInput else { return }
+                strokeInput = nil
+                let canvas = page.canvas
+                guard !hasActiveDrawingGesture,
+                      let currentTool = canvas.tool as? PKInkingTool, currentTool == input.pen,
+                      let undo = canvas.undoManager, !undo.isUndoing, !undo.isRedoing else { return }
+                replaceFinishedStroke(input, in: page, undo: undo)
             }
         }
 
-        private func fitFinishedMarker(in canvas: PKCanvasView) {
-            guard markerLifted, let before = markerBaseline else { return }
-            let strokes = canvas.drawing.strokes
-            guard strokes.count == before.strokes.count + 1, let last = strokes.last else { return }
-            markerBaseline = nil
-            guard let line = HighlighterLine.fitted(last) else { return }
-            // Defer until PencilKit commits its own undo operation.
-            DispatchQueue.main.async { [weak self, weak canvas] in
-                guard let self, let canvas, sameStrokes(canvas.drawing.strokes, strokes) else { return }
-                var updated = canvas.drawing
-                updated.strokes[strokes.count - 1] = line
-                guard let undo = canvas.undoManager, undo.canUndo,
-                      !undo.isUndoing, !undo.isRedoing else { return }
-                undo.undo()
-                guard sameStrokes(canvas.drawing.strokes, before.strokes) else {
-                    if undo.canRedo { undo.redo() }
-                    return
-                }
-                page?.applyAdjustment(updated, actionName: "绘制荧光直线")
+        private func replaceFinishedStroke(_ input: StrokeInput, in page: PageDrawingView, undo: UndoManager) {
+            let holdEnabled = touchObserver.holdStraightenEnabled
+            guard (holdEnabled && (pendingHoldLine != nil || heldBeforeLift)) ||
+                    input.straightMarker || input.style != .solid else { return }
+            var drawing = page.canvas.drawing
+            var strokes = drawing.strokes
+            let originalStrokes = input.before.strokes
+            guard let stroke = strokes.popLast(), strokes.count == originalStrokes.count,
+                  zip(strokes, originalStrokes).allSatisfy({ current, original in
+                      if #available(iOS 27.0, *) { return current.id == original.id }
+                      return current.randomSeed == original.randomSeed &&
+                          current.path.creationDate == original.path.creationDate
+                  }) else { return }
+
+            if holdEnabled, let line = pendingHoldLine,
+               let straight = StraightInkStroke.fitted(stroke, start: line.start, end: line.end) {
+                strokes += DashedInkStroke.sliced(processRebuiltStroke(straight), style: input.style, width: input.pen.width)
+                drawing.strokes = strokes
+                page.applyAdjustment(drawing, actionName: "停留拉直")
+            } else if holdEnabled, heldBeforeLift, let onRecognizedShape,
+                      let shape = ShapeFitter.fit(stroke, lineWidth: input.pen.width) {
+                // The stroke removal and the new page element form a single reversible edit.
+                undo.beginUndoGrouping()
+                drawing.strokes = strokes
+                page.applyAdjustment(drawing, actionName: "识别图形")
+                onRecognizedShape(shape)
+                undo.endUndoGrouping()
+            } else if input.straightMarker, let line = HighlighterLine.fitted(stroke) {
+                strokes.append(processRebuiltStroke(line))
+                drawing.strokes = strokes
+                page.applyAdjustment(drawing, actionName: "绘制荧光直线")
+            } else if input.style != .solid {
+                let segments = DashedInkStroke.sliced(processRebuiltStroke(stroke), style: input.style, width: input.pen.width)
+                guard segments.count > 1 else { return }
+                strokes += segments
+                drawing.strokes = strokes
+                page.applyAdjustment(drawing, actionName: input.style.title)
             }
+        }
+
+        private func processRebuiltStroke(_ stroke: PKStroke) -> PKStroke {
+            guard let state = controller.toolState, state.kind.inkType == stroke.ink.inkType else { return stroke }
+            return StrokePostProcessor.processed(stroke, kind: state.kind,
+                                                 parameters: state.penParameters(for: state.kind)) ?? stroke
         }
 
         @objc func handleErase(_ gesture: UILongPressGestureRecognizer) {
-            guard let page, let eraser, gesture.isEnabled else { return }
+            guard let page, page.appliedInitialDrawing, let eraser else { return }
             let point = gesture.location(in: page)
             switch gesture.state {
             case .began:
+                guard gesture.isEnabled else { return }
+                contactNumber &+= 1
+                awaitsNativeCommit = false
+                strokeInput = nil
                 controller.canvas = page.canvas
                 hoverIsActive = false
                 lastErasePoint = point
+                eraseDrag = PageEraser.Drag(page.canvas.drawing)
                 fallthrough
             case .changed, .ended:
                 guard let lastErasePoint else { return }
@@ -1350,45 +1499,62 @@ struct DrawingCanvas: UIViewRepresentable {
                 } else {
                     page.showCursor(at: point, width: eraser.width)
                 }
-                if let updated = eraser.apply(to: page.canvas.drawing, from: lastErasePoint, to: point) {
+                if gesture.state == .began || lastErasePoint != point,
+                   let updated = eraseDrag?.apply(eraser, from: lastErasePoint, to: point) {
                     if eraseStartDrawing == nil { eraseStartDrawing = page.canvas.drawing }
-                    page.canvas.drawing = updated
+                    renderErasePreview(updated, in: page)
                 }
                 self.lastErasePoint = point
                 if gesture.state == .ended {
-                    finishErase(in: page)
+                    finishErase(in: page, commit: true)
                     if AppSettings.shared.eraserAutoDeselect {
                         controller.toolState?.restoreAfterAutoErase()
                     }
                 }
             case .cancelled, .failed:
-                finishErase(in: page)
+                finishErase(in: page, commit: false)
             default:
                 page.hideCursor()
             }
         }
 
-        private func finishErase(in page: PageDrawingView) {
+        private func renderErasePreview(_ drawing: PKDrawing, in page: PageDrawingView) {
+            updatingErasePreview = true
+            page.canvas.drawing = drawing
+            updatingErasePreview = false
+        }
+
+        private func finishErase(in page: PageDrawingView, commit: Bool) {
             lastErasePoint = nil
+            eraseDrag = nil
             page.hideCursor()
-            if let before = eraseStartDrawing {
-                let undo = page.canvas.undoManager
-                undo?.registerUndo(withTarget: page) { page in
-                    page.applyAdjustment(before, actionName: "擦除笔迹")
-                }
-                undo?.setActionName("擦除笔迹")
-                controller.bump()
-            }
+            guard let before = eraseStartDrawing else { return }
             eraseStartDrawing = nil
+            guard commit else {
+                renderErasePreview(before, in: page)
+                return
+            }
+            let undo = page.canvas.undoManager
+            undo?.beginUndoGrouping()
+            undo?.registerUndo(withTarget: page) { page in
+                page.applyAdjustment(before, actionName: "擦除笔迹")
+            }
+            undo?.setActionName("擦除笔迹")
+            undo?.endUndoGrouping()
+            page.drawingDidChange()
+            onDrawingChanged(page.canvas.drawing)
+            controller.bump()
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-            fitFinishedMarker(in: canvasView)
-            page?.drawingDidChange()
+            guard let page, page.appliedInitialDrawing, !page.isApplyingInitialDrawing else { return }
+            drawingRevision &+= 1
+            guard !updatingErasePreview, lastErasePoint == nil else { return }
+            awaitsNativeCommit = false
+            page.drawingDidChange()
             onDrawingChanged(canvasView.drawing)
             controller.bump()
-            recognizeIfReady()
-            applyPatternIfNeeded(in: canvasView)
+            scheduleStrokeReplacement()
         }
 
         func configureTextEditing(_ textAtPoint: ((CGPoint) -> TextElement?)?, onEdit: ((TextElement) -> Void)?) {
@@ -1412,7 +1578,7 @@ struct DrawingCanvas: UIViewRepresentable {
             // A hold to paste is not a handwriting pause. Discard the stroke-recognition baseline
             // before the drawing delegate sees the pasted ink.
             contactNumber &+= 1
-            recognitionBaseline = nil
+            strokeInput = nil
             heldBeforeLift = false
             let config = UIEditMenuConfiguration(identifier: nil, sourcePoint: gesture.location(in: page))
             pasteMenu.presentEditMenu(with: config)
@@ -1457,103 +1623,12 @@ struct DrawingCanvas: UIViewRepresentable {
                 .map { NSNumber(value: $0.rawValue) }
             if eraseGesture.allowedTouchTypes != types { eraseGesture.allowedTouchTypes = types }
             if touchObserver.allowedTouchTypes != types { touchObserver.allowedTouchTypes = types }
-            let observesTouches = inking != nil || onShape != nil || onLassoTrace != nil
+            let observesTouches = page?.appliedInitialDrawing == true && (inking != nil || onLassoTrace != nil)
             if touchObserver.isEnabled != observesTouches { touchObserver.isEnabled = observesTouches }
-            if inking == nil && onShape == nil {
-                recognitionBaseline = nil
+            if inking == nil {
+                strokeInput = nil
                 heldBeforeLift = false
                 pendingHoldLine = nil
-            }
-        }
-
-        private func applyPatternIfNeeded(in canvas: PKCanvasView) {
-            guard strokeToolEnded, activeStrokeStyle != .solid,
-                  pendingHoldLine == nil, !heldBeforeLift,
-                  let before = strokeStartBaseline,
-                  let pen = canvas.tool as? PKInkingTool else { return }
-            let strokes = canvas.drawing.strokes
-            guard strokes.count == before.strokes.count + 1,
-                  sameStrokes(strokes.dropLast(), before.strokes),
-                  let last = strokes.last else { return }
-            strokeStartBaseline = nil
-            strokeToolEnded = false
-            let dashed = DashedInkStroke.sliced(last, style: activeStrokeStyle, width: pen.width)
-            guard dashed.count > 1 else { return }
-            DispatchQueue.main.async { [weak self, weak canvas] in
-                guard let self, let canvas, sameStrokes(canvas.drawing.strokes, strokes),
-                      let undo = canvas.undoManager, undo.canUndo,
-                      !undo.isUndoing, !undo.isRedoing else { return }
-                undo.undo()
-                guard sameStrokes(canvas.drawing.strokes, before.strokes) else {
-                    if undo.canRedo { undo.redo() }
-                    return
-                }
-                var updated = before
-                updated.strokes.append(contentsOf: dashed)
-                page?.applyAdjustment(updated, actionName: activeStrokeStyle.title)
-            }
-        }
-
-        private func recognizeIfReady() {
-            guard (heldBeforeLift || pendingHoldLine != nil),
-                  let before = recognitionBaseline,
-                  let canvas = page?.canvas else { return }
-            let drawing = canvas.drawing
-            let strokes = drawing.strokes
-            guard strokes.count == before.strokes.count + 1 else { return }
-            let lineOverride = pendingHoldLine
-            let wasHeld = heldBeforeLift
-            recognitionBaseline = nil
-            heldBeforeLift = false
-            pendingHoldLine = nil
-            strokeStartBaseline = nil
-
-            guard sameStrokes(strokes.dropLast(), before.strokes),
-                  let stroke = strokes.last,
-                  let pen = canvas.tool as? PKInkingTool else { return }
-
-            let contact = contactNumber
-            // 优先：若落笔末端停顿触发了直线拉直，直接生成带原笔墨质感（及虚线/点线样式）的笔直 PKStroke，支持橡皮擦与一步撤销。
-            if let lineOverride,
-               let straightStroke = StraightInkStroke.fitted(stroke, start: lineOverride.start, end: lineOverride.end) {
-                let replacement = DashedInkStroke.sliced(straightStroke, style: activeStrokeStyle, width: pen.width)
-                DispatchQueue.main.async { [weak self, weak canvas] in
-                    guard let self, let canvas, contactNumber == contact,
-                          sameStrokes(canvas.drawing.strokes, strokes),
-                          let undo = canvas.undoManager, undo.canUndo,
-                          !undo.isUndoing, !undo.isRedoing, undo.groupingLevel <= 1 else { return }
-                    undo.undo()
-                    if sameStrokes(canvas.drawing.strokes, before.strokes) {
-                        var updated = before
-                        updated.strokes.append(contentsOf: replacement)
-                        page?.applyAdjustment(updated, actionName: "停留拉直")
-                    } else if undo.canRedo {
-                        undo.redo()
-                    }
-                }
-                return
-            }
-
-            // 其次：封闭图形（矩形 / 椭圆 / 三角形）停顿拟合。
-            guard wasHeld, let shape = ShapeFitter.fit(stroke, lineWidth: pen.width) else { return }
-            DispatchQueue.main.async { [weak self, weak canvas] in
-                guard let self, let canvas, contactNumber == contact, sameStrokes(canvas.drawing.strokes, strokes),
-                      let onRecognizedShape, let undo = canvas.undoManager, undo.canUndo,
-                      !undo.isUndoing, !undo.isRedoing, undo.groupingLevel <= 1 else { return }
-                undo.undo()
-                if sameStrokes(canvas.drawing.strokes, before.strokes) {
-                    onRecognizedShape(shape)
-                } else if undo.canRedo {
-                    undo.redo()
-                }
-            }
-        }
-
-        private func sameStrokes(_ left: some Collection<PKStroke>, _ right: some Collection<PKStroke>) -> Bool {
-            left.count == right.count && zip(left, right).allSatisfy { first, second in
-                first.randomSeed == second.randomSeed && first.path.creationDate == second.path.creationDate
-                    && first.path.count == second.path.count && first.transform == second.transform
-                    && first.ink.inkType == second.ink.inkType && first.ink.color == second.ink.color
             }
         }
     }

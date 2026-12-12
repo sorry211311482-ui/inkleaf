@@ -17,6 +17,7 @@ final class CanvasTouchObserver: UIGestureRecognizer {
     var reduceLagEnabled = false
 
     private var activeTouch: UITouch?
+    var isTrackingTouch: Bool { activeTouch != nil }
     private var lastWindowPoint: CGPoint = .zero
     private var lastMotion: TimeInterval = 0
     private var holdAnchorInPage: CGPoint = .zero
@@ -94,15 +95,15 @@ final class CanvasTouchObserver: UIGestureRecognizer {
         guard let touch = activeTouch, touches.contains(touch) else { return }
         trackMotion(of: touch)
         cancelHoldTimer()
-        let held = hasSnappedLine || (touch.timestamp - lastMotion >= Self.holdDuration)
+        let held = holdStraightenEnabled && (hasSnappedLine || touch.timestamp - lastMotion >= Self.holdDuration)
         if onLassoTrace != nil {
             onLassoTrace?(trace)
             finish(straightLine: nil, held: false)
         } else {
             let line: (CGPoint, CGPoint)?
-            if hasSnappedLine {
+            if held && hasSnappedLine {
                 line = (startInPage, snappedEndInPage)
-            } else if held && holdStraightenEnabled && StraightInkStroke.isLinearCandidate(trace) {
+            } else if held && StraightInkStroke.isLinearCandidate(trace) {
                 line = (startInPage, StraightInkStroke.snappedEndpoint(from: startInPage, to: currentInPage))
             } else {
                 line = nil
@@ -179,7 +180,6 @@ final class CanvasTouchObserver: UIGestureRecognizer {
         haptic.impactOccurred()
 
         if let page = view?.superview {
-            view?.alpha = 0.28
             snappedPreview.fillColor = nil
             snappedPreview.strokeColor = previewInkColor.cgColor
             snappedPreview.lineWidth = max(1.5, previewLineWidth)
@@ -198,9 +198,6 @@ final class CanvasTouchObserver: UIGestureRecognizer {
 
     private func restorePreviewLayers() {
         snappedPreview.removeFromSuperlayer()
-        if let view, view.alpha < 1 {
-            view.alpha = 1
-        }
     }
 
     private func finish(straightLine: (start: CGPoint, end: CGPoint)?, held: Bool) {

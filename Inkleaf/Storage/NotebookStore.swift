@@ -241,23 +241,27 @@ struct NotebookStore {
         FileManager.default.fileExists(atPath: drawingURL(pageID: pageID).path)
     }
 
-    func loadDrawingWithByteCount(pageID: UUID) -> (drawing: PKDrawing, byteCount: Int) {
-        let url = drawingURL(pageID: pageID)
-        guard let data = try? Data(contentsOf: url),
-              let drawing = try? PKDrawing(data: data)
-        else {
+    /// A missing file means a new blank page. I/O and decoding errors must reach editable callers.
+    func readDrawing(pageID: UUID) throws -> (drawing: PKDrawing, byteCount: Int) {
+        let data: Data
+        do {
+            data = try Data(contentsOf: drawingURL(pageID: pageID))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return (PKDrawing(), 0)
         }
-        return (drawing, data.count)
+        return (try PKDrawing(data: data), data.count)
     }
 
     func loadDrawing(pageID: UUID) -> PKDrawing {
-        loadDrawingWithByteCount(pageID: pageID).drawing
+        (try? readDrawing(pageID: pageID).drawing) ?? PKDrawing()
     }
 
-    func saveDrawing(_ drawing: PKDrawing, pageID: UUID) throws {
+    @discardableResult
+    func saveDrawing(_ drawing: PKDrawing, pageID: UUID) throws -> Int {
         try FileManager.default.createDirectory(at: pagesDirectory, withIntermediateDirectories: true)
-        try drawing.dataRepresentation().write(to: drawingURL(pageID: pageID), options: .atomic)
+        let data = drawing.dataRepresentation()
+        try data.write(to: drawingURL(pageID: pageID), options: .atomic)
+        return data.count
     }
 
     private var assetsDirectory: URL { directory.appendingPathComponent("assets", isDirectory: true) }

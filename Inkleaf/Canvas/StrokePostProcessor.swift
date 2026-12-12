@@ -3,7 +3,7 @@ import PencilKit
 
 /// PencilKit 笔触后处理引擎（Feature #148）。
 ///
-/// 在落笔结束时按笔种与 `PenParameters` 对 `PKStrokePath` 的控制点做可配置加工：
+/// 对需要重建的笔触，按笔种与 `PenParameters` 加工 `PKStrokePath` 的控制点：
 /// - 稳定性：对控制点位置做加权移动平均，削弱手抖，同时保持首尾点不动；
 /// - 压力灵敏度：重映射 `force` 与 `size`，扩大或收窄笔宽动态范围；
 /// - 笔尖收锋 / 扁平度：调整首尾粗细与椭圆纵横比；
@@ -15,8 +15,14 @@ enum StrokePostProcessor {
     static func processed(_ stroke: PKStroke, kind: PenKind, parameters: PenParameters) -> PKStroke? {
         let params = parameters.clamped()
         guard params.requiresPostProcessing(for: kind) else { return nil }
+        // PencilKit can render native dots and short hooks whose reconstructed controls would disappear.
+        guard stroke.path.count > 3, let first = stroke.path.first else { return nil }
         var points = Array(stroke.path)
-        guard !points.isEmpty else { return nil }
+        let origin = first.location.applying(stroke.transform)
+        guard points.dropFirst().contains(where: {
+            let location = $0.location.applying(stroke.transform)
+            return hypot(location.x - origin.x, location.y - origin.y) >= 2
+        }) else { return nil }
         let original = points
 
         switch kind {
@@ -92,10 +98,10 @@ enum StrokePostProcessor {
         let gain = 1 + strength * 2
         return points.map { point in
             let force = clamp01(point.force)
-            let shapedForce = CGFloat(pow(Double(force), Double(gain)))
-            let base = max(point.size.width, point.size.height)
+            let shapedForce = max(min(force * 0.65, 0.12), CGFloat(pow(Double(force), Double(gain))))
             let scale = 0.45 + 0.55 * shapedForce
-            let size = CGSize(width: base * scale, height: base * scale)
+            let size = visibleSize(CGSize(width: point.size.width * scale, height: point.size.height * scale),
+                                   relativeTo: point.size)
             return rebuild(point, size: size, force: shapedForce)
         }
     }
@@ -125,7 +131,7 @@ enum StrokePostProcessor {
                 width *= taper
                 height *= taper
             }
-            return rebuild(point, size: CGSize(width: max(0.1, width), height: max(0.1, height)))
+            return rebuild(point, size: visibleSize(CGSize(width: width, height: height), relativeTo: point.size))
         }
     }
 
@@ -133,21 +139,44 @@ enum StrokePostProcessor {
 
     /// 去掉过近的重复/预测控制点，减少渲染点数量以降低跟手延迟；保留首尾点。
     static func reducedLag(_ points: [PKStrokePoint], threshold: CGFloat = 0.35) -> [PKStrokePoint] {
-        guard points.count > 2 else { return points }
-        var result: [PKStrokePoint] = [points[0]]
-        for point in points.dropFirst() {
-            guard let last = result.last else { break }
-            let distance = hypot(point.location.x - last.location.x, point.location.y - last.location.y)
-            if distance < threshold { continue }
-            result.append(point)
+        guard points.count > 3, let first = points.first, let last = points.last else { return points }
+        let dx = last.location.x - first.location.x
+        let dy = last.location.y - first.location.y
+        let chordSquared = dx * dx + dy * dy
+        var farthestIndex: Int?
+        var farthestDistance: CGFloat = 0
+        for index in 1..<(points.count - 1) {
+            let x = points[index].location.x - first.location.x
+            let y = points[index].location.y - first.location.y
+            let t = chordSquared > 0 ? min(1, max(0, (x * dx + y * dy) / chordSquared)) : 0
+            let distance = hypot(x - dx * t, y - dy * t)
+            if distance > farthestDistance {
+                farthestDistance = distance
+                farthestIndex = index
+            }
         }
-        if let final = points.last, result.last?.timeOffset != final.timeOffset {
-            result.append(final)
+        var result = [first]
+        var previous = first.location
+        for index in 1..<(points.count - 1) {
+            let point = points[index]
+            if index == farthestIndex || hypot(point.location.x - previous.x, point.location.y - previous.y) >= threshold {
+                result.append(point)
+                previous = point.location
+            }
         }
-        return result.count >= 2 ? result : points
+        result.append(last)
+        return result
     }
 
     // MARK: - 辅助
+
+    private static func visibleSize(_ size: CGSize, relativeTo original: CGSize) -> CGSize {
+        let narrowSide = min(size.width, size.height)
+        guard narrowSide > 0 else { return original }
+        let minimum = min(1.5, original.width, original.height)
+        let correction = max(1, minimum / narrowSide)
+        return CGSize(width: size.width * correction, height: size.height * correction)
+    }
 
     private static func rebuild(
         _ point: PKStrokePoint,

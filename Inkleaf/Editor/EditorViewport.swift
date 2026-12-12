@@ -16,6 +16,18 @@ private class ViewportZoomScrollView: UIScrollView {
     var isPinchInProgress = false
     var lastPublishedZoom: CGFloat?
 
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        // Pencil contacts belong to the canvas. Finger and indirect navigation stay on the viewport.
+        let navigationTouches: [UITouch.TouchType] = [.direct, .indirect, .indirectPointer]
+        let allowed = navigationTouches.map { NSNumber(value: $0.rawValue) }
+        panGestureRecognizer.allowedTouchTypes = allowed
+        pinchGestureRecognizer?.allowedTouchTypes = allowed
+        delaysContentTouches = false
+    }
+
+    required init?(coder: NSCoder) { nil }
+
     var isHandlingPinch: Bool { isPinchInProgress || isZooming || isZoomBouncing }
 
     func publishZoom(_ callback: ((CGFloat) -> Void)?) {
@@ -553,7 +565,9 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
                 if fingerDrawingEnabled && panGestureRecognizer.numberOfTouches == 1 {
                     var target = hitTest(gestureRecognizer.location(in: self), with: nil)
                     while let view = target, view !== self {
-                        if view is PKCanvasView { return false }
+                        if view is PKCanvasView || (view as? DrawingCanvas.PageDrawingView)?.customEraserActive == true {
+                            return false
+                        }
                         target = view.superview
                     }
                 }
@@ -810,12 +824,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         @objc private func undoWithTap(_ gesture: UITapGestureRecognizer) {
-            selectCanvas(for: gesture)
+            guard selectCanvas(for: gesture) else { return }
             historyController?.undo()
         }
 
         @objc private func redoWithTap(_ gesture: UITapGestureRecognizer) {
-            selectCanvas(for: gesture)
+            guard selectCanvas(for: gesture) else { return }
             historyController?.redo()
         }
 
@@ -823,15 +837,18 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             onThreeFingerSwipeDown?()
         }
 
-        private func selectCanvas(for gesture: UITapGestureRecognizer) {
+        private func selectCanvas(for gesture: UITapGestureRecognizer) -> Bool {
+            guard canvasViewport?.hasPendingInk != true else { return false }
             var target = scroll.hitTest(gesture.location(in: scroll), with: nil)
             while let view = target, view !== scroll {
                 if let page = view as? DrawingCanvas.PageDrawingView {
+                    guard page.appliedInitialDrawing, !page.hasPendingInk else { return false }
                     historyController?.canvas = page.canvas
-                    return
+                    return true
                 }
                 target = view.superview
             }
+            return false
         }
 
         private func resolvedFrame(for id: UUID) -> CGRect? {
@@ -1715,7 +1732,9 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 if fingerDrawingEnabled && panGestureRecognizer.numberOfTouches == 1 {
                     var target = hitTest(gestureRecognizer.location(in: self), with: nil)
                     while let view = target, view !== self {
-                        if view is PKCanvasView { return false }
+                        if view is PKCanvasView || (view as? DrawingCanvas.PageDrawingView)?.customEraserActive == true {
+                            return false
+                        }
                         target = view.superview
                     }
                 }

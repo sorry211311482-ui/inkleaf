@@ -46,6 +46,36 @@ final class PenParametersAndStrokeTests: XCTestCase {
 
     // MARK: - 持久化与笔种隔离
 
+    func testWidthSpecsAndHistoricalValuesClampPerKind() throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let pastPen = ["r": 0.0, "g": 0, "b": 0, "a": 1, "w": 40]
+        defaults.set(Dictionary(uniqueKeysWithValues: PenKind.allCases.map { ($0.rawValue, pastPen) }),
+                     forKey: "tools.penSettings")
+        for key in ["penWidthSlots", "pencilWidthSlots", "markerWidthSlots"] {
+            defaults.set(try JSONEncoder().encode([0.1, 7, 40]), forKey: "settings." + key)
+        }
+
+        let tools = DrawingToolState(defaults: defaults)
+        let settings = AppSettings(defaults: defaults)
+        let specs: [(PenKind, ClosedRange<CGFloat>, [CGFloat])] = [
+            (.pen, 0.5...8, [1.8, 3.2, 5.2]), (.ballpoint, 0.5...8, [1.8, 3.2, 5.2]),
+            (.brush, 0.5...10, [2.2, 4.2, 7]), (.pencil, 0.5...8, [1.6, 3, 5]),
+            (.marker, 6...28, [10, 16, 22])
+        ]
+        for (kind, limits, presets) in specs {
+            XCTAssertEqual(PenWidthSpec.range(for: kind), limits)
+            XCTAssertEqual(PenSettings.presetWidths(for: kind), presets)
+            XCTAssertEqual(tools.settings(for: kind).width, limits.upperBound)
+            tools.update(width: 0.1, for: kind)
+            XCTAssertEqual(tools.settings(for: kind).width, limits.lowerBound)
+        }
+        XCTAssertEqual(settings.penWidthSlots, [0.5, 7, 8])
+        XCTAssertEqual(settings.pencilWidthSlots, [0.5, 7, 8])
+        XCTAssertEqual(settings.markerWidthSlots, [6, 7, 28])
+        XCTAssertEqual(PenWidthSpec.millimeterValue(for: 8), 1.2, accuracy: 0.0001)
+        XCTAssertEqual(PenWidthSpec.millimeterValue(for: 28), 4.2, accuracy: 0.0001)
+    }
+
     func testPenParametersPersistPerKind() {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let tools = DrawingToolState(defaults: defaults)
@@ -83,7 +113,7 @@ final class PenParametersAndStrokeTests: XCTestCase {
     func testPencilSlotsAreIndependentFromWritingAndMarker() {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let settings = AppSettings(defaults: defaults)
-        XCTAssertEqual(settings.pencilWidthSlots, [1.5, 3, 5])
+        XCTAssertEqual(settings.pencilWidthSlots, [1.6, 3, 5])
         XCTAssertEqual(settings.pencilColorSlots.count, 5)
         XCTAssertFalse(settings.toolbarShortcutExperimentalEnabled)
 
@@ -94,8 +124,8 @@ final class PenParametersAndStrokeTests: XCTestCase {
         settings.toolbarShortcutExperimentalEnabled = true
 
         let loaded = AppSettings(defaults: defaults)
-        XCTAssertEqual(loaded.penWidthSlots, [4, 5, 9])
-        XCTAssertEqual(loaded.markerWidthSlots, [14, 20, 32])
+        XCTAssertEqual(loaded.penWidthSlots, [4, 3.2, 5.2])
+        XCTAssertEqual(loaded.markerWidthSlots, [14, 16, 22])
         XCTAssertEqual(loaded.pencilWidthSlots, [2.5, 3, 5])
         XCTAssertTrue(loaded.toolbarShortcutExperimentalEnabled)
     }
@@ -162,6 +192,40 @@ final class PenParametersAndStrokeTests: XCTestCase {
 
     // MARK: - 笔触后处理
 
+    func testShortNativeInkRemainsVisibleAfterProcessing() throws {
+        let samples: [(PenKind, CGFloat, [CGPoint])] = [
+            (.pen, 3, [CGPoint(x: 48, y: 48)]),
+            (.pen, 3, [CGPoint(x: 48, y: 48), CGPoint(x: 50, y: 48)]),
+            (.pencil, 4, [CGPoint(x: 48, y: 48), CGPoint(x: 48.2, y: 48.22), CGPoint(x: 48, y: 48)]),
+            (.marker, 18, [CGPoint(x: 48, y: 48), CGPoint(x: 48.2, y: 48.22), CGPoint(x: 48, y: 48)])
+        ]
+        for (kind, width, locations) in samples {
+            let points = locations.enumerated().map { index, location in
+                PKStrokePoint(location: location, timeOffset: Double(index) * 0.01,
+                              size: CGSize(width: width, height: width), opacity: 1,
+                              force: 0.15, azimuth: 0, altitude: .pi / 2)
+            }
+            let stroke = PKStroke(ink: PKInk(kind.inkType, color: .black),
+                                  path: PKStrokePath(controlPoints: points, creationDate: Date()),
+                                  transform: .identity, mask: nil, randomSeed: 123)
+            let processed = StrokePostProcessor.processed(stroke, kind: kind, parameters: .defaults(for: kind))
+            for scale: CGFloat in [1, 2, 4] {
+                let rect = CGRect(x: 32, y: 32, width: 32, height: 32)
+                let image = PKDrawing(strokes: [processed ?? stroke]).image(from: rect, scale: scale)
+                let cgImage = try XCTUnwrap(image.cgImage)
+                let context = try XCTUnwrap(CGContext(data: nil, width: cgImage.width, height: cgImage.height,
+                                                     bitsPerComponent: 8, bytesPerRow: cgImage.width * 4,
+                                                     space: CGColorSpaceCreateDeviceRGB(),
+                                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(cgImage, in: CGRect(origin: .zero, size: CGSize(width: cgImage.width, height: cgImage.height)))
+                let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+                XCTAssertTrue(stride(from: 3, to: context.bytesPerRow * context.height, by: 4)
+                    .contains { pixels[$0] > 0 }, "\(kind), \(points.count) points, \(scale)×")
+            }
+            XCTAssertNil(processed, "Short native strokes should retain their original controls")
+        }
+    }
+
     func testStabilizationReducesJitterAndKeepsEndpoints() {
         let raw = makePoints((0..<40).map { $0 % 2 == 0 ? 103 : 97 })
         let smoothed = StrokePostProcessor.smoothed(raw, stabilization: 1)
@@ -215,6 +279,15 @@ final class PenParametersAndStrokeTests: XCTestCase {
         XCTAssertLessThan(reduced.count, repeated.count)
         XCTAssertEqual(reduced.first!.location.x, 0, accuracy: 0.0001)
         XCTAssertEqual(reduced.last!.location.x, 40, accuracy: 0.0001)
+    }
+
+    func testReducedLagKeepsFarthestTurnAndFinalControlEvenWithDuplicateTimestamps() {
+        let points = [
+            makePoint(x: 48), makePoint(x: 48.1, y: 100.05),
+            makePoint(x: 48.2, y: 100.2), makePoint(x: 48.15, y: 100.1), makePoint(x: 48)
+        ]
+        let reduced = StrokePostProcessor.reducedLag(points)
+        XCTAssertEqual(reduced.map(\.location), [points[0].location, points[2].location, points[4].location])
     }
 
     func testProcessedReturnsNilWhenParametersAreNeutral() {

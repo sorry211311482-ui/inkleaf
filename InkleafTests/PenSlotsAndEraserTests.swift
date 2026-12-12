@@ -18,7 +18,7 @@ final class PenSlotsAndEraserTests: XCTestCase {
             XCTAssertEqual(pen.inkType, ink)
             if kind == .marker { XCTAssertEqual(pen.color.cgColor.alpha, 0.38, accuracy: 0.01) }
         }
-        XCTAssertEqual(tools.settings(for: .brush).width, 6)
+        XCTAssertEqual(tools.settings(for: .brush).width, 4.2)
         XCTAssertEqual(PenKind.toolbarCases, [.ballpoint, .pen, .pencil, .marker])
         for kind in PenKind.allCases {
             XCTAssertNotNil(UIImage(systemName: kind.systemImage), "\(kind.rawValue) 必须使用存在的 SF Symbol")
@@ -28,8 +28,8 @@ final class PenSlotsAndEraserTests: XCTestCase {
     func testSlotsPersistIndependently() throws {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let settings = AppSettings(defaults: defaults)
-        XCTAssertEqual(settings.penWidthSlots, [2, 5, 9])
-        XCTAssertEqual(settings.markerWidthSlots, [12, 20, 32])
+        XCTAssertEqual(settings.penWidthSlots, [1.8, 3.2, 5.2])
+        XCTAssertEqual(settings.markerWidthSlots, [10, 16, 22])
         XCTAssertFalse(settings.highlighterStraightLine, "荧光笔默认应关闭自动拉直，保持自由手绘")
         let originalMarkerColors = settings.markerColorSlots
         settings.penWidthSlots[0] = 3.5
@@ -39,8 +39,8 @@ final class PenSlotsAndEraserTests: XCTestCase {
         settings.highlighterStraightLine = true
         let loaded = AppSettings(defaults: defaults)
         XCTAssertTrue(loaded.highlighterStraightLine)
-        XCTAssertEqual(loaded.penWidthSlots, [3.5, 5, 9])
-        XCTAssertEqual(loaded.markerWidthSlots, [12, 24, 32])
+        XCTAssertEqual(loaded.penWidthSlots, [3.5, 3.2, 5.2])
+        XCTAssertEqual(loaded.markerWidthSlots, [10, 24, 22])
         XCTAssertEqual(loaded.penColorSlots, settings.penColorSlots)
         XCTAssertEqual(loaded.markerColorSlots, settings.markerColorSlots)
         XCTAssertEqual(loaded.markerColorSlots[0], originalMarkerColors[0])
@@ -93,6 +93,7 @@ final class PenSlotsAndEraserTests: XCTestCase {
 
         let viewport = UIView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
         let page = DrawingCanvas.PageDrawingView(frame: CGRect(x: 50, y: 50, width: 280, height: 250))
+        page.applyInitialDrawing(PKDrawing())
         viewport.addSubview(page)
         let cursor = try XCTUnwrap(page.subviews.first { $0.accessibilityIdentifier == "canvas.eraserCursor" })
         let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
@@ -242,14 +243,16 @@ final class PenSlotsAndEraserTests: XCTestCase {
         let whole = PageEraser(mode: .whole, width: 36)
         XCTAssertTrue(corner.renderBounds.intersects(CGRect(x: 82, y: 82, width: 36, height: 36)))
         XCTAssertNil(whole.apply(to: untouched, from: center, to: center))
-        XCTAssertNil(whole.eraseWithMask(corner, in: CGPath(ellipseIn: CGRect(x: 82, y: 82, width: 36, height: 36),
-                                                           transform: nil)))
 
         let page = DrawingCanvas.PageDrawingView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
-        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
+        var commits: [Int] = []
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) {
+            commits.append($0.strokes.count)
+        }
         coordinator.page = page
+        page.canvas.delegate = coordinator
         let original = PKDrawing(strokes: [eraserTestStroke(throughY: 75), eraserTestStroke(throughY: 140)])
-        page.canvas.drawing = original
+        page.applyInitialDrawing(original)
         coordinator.configureTool(PKEraserTool(.vector), highlightEraserActive: false, eraserWidth: 36)
 
         let undo = try XCTUnwrap(page.canvas.undoManager)
@@ -262,10 +265,13 @@ final class PenSlotsAndEraserTests: XCTestCase {
         contact.state = .changed
         contact.point = CGPoint(x: 100, y: 130)
         coordinator.handleErase(contact)
+        XCTAssertTrue(page.canvas.drawing.strokes.isEmpty)
+        XCTAssertEqual(commits, [], "Render immediately without persisting partial drag frames")
         contact.state = .ended
         coordinator.handleErase(contact)
         undo.endUndoGrouping()
         XCTAssertTrue(page.canvas.drawing.strokes.isEmpty)
+        XCTAssertEqual(commits, [0])
 
         undo.undo()
         XCTAssertEqual(page.canvas.drawing.strokes.map(\.renderBounds), original.strokes.map(\.renderBounds))
@@ -275,15 +281,112 @@ final class PenSlotsAndEraserTests: XCTestCase {
     }
 
     @MainActor
-    func testLegacyPartialMaskUsesPageCoordinatesForTransformedStrokes() throws {
+    func testPartialCutUsesPageCoordinatesForTransformedStrokes() throws {
         let stroke = eraserTestStroke(throughY: 0, transform: CGAffineTransform(translationX: 0, y: 100))
-        let area = CGPath(ellipseIn: CGRect(x: 82, y: 82, width: 36, height: 36), transform: nil)
+        let center = CGPoint(x: 100, y: 100)
         let eraser = PageEraser(mode: .partial, width: 36)
-        let pieces = try XCTUnwrap(eraser.eraseWithMask(stroke, in: area))
-        XCTAssertEqual(pieces.count, 2)
-        let updated = PKDrawing(strokes: pieces)
+        let updated = try XCTUnwrap(eraser.apply(to: PKDrawing(strokes: [stroke]), from: center, to: center))
+        XCTAssertEqual(updated.strokes.count, 2)
         XCTAssertEqual(try inkAlpha(at: CGPoint(x: 116, y: 100), in: updated), 0)
         XCTAssertGreaterThan(try inkAlpha(at: CGPoint(x: 120, y: 100), in: updated), 0)
+    }
+
+    @MainActor
+    func testLoadingCanvasSuppressesInitialChangeAndAppliesDrawingOnlyOnce() {
+        let page = DrawingCanvas.PageDrawingView()
+        var committedDrawings: [PKDrawing] = []
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) {
+            committedDrawings.append($0)
+        }
+        coordinator.page = page
+        page.canvas.delegate = coordinator
+        let pen = PKInkingTool(.monoline, color: .black, width: 3)
+        coordinator.configureTool(pen, highlightEraserActive: false, eraserWidth: 36)
+        XCTAssertFalse(page.isUserInteractionEnabled)
+        XCTAssertFalse(page.canvas.drawingGestureRecognizer.isEnabled)
+
+        let original = PKDrawing(strokes: [eraserTestStroke(throughY: 100)])
+        page.applyInitialDrawing(original)
+        coordinator.configureTool(pen, highlightEraserActive: false, eraserWidth: 36)
+        XCTAssertTrue(page.isUserInteractionEnabled)
+        XCTAssertTrue(page.canvas.drawingGestureRecognizer.isEnabled)
+        XCTAssertEqual(page.canvas.drawing, original)
+        XCTAssertTrue(committedDrawings.isEmpty)
+
+        page.canvas.drawing = PKDrawing()
+        page.applyInitialDrawing(original)
+        XCTAssertEqual(committedDrawings.count, 1)
+        XCTAssertTrue(page.canvas.drawing.strokes.isEmpty)
+    }
+
+    @MainActor
+    func testDashReplacementLeavesNativeStrokeWhenNextContactBegins() async {
+        let page = DrawingCanvas.PageDrawingView()
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
+        let previous = eraserTestStroke(throughY: 50)
+        let first = eraserTestStroke(throughY: 100)
+        let firstDrawing = PKDrawing(strokes: [previous, first])
+        page.applyInitialDrawing(PKDrawing(strokes: [previous]))
+        coordinator.page = page
+        page.canvas.delegate = coordinator
+        coordinator.activeStrokeStyle = .dashed
+        coordinator.configureTool(PKInkingTool(.monoline, color: .black, width: 3),
+                                  highlightEraserActive: false, eraserWidth: 36)
+
+        coordinator.canvasViewDidBeginUsingTool(page.canvas)
+        page.canvas.drawing = firstDrawing
+        coordinator.canvasViewDidEndUsingTool(page.canvas)
+        XCTAssertTrue(coordinator.hasPendingInk)
+        coordinator.canvasViewDidBeginUsingTool(page.canvas)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(page.canvas.drawing, firstDrawing)
+
+        let second = eraserTestStroke(throughY: 130)
+        coordinator.canvasViewDidEndUsingTool(page.canvas)
+        XCTAssertTrue(coordinator.hasPendingInk, "Lift can precede PencilKit's final drawing update")
+        page.canvas.drawing = PKDrawing(strokes: [previous, first, second])
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertFalse(coordinator.hasPendingInk)
+        XCTAssertGreaterThan(page.canvas.drawing.strokes.count, 3)
+        XCTAssertEqual(page.canvas.drawing.strokes.prefix(2).map(\.randomSeed), firstDrawing.strokes.map(\.randomSeed))
+
+        coordinator.canvasViewDidBeginUsingTool(page.canvas)
+        coordinator.canvasViewDidEndUsingTool(page.canvas)
+        coordinator.touchObserver.onContact?()
+        XCTAssertTrue(coordinator.hasPendingInk)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while coordinator.hasPendingInk, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(coordinator.hasPendingInk, "A cancelled stroke cannot leave history disabled")
+    }
+
+    @MainActor
+    func testGeometryFitsFrameBudgetOnDensePage() throws {
+        let strokes = (0..<1000).map {
+            eraserTestStroke(throughY: CGFloat($0 * 6), ink: $0.isMultiple(of: 2) ? .monoline : .marker)
+        }
+        let drawing = PKDrawing(strokes: strokes)
+        let clock = ContinuousClock()
+        for mode: PageEraser.Mode in [.partial, .whole, .highlighterOnly] {
+            let eraser = PageEraser(mode: mode, width: 16)
+            var drag = PageEraser.Drag(drawing)
+            var measurements: [Duration] = []
+            for frame in 1...80 {
+                let start = CGPoint(x: 100, y: frame * 6)
+                let end = CGPoint(x: 100, y: (frame + 1) * 6)
+                let before = clock.now
+                _ = drag.apply(eraser, from: start, to: end)
+                measurements.append(before.duration(to: clock.now))
+            }
+            let p95 = measurements.sorted()[75]
+            print("PageEraser 1000 strokes, \(mode), p95 \(p95)")
+            XCTAssertLessThan(p95, .milliseconds(4), "95th-percentile geometry time: \(mode)")
+        }
     }
 
     private func eraserTestStroke(throughY y: CGFloat, ink: PKInk.InkType = .monoline,

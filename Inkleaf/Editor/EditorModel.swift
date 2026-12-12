@@ -6,6 +6,7 @@ import UIKit
 
 /// 编辑器模型：加载笔记本文档、管理页面与笔迹、负责自动保存。
 @Observable
+@preconcurrency @MainActor
 final class EditorModel {
     /// 内存定额：最多保留多少页已解码笔迹；超出后优先回收屏外干净页。
     private static let drawingCacheLimit = 12
@@ -32,20 +33,28 @@ final class EditorModel {
 
     @ObservationIgnored private let store: NotebookStore
     @ObservationIgnored private let loadsLazily: Bool
+    @ObservationIgnored private let saveQueue = DispatchQueue(label: "Inkleaf.EditorModel.save", qos: .utility)
+    @ObservationIgnored private let writeDrawing: @Sendable (NotebookStore, PKDrawing, UUID) throws -> Int
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var dirtyPages: Set<UUID> = []
+    @ObservationIgnored private var dirtyPages: [UUID: Int] = [:]
+    @ObservationIgnored private var saveNumber = 0
+    @ObservationIgnored private var completedSaveNumber = 0
     @ObservationIgnored private var drawingBytes: [UUID: Int] = [:]
     @ObservationIgnored private var drawingLRU: [UUID] = []
     @ObservationIgnored private var previewLRU: [UUID] = []
     @ObservationIgnored private var pinnedPages: Set<UUID> = []
     @ObservationIgnored private var loadingDrawingPages: Set<UUID> = []
+    @ObservationIgnored private var drawingLoadErrors: [UUID: String] = [:]
     /// 回退页面只用于报告打开失败，不能编辑或持久化。
     let loadFailed: Bool
 
     init(
         notebook: Notebook,
         store: NotebookStore? = nil,
-        loadDrawings: Bool = true
+        loadDrawings: Bool = true,
+        writeDrawing: @escaping @Sendable (NotebookStore, PKDrawing, UUID) throws -> Int = {
+            try $0.saveDrawing($1, pageID: $2)
+        }
     ) {
         self.notebookID = notebook.id
         self.defaultTemplate = notebook.paper
@@ -53,6 +62,7 @@ final class EditorModel {
         self.loadsLazily = !loadDrawings
         let resolvedStore = store ?? NotebookStore(notebookID: notebook.id)
         self.store = resolvedStore
+        self.writeDrawing = writeDrawing
 
         let loadedDocument: NotebookDocument
         do {
@@ -86,6 +96,7 @@ final class EditorModel {
             }
         } else if let current = currentPageID, let index = index(of: current) {
             // 只预读当前页及邻页，其余页面滚动到附近时再读。
+            pinnedPages = [current]
             for offset in -1...1 where loadedDocument.pages.indices.contains(index + offset) {
                 loadDrawing(loadedDocument.pages[index + offset].id)
             }
@@ -108,47 +119,41 @@ final class EditorModel {
         loadDrawing(pageID)
     }
 
-    /// 异步按需读取页面笔迹：无磁盘笔迹文件的空白/纯 PDF 页零 I/O 直接就绪，
-    /// 存在 `.drawing` 文件时放到后台解码，避免翻页时阻塞主线程。
+    /// Cold pages remain non-editable until the background read succeeds.
     func ensureDrawingLoadedAsync(_ pageID: UUID) {
         guard !loadFailed, drawings[pageID] == nil, index(of: pageID) != nil else { return }
-        if !store.hasDrawingFile(pageID: pageID) {
-            drawings[pageID] = PKDrawing()
-            drawingBytes[pageID] = 1
-            touchDrawing(pageID)
-            evictDrawingsIfNeeded()
-            return
-        }
         guard loadingDrawingPages.insert(pageID).inserted else { return }
         let resolvedStore = store
-        Task { @MainActor [weak self] in
+        Task { [weak self] in
             let loaded = await Task.detached(priority: .userInitiated) {
-                resolvedStore.loadDrawingWithByteCount(pageID: pageID)
+                Result { try resolvedStore.readDrawing(pageID: pageID) }
             }.value
-            guard let self else { return }
-            self.loadingDrawingPages.remove(pageID)
-            guard !self.loadFailed, self.drawings[pageID] == nil,
+            guard let self, self.loadingDrawingPages.remove(pageID) != nil,
+                  self.drawings[pageID] == nil,
                   self.index(of: pageID) != nil else { return }
-            self.drawings[pageID] = loaded.drawing
-            self.drawingBytes[pageID] = max(1, loaded.byteCount * 4)
-            self.touchDrawing(pageID)
-            self.evictDrawingsIfNeeded()
+            self.applyDrawingLoad(loaded, pageID: pageID)
         }
     }
 
     private func loadDrawing(_ pageID: UUID) {
-        if !store.hasDrawingFile(pageID: pageID) {
-            drawings[pageID] = PKDrawing()
-            drawingBytes[pageID] = 1
+        applyDrawingLoad(Result { try store.readDrawing(pageID: pageID) }, pageID: pageID)
+    }
+
+    private func applyDrawingLoad(_ result: Result<(drawing: PKDrawing, byteCount: Int), Error>, pageID: UUID) {
+        switch result {
+        case .success(let loaded):
+            if let old = drawingLoadErrors.removeValue(forKey: pageID), lastError == old {
+                lastError = drawingLoadErrors.values.first
+            }
+            drawings[pageID] = loaded.drawing
+            drawingBytes[pageID] = max(1, loaded.byteCount * 4)
             touchDrawing(pageID)
-            evictDrawingsIfNeeded()
-            return
+            evictDrawingsIfNeeded(keeping: pageID)
+        case .failure(let error):
+            let message = "无法读取页面笔迹：\(error.localizedDescription)"
+            drawingLoadErrors[pageID] = message
+            lastError = message
         }
-        let loaded = store.loadDrawingWithByteCount(pageID: pageID)
-        drawings[pageID] = loaded.drawing
-        drawingBytes[pageID] = max(1, loaded.byteCount * 4)
-        touchDrawing(pageID)
-        evictDrawingsIfNeeded()
     }
 
     private func touchDrawing(_ pageID: UUID) {
@@ -162,12 +167,12 @@ final class EditorModel {
         evictDrawingsIfNeeded()
     }
 
-    private func evictDrawingsIfNeeded() {
+    private func evictDrawingsIfNeeded(keeping pageID: UUID? = nil) {
         guard loadsLazily else { return }
         var bytes = drawingBytes.values.reduce(0, +)
         while drawings.count > Self.drawingCacheLimit || bytes > Self.drawingCacheBytes {
             guard let victim = drawingLRU.first(where: {
-                !pinnedPages.contains($0) && !dirtyPages.contains($0)
+                $0 != pageID && !pinnedPages.contains($0) && dirtyPages[$0] == nil
             }) else { break }
             bytes -= drawingBytes[victim] ?? 0
             drawings[victim] = nil
@@ -346,29 +351,28 @@ final class EditorModel {
     // MARK: 编辑
 
     func updateDrawing(_ drawing: PKDrawing, pageID: UUID, pageWidth: CGFloat? = nil) {
-        guard !loadFailed else { return }
+        guard !loadFailed, drawings[pageID] != nil, let index = index(of: pageID) else { return }
         drawings[pageID] = drawing
-        drawingBytes[pageID] = max(1, drawing.dataRepresentation().count * 4)
         touchDrawing(pageID)
-        if let index = index(of: pageID) {
-            document.pages[index].modifiedAt = Date()
-            if let pageWidth, document.pages[index].usesRollHeight, !drawing.bounds.isEmpty {
-                let height = document.pages[index].height(forWidth: pageWidth)
-                if drawing.bounds.maxY >= height - min(160, pageWidth / 6) {
-                    let extensionHeight = pageWidth / PaperSize.roll.aspectRatio
-                    document.pages[index].rollHeight = max(height, drawing.bounds.maxY) + extensionHeight
-                }
+        document.pages[index].modifiedAt = Date()
+        if let pageWidth, document.pages[index].usesRollHeight, !drawing.bounds.isEmpty {
+            let height = document.pages[index].height(forWidth: pageWidth)
+            if drawing.bounds.maxY >= height - min(160, pageWidth / 6) {
+                let extensionHeight = pageWidth / PaperSize.roll.aspectRatio
+                document.pages[index].rollHeight = max(height, drawing.bounds.maxY) + extensionHeight
             }
         }
-        dirtyPages.insert(pageID)
         isDirty = true
         contentRevision &+= 1
+        dirtyPages[pageID] = contentRevision
         scheduleSave()
     }
 
     /// 清空指定页的全部笔迹，并持久化到 `pages/<id>.drawing`。
     func clearPageInk(_ pageID: UUID) {
         guard !loadFailed, index(of: pageID) != nil else { return }
+        ensureDrawingLoaded(pageID)
+        guard isDrawingLoaded(pageID) else { return }
         if previews[pageID] != nil {
             previews[pageID] = nil
             previewLRU.removeAll { $0 == pageID }
@@ -556,7 +560,14 @@ final class EditorModel {
         previewLRU.removeAll { $0 == pageID }
         pinnedPages.remove(pageID)
         loadingDrawingPages.remove(pageID)
-        try? FileManager.default.removeItem(at: resolvedStore.drawingURL(pageID: pageID))
+        dirtyPages[pageID] = nil
+        if let old = drawingLoadErrors.removeValue(forKey: pageID), lastError == old {
+            lastError = drawingLoadErrors.values.first
+        }
+        // Wait for earlier snapshots so a pending write cannot recreate a deleted page.
+        saveQueue.sync {
+            try? FileManager.default.removeItem(at: resolvedStore.drawingURL(pageID: pageID))
+        }
         if currentPageID == pageID {
             currentPageID = document.pages[min(index, document.pages.count - 1)].id
         }
@@ -569,19 +580,29 @@ final class EditorModel {
     func duplicatePage(_ pageID: UUID) -> Page? {
         guard !loadFailed, let index = index(of: pageID) else { return nil }
         // 缓存包含尚未落盘的修改。冷页只补读原页，不加载整本或改动源页缓存。
-        let drawing = drawings[pageID] ?? store.loadDrawing(pageID: pageID)
+        let loaded: (drawing: PKDrawing, byteCount: Int)
+        if let drawing = drawings[pageID] {
+            loaded = (drawing, 0)
+        } else {
+            do {
+                loaded = try store.readDrawing(pageID: pageID)
+            } catch {
+                applyDrawingLoad(.failure(error), pageID: pageID)
+                return nil
+            }
+        }
         var copy = document.pages[index]
         copy.id = UUID()
         copy.createdAt = Date()
         copy.modifiedAt = copy.createdAt
         document.pages.insert(copy, at: index + 1)
-        drawings[copy.id] = drawing
-        drawingBytes[copy.id] = drawingBytes[pageID] ?? max(1, drawing.dataRepresentation().count * 4)
+        drawings[copy.id] = loaded.drawing
+        drawingBytes[copy.id] = drawingBytes[pageID] ?? max(1, loaded.byteCount * 4)
         touchDrawing(copy.id)
-        dirtyPages.insert(copy.id)
         currentPageID = copy.id
         document.lastOpenedPageID = copy.id
         markStructureChanged()
+        dirtyPages[copy.id] = contentRevision
         return copy
     }
 
@@ -629,9 +650,70 @@ final class EditorModel {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: delayNanoseconds)
-            guard !Task.isCancelled else { return }
-            self?.saveNow()
+            guard !Task.isCancelled, let self else { return }
+            self.saveTask = nil
+            await self.savePendingChanges()
         }
+    }
+
+    private struct SaveSnapshot: Sendable {
+        let number: Int
+        let revision: Int
+        let document: NotebookDocument
+        let pages: [UUID: (drawing: PKDrawing, version: Int)]
+    }
+
+    private func snapshotForSave() -> SaveSnapshot {
+        saveNumber &+= 1
+        var snapshot = document
+        snapshot.lastOpenedPageID = currentPageID ?? document.lastOpenedPageID
+        let pages = dirtyPages.reduce(into: [UUID: (PKDrawing, Int)]()) { pages, entry in
+            if let drawing = drawings[entry.key] {
+                pages[entry.key] = (drawing, entry.value)
+            }
+        }
+        return SaveSnapshot(number: saveNumber, revision: contentRevision, document: snapshot, pages: pages)
+    }
+
+    private nonisolated static func persist(
+        _ snapshot: SaveSnapshot, to store: NotebookStore,
+        writeDrawing: @Sendable (NotebookStore, PKDrawing, UUID) throws -> Int
+    ) -> Result<[UUID: Int], Error> {
+        Result {
+            try store.save(snapshot.document)
+            return try snapshot.pages.reduce(into: [UUID: Int]()) { sizes, entry in
+                sizes[entry.key] = try writeDrawing(store, entry.value.drawing, entry.key)
+            }
+        }
+    }
+
+    private func completeSave(_ snapshot: SaveSnapshot, result: Result<[UUID: Int], Error>) {
+        guard snapshot.number > completedSaveNumber else { return }
+        completedSaveNumber = snapshot.number
+        switch result {
+        case .success(let sizes):
+            for (id, page) in snapshot.pages where dirtyPages[id] == page.version {
+                dirtyPages[id] = nil
+                if let size = sizes[id] { drawingBytes[id] = max(1, size * 4) }
+            }
+            if snapshot.revision == contentRevision && dirtyPages.isEmpty { isDirty = false }
+            lastError = drawingLoadErrors.values.first
+            evictDrawingsIfNeeded()
+        case .failure(let error):
+            lastError = "保存失败：\(error.localizedDescription)"
+        }
+    }
+
+    /// Capture values on the main actor, then encode and persist them on the ordered I/O queue.
+    func savePendingChanges() async {
+        guard !loadFailed else { return }
+        let snapshot = snapshotForSave()
+        let result = await withCheckedContinuation { continuation in
+            saveQueue.async { [store, writeDrawing] in
+                continuation.resume(returning: Self.persist(snapshot, to: store, writeDrawing: writeDrawing))
+            }
+        }
+        completeSave(snapshot, result: result)
     }
 
     /// 立即写盘（应用进入后台或离开编辑器时调用）。
@@ -639,19 +721,10 @@ final class EditorModel {
         saveTask?.cancel()
         saveTask = nil
         guard !loadFailed else { return }
-        var snapshot = document
-        snapshot.lastOpenedPageID = currentPageID ?? document.lastOpenedPageID
-        do {
-            try store.save(snapshot)
-            for pageID in dirtyPages {
-                try store.saveDrawing(drawing(for: pageID), pageID: pageID)
-            }
-            dirtyPages.removeAll()
-            isDirty = false
-            lastError = nil
-            evictDrawingsIfNeeded()
-        } catch {
-            lastError = "保存失败：\(error.localizedDescription)"
+        let snapshot = snapshotForSave()
+        let result = saveQueue.sync { [store, writeDrawing] in
+            Self.persist(snapshot, to: store, writeDrawing: writeDrawing)
         }
+        completeSave(snapshot, result: result)
     }
 }
