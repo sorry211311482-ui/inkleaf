@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "918b466beedf7cc54fb5cad62a7bd119d3eaa3fc",
-  "codeBaselineShort": "918b466",
+  "codeBaselineCommit": "c22ee6f26251f01427c48a71a19a5b9ba2fd9c27",
+  "codeBaselineShort": "c22ee6f",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 96,
-    "sourceLines": 40074,
+    "sourceLines": 40646,
     "unitTestFiles": 35,
-    "unitTestMethods": 331,
+    "unitTestMethods": 340,
     "uiTestFiles": 26,
-    "uiTestMethods": 139
+    "uiTestMethods": 140
   },
   "hotPaths": [
     {
@@ -161,23 +161,23 @@
           "symbols": [
             {
               "label": "HorizontalPageZoomContainer",
-              "line": 81
+              "line": 93
             },
             {
               "label": "EditorViewport.Controller",
-              "line": 628
+              "line": 642
             },
             {
               "label": "handleHorizontalUserScroll",
-              "line": 1196
+              "line": 1213
             },
             {
               "label": "scrollViewDidEndDecelerating",
-              "line": 1285
+              "line": 1302
             },
             {
               "label": "reportVisiblePage",
-              "line": 1636
+              "line": 1653
             }
           ]
         },
@@ -186,19 +186,19 @@
           "symbols": [
             {
               "label": "ensureDrawingLoadedAsync",
-              "line": 113
+              "line": 123
             },
             {
               "label": "capturePreviewAsync",
-              "line": 195
+              "line": 200
             },
             {
               "label": "setCurrentPage",
-              "line": 379
+              "line": 383
             },
             {
               "label": "saveNow",
-              "line": 638
+              "line": 720
             }
           ]
         },
@@ -351,11 +351,11 @@
             },
             {
               "label": "PencilHoverPreviewPolicy",
-              "line": 585
+              "line": 591
             },
             {
               "label": "DrawingCanvas",
-              "line": 710
+              "line": 815
             }
           ]
         },
@@ -799,7 +799,7 @@
     "Canvas": [
       {
         "file": "Inkleaf/Canvas/CanvasController.swift",
-        "lines": 510,
+        "lines": 513,
         "types": [
           {
             "kind": "class",
@@ -860,7 +860,7 @@
       },
       {
         "file": "Inkleaf/Canvas/CanvasTouchObserver.swift",
-        "lines": 215,
+        "lines": 212,
         "types": [
           {
             "kind": "class",
@@ -871,7 +871,7 @@
       },
       {
         "file": "Inkleaf/Canvas/DrawingCanvas.swift",
-        "lines": 1560,
+        "lines": 1635,
         "types": [
           {
             "kind": "enum",
@@ -886,7 +886,7 @@
           {
             "kind": "struct",
             "name": "FavoritePen",
-            "line": 99
+            "line": 93
           },
           {
             "kind": "enum",
@@ -911,62 +911,67 @@
           {
             "kind": "class",
             "name": "CanvasViewport",
-            "line": 362
+            "line": 366
           },
           {
             "kind": "enum",
             "name": "HighlighterEraser",
-            "line": 403
+            "line": 409
           },
           {
             "kind": "enum",
             "name": "StraightInkStroke",
-            "line": 413
+            "line": 419
           },
           {
             "kind": "enum",
             "name": "HighlighterLine",
-            "line": 492
+            "line": 498
           },
           {
             "kind": "enum",
             "name": "DashedInkStroke",
-            "line": 513
+            "line": 519
           },
           {
             "kind": "enum",
             "name": "PencilHoverPreviewPolicy",
-            "line": 585
+            "line": 591
           },
           {
             "kind": "struct",
             "name": "PageEraser",
-            "line": 602
+            "line": 608
           },
           {
             "kind": "enum",
             "name": "Mode",
-            "line": 603
+            "line": 609
+          },
+          {
+            "kind": "struct",
+            "name": "Drag",
+            "line": 620
           },
           {
             "kind": "struct",
             "name": "DrawingCanvas",
-            "line": 710
+            "line": 815
           },
           {
             "kind": "class",
             "name": "PageCanvasView",
-            "line": 827
+            "line": 930
           },
           {
             "kind": "class",
             "name": "PageDrawingView",
-            "line": 862
+            "line": 965
           },
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 1082
+            "line": 1200
           }
         ]
       },
@@ -1009,18 +1014,23 @@
       },
       {
         "file": "Inkleaf/Canvas/PenParameters.swift",
-        "lines": 108,
+        "lines": 137,
         "types": [
+          {
+            "kind": "enum",
+            "name": "PenWidthSpec",
+            "line": 4
+          },
           {
             "kind": "struct",
             "name": "PenParameters",
-            "line": 13
+            "line": 42
           }
         ]
       },
       {
         "file": "Inkleaf/Canvas/StrokePostProcessor.swift",
-        "lines": 192,
+        "lines": 221,
         "types": [
           {
             "kind": "enum",
@@ -1055,12 +1065,12 @@
       },
       {
         "file": "Inkleaf/Editor/EditorModel.swift",
-        "lines": 657,
+        "lines": 730,
         "types": [
           {
             "kind": "class",
             "name": "EditorModel",
-            "line": 9
+            "line": 10
           }
         ]
       },
@@ -1216,32 +1226,32 @@
       },
       {
         "file": "Inkleaf/Editor/EditorViewport.swift",
-        "lines": 1907,
+        "lines": 1926,
         "types": [
           {
             "kind": "enum",
             "name": "PullToAddPageMetrics",
-            "line": 48
+            "line": 60
           },
           {
             "kind": "struct",
             "name": "HorizontalPageZoomContainer",
-            "line": 81
+            "line": 93
           },
           {
             "kind": "class",
             "name": "Controller",
-            "line": 120
+            "line": 132
           },
           {
             "kind": "struct",
             "name": "EditorViewport",
-            "line": 567
+            "line": 581
           },
           {
             "kind": "class",
             "name": "Controller",
-            "line": 628
+            "line": 642
           }
         ]
       },
@@ -1263,7 +1273,7 @@
       },
       {
         "file": "Inkleaf/Editor/FloatingToolBar.swift",
-        "lines": 1203,
+        "lines": 1213,
         "types": [
           {
             "kind": "struct",
@@ -1395,12 +1405,12 @@
       },
       {
         "file": "Inkleaf/Editor/PenPreviewCurveView.swift",
-        "lines": 276,
+        "lines": 449,
         "types": [
           {
             "kind": "struct",
             "name": "PenPreviewCurveView",
-            "line": 10
+            "line": 12
           }
         ]
       },
@@ -1422,7 +1432,7 @@
       },
       {
         "file": "Inkleaf/Editor/PenStrokeGlyphs.swift",
-        "lines": 255,
+        "lines": 463,
         "types": [
           {
             "kind": "struct",
@@ -1435,9 +1445,19 @@
             "line": 75
           },
           {
+            "kind": "enum",
+            "name": "WritingPenVectorRenderer",
+            "line": 150
+          },
+          {
+            "kind": "struct",
+            "name": "Palette",
+            "line": 151
+          },
+          {
             "kind": "struct",
             "name": "PenPopoverTypeIcon",
-            "line": 142
+            "line": 423
           }
         ]
       },
@@ -1531,7 +1551,7 @@
       },
       {
         "file": "Inkleaf/Editor/ToolSlotPopoverView.swift",
-        "lines": 480,
+        "lines": 432,
         "types": [
           {
             "kind": "struct",
@@ -1541,17 +1561,17 @@
           {
             "kind": "struct",
             "name": "ToolSlotPopoverView",
-            "line": 197
+            "line": 127
           },
           {
             "kind": "enum",
             "name": "Content",
-            "line": 198
+            "line": 128
           },
           {
             "kind": "struct",
             "name": "StrokeStylePreviewGlyph",
-            "line": 435
+            "line": 372
           }
         ]
       }
@@ -2384,7 +2404,7 @@
       },
       {
         "file": "Inkleaf/Storage/NotebookStore.swift",
-        "lines": 303,
+        "lines": 307,
         "types": [
           {
             "kind": "struct",
@@ -2954,52 +2974,64 @@
           "line": 375
         },
         {
+          "name": "testColdPageRejectsEditsUntilItsOriginalDrawingLoads",
+          "line": 389
+        },
+        {
+          "name": "testDrawingReadFailureKeepsOriginalFileAndBlocksEdits",
+          "line": 414
+        },
+        {
+          "name": "testOlderAutosaveKeepsNewDrawingDirtyUntilItsVersionIsSaved",
+          "line": 434
+        },
+        {
           "name": "testSaveNowWritesDocumentAndDrawings",
-          "line": 388
+          "line": 463
         },
         {
           "name": "testCorruptedNotebookFileShowsErrorWithoutCrashing",
-          "line": 403
+          "line": 478
         },
         {
           "name": "testMissingMetadataInExistingNotebookDoesNotCreateBlankDocument",
-          "line": 469
+          "line": 544
         },
         {
           "name": "testLastOpenedPagePersists",
-          "line": 492
+          "line": 567
         },
         {
           "name": "testPageOrderPersists",
-          "line": 502
+          "line": 577
         },
         {
           "name": "testToggleEraserReturnsToLasso",
-          "line": 515
+          "line": 590
         },
         {
           "name": "testToolbarEraserRemembersLassoAndPenHistory",
-          "line": 524
+          "line": 599
         },
         {
           "name": "testSettingsDefaultsPerEnvironment",
-          "line": 545
+          "line": 620
         },
         {
           "name": "testSettingsPersist",
-          "line": 557
+          "line": 632
         },
         {
           "name": "testAppearanceAndEraserSizePersist",
-          "line": 570
+          "line": 645
         },
         {
           "name": "testPerToolPenSettingsPersistAcrossInstances",
-          "line": 591
+          "line": 666
         },
         {
           "name": "testRecentColorsDedupeAndPersist",
-          "line": 611
+          "line": 686
         }
       ]
     },
@@ -3732,52 +3764,64 @@
           "line": 34
         },
         {
-          "name": "testPenParametersPersistPerKind",
+          "name": "testWidthSpecsAndHistoricalValuesClampPerKind",
           "line": 49
         },
         {
+          "name": "testPenParametersPersistPerKind",
+          "line": 79
+        },
+        {
           "name": "testLastSelectedWritingPenIgnoresPencilAndMarker",
-          "line": 69
+          "line": 99
         },
         {
           "name": "testPencilSlotsAreIndependentFromWritingAndMarker",
-          "line": 83
+          "line": 113
         },
         {
           "name": "testWritingAssistAndMathAssistSettingsPersist",
-          "line": 105
+          "line": 135
         },
         {
           "name": "testDisconnectApplePencilEnablesFingerDrawingAndRestoresOnReconnect",
-          "line": 122
+          "line": 152
         },
         {
           "name": "testPencilDrawAndHoldAndMarkerParametersPersist",
-          "line": 141
+          "line": 171
+        },
+        {
+          "name": "testShortNativeInkRemainsVisibleAfterProcessing",
+          "line": 195
         },
         {
           "name": "testStabilizationReducesJitterAndKeepsEndpoints",
-          "line": 165
+          "line": 229
         },
         {
           "name": "testPressureSensitivityWidensDynamicRange",
-          "line": 178
+          "line": 242
         },
         {
           "name": "testTipFlatnessAndSharpnessReshapeNib",
-          "line": 194
+          "line": 258
         },
         {
           "name": "testReducedLagDropsDuplicatePointsAndKeepsEndpoints",
-          "line": 206
+          "line": 270
+        },
+        {
+          "name": "testReducedLagKeepsFarthestTurnAndFinalControlEvenWithDuplicateTimestamps",
+          "line": 284
         },
         {
           "name": "testProcessedReturnsNilWhenParametersAreNeutral",
-          "line": 220
+          "line": 293
         },
         {
           "name": "testProcessedAppliesPenPipelineAndKeepsEndpoints",
-          "line": 226
+          "line": 299
         }
       ]
     },
@@ -3807,35 +3851,47 @@
         },
         {
           "name": "testPartialEraserCutsAtTheDisplayedRadiusForEveryPreset",
-          "line": 202
+          "line": 203
         },
         {
           "name": "testEraserUsesTheSameSweptRadiusForWholeAndMarkerOnlyModes",
-          "line": 221
+          "line": 222
         },
         {
           "name": "testEraserLeavesInkOutsideTheCircleAndUndoesAnEntireDrag",
-          "line": 238
+          "line": 239
         },
         {
-          "name": "testLegacyPartialMaskUsesPageCoordinatesForTransformedStrokes",
-          "line": 278
+          "name": "testPartialCutUsesPageCoordinatesForTransformedStrokes",
+          "line": 284
+        },
+        {
+          "name": "testLoadingCanvasSuppressesInitialChangeAndAppliesDrawingOnlyOnce",
+          "line": 295
+        },
+        {
+          "name": "testDashReplacementLeavesNativeStrokeWhenNextContactBegins",
+          "line": 323
+        },
+        {
+          "name": "testGeometryFitsFrameBudgetOnDensePage",
+          "line": 369
         },
         {
           "name": "testFavoritePenMatchesColorSpaceRoundTripDriftWithinTolerance",
-          "line": 338
+          "line": 441
         },
         {
           "name": "testToggleFavoritePenAddsAndRemovesMatchingSettingsAcrossReloads",
-          "line": 364
+          "line": 467
         },
         {
           "name": "testBlackInkStaysBlackInDarkModeLiteralImage",
-          "line": 391
+          "line": 494
         },
         {
           "name": "testHoldToStraightenAndDashedDottedStrokeSlicing",
-          "line": 417
+          "line": 520
         }
       ]
     },
@@ -4744,6 +4800,10 @@
         {
           "name": "testDarkModeAdaptiveToolbarsAndColorPopoverScreenshots",
           "line": 507
+        },
+        {
+          "name": "testPenVisuals169And170SliderCapsAndScreenshots",
+          "line": 549
         }
       ]
     },

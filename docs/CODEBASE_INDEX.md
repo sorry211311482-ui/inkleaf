@@ -4,8 +4,8 @@
 
 ## 1. Git 基线与刷新方式
 
-- **代码基线提交**：`918b466beedf7cc54fb5cad62a7bd119d3eaa3fc`（短哈希 `918b466`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（96 文件 / 40074 行）、`InkleafTests/`（35 文件 / 331 用例）、`InkleafUITests/`（26 文件 / 139 用例）
+- **代码基线提交**：`c22ee6f26251f01427c48a71a19a5b9ba2fd9c27`（短哈希 `c22ee6f`，分支 `sorry211311482-ui/指挥分支`）
+- **覆盖范围**：`Inkleaf/`（96 文件 / 40646 行）、`InkleafTests/`（35 文件 / 340 用例）、`InkleafUITests/`（26 文件 / 140 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -42,8 +42,8 @@
 - `Inkleaf/PDF/PDFPageView.swift` — `PDFPageRenderer.drawingTransform`:L39, `PDFPageRenderer.draw`:L90, `PDFPageView / TiledPDFView`:L161, `PDFTiledLayer`:L396, `PDFThumbnailView`:L435
 - `Inkleaf/PDF/PDFDocumentCache.swift` — `PDFDocumentCache`:L23, `effectivePageRenderScale`:L140, `cachedPageImage / loadPageImage`:L273, `prefetchPages`:L355
 - `Inkleaf/PDF/PDFOutlineAndLinks.swift` — `PDFLinkExtractor.links`:L166, `PDFLinkExtractor.annotationRect`:L300
-- `Inkleaf/Editor/EditorViewport.swift` — `HorizontalPageZoomContainer`:L81, `EditorViewport.Controller`:L628, `handleHorizontalUserScroll`:L1196, `scrollViewDidEndDecelerating`:L1285, `reportVisiblePage`:L1636
-- `Inkleaf/Editor/EditorModel.swift` — `ensureDrawingLoadedAsync`:L113, `capturePreviewAsync`:L195, `setCurrentPage`:L379, `saveNow`:L638
+- `Inkleaf/Editor/EditorViewport.swift` — `HorizontalPageZoomContainer`:L93, `EditorViewport.Controller`:L642, `handleHorizontalUserScroll`:L1213, `scrollViewDidEndDecelerating`:L1302, `reportVisiblePage`:L1653
+- `Inkleaf/Editor/EditorModel.swift` — `ensureDrawingLoadedAsync`:L123, `capturePreviewAsync`:L200, `setCurrentPage`:L383, `saveNow`:L720
 - `Inkleaf/Editor/EditorView.swift` — `horizontalPageWidth`:L1660, `prefetchNeighborPDFPages`:L1564
 - `Inkleaf/Storage/NotebookStore.swift` — `hasDrawingFile / loadDrawingWithByteCount`:L240
 
@@ -58,7 +58,7 @@
 - `Inkleaf/Editor/EditorView.swift` — `aiNotebookCallbacks`:L1308, `insertAINote / insertAIFlashcard`:L1326, `requestAIPageContext`:L1373
 
 ### 3.4 Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单
-- `Inkleaf/Canvas/DrawingCanvas.swift` — `DrawingToolState`:L157, `PencilHoverPreviewPolicy`:L585, `DrawingCanvas`:L710
+- `Inkleaf/Canvas/DrawingCanvas.swift` — `DrawingToolState`:L157, `PencilHoverPreviewPolicy`:L591, `DrawingCanvas`:L815
 - `Inkleaf/Editor/GoodNotesTopChrome.swift` — `GoodNotesChromeMetrics`:L3, `GoodNotesTopChrome`:L22
 - `Inkleaf/Editor/FloatingToolBar.swift` — `FloatingToolBar`:L8
 - `Inkleaf/Editor/EditorMoreMenuView.swift` — `EditorMoreMenuView`:L6
@@ -91,36 +91,36 @@
 - **`Inkleaf/Editor/`**：
   - `Inkleaf/Editor/BookmarksPanel.swift` (67L) — `BookmarksPanel`:L4
   - `Inkleaf/Editor/EditorLayoutSettings.swift` (50L) — `EditorLayoutSettings`:L6
-  - `Inkleaf/Editor/EditorModel.swift` (657L) — `EditorModel`:L9
+  - `Inkleaf/Editor/EditorModel.swift` (730L) — `EditorModel`:L10
   - `Inkleaf/Editor/EditorMoreMenuView.swift` (580L) — `EditorMoreMenuView`:L6, `GotoPageSheet`:L530
   - `Inkleaf/Editor/EditorSearchSidebarView.swift` (627L) — `EditorSearchSidebarTab`:L5, `EditorSearchResult`:L20, `EditorSearchOutlineResult`:L30, `Source`:L31, `SearchSnippet`:L47
   - `Inkleaf/Editor/EditorSharePopoverView.swift` (183L) — `EditorSharePopoverView`:L8
   - `Inkleaf/Editor/EditorSidebarView.swift` (969L) — `EditorSidebarTab`:L4, `SidebarPageFilter`:L26, `SidebarBatchActions`:L42, `EditorSidebarView`:L65
   - `Inkleaf/Editor/EditorView.swift` (3073L) — `FindMatch`:L6, `Kind`:L7, `PDFTextPointerPolicy`:L31, `EditorView`:L53, `ToolBar`:L2571
-  - `Inkleaf/Editor/EditorViewport.swift` (1907L) — `PullToAddPageMetrics`:L48, `HorizontalPageZoomContainer`:L81, `Controller`:L120, `EditorViewport`:L567, `Controller`:L628
+  - `Inkleaf/Editor/EditorViewport.swift` (1926L) — `PullToAddPageMetrics`:L60, `HorizontalPageZoomContainer`:L93, `Controller`:L132, `EditorViewport`:L581, `Controller`:L642
   - `Inkleaf/Editor/FlashcardStudySheet.swift` (266L) — `FlashcardStudySheet`:L5, `Rating`:L6
-  - `Inkleaf/Editor/FloatingToolBar.swift` (1203L) — `FloatingToolBar`:L8
+  - `Inkleaf/Editor/FloatingToolBar.swift` (1213L) — `FloatingToolBar`:L8
   - `Inkleaf/Editor/GoodNotesTopChrome.swift` (591L) — `GoodNotesChromeMetrics`:L3, `GoodNotesTopChrome`:L22
   - `Inkleaf/Editor/LaserAndTapeOverlayView.swift` (410L) — `PageOverlayTool`:L3, `LaserStyle`:L7, `LaserHue`:L13, `TapeHue`:L33, `PageToolCapsules`:L54
   - `Inkleaf/Editor/NewPagePopoverView.swift` (216L) — `NewPagePopoverView`:L4
   - `Inkleaf/Editor/OutlinePanel.swift` (149L) — `OutlinePanel`:L4, `OutlineTitleSheet`:L109
   - `Inkleaf/Editor/PagesPanel.swift` (151L) — `PagesPanel`:L4
   - `Inkleaf/Editor/PenPopoverView.swift` (549L) — `PenPopoverView`:L6
-  - `Inkleaf/Editor/PenPreviewCurveView.swift` (276L) — `PenPreviewCurveView`:L10
+  - `Inkleaf/Editor/PenPreviewCurveView.swift` (449L) — `PenPreviewCurveView`:L12
   - `Inkleaf/Editor/PenSettingsSubsheets.swift` (343L) — `PenPopoverSubPage`:L5, `PenSettingsSubsheetView`:L24
-  - `Inkleaf/Editor/PenStrokeGlyphs.swift` (255L) — `PenWidthSlotGlyph`:L7, `PencilGraphiteStrokeGlyph`:L75, `PenPopoverTypeIcon`:L142
+  - `Inkleaf/Editor/PenStrokeGlyphs.swift` (463L) — `PenWidthSlotGlyph`:L7, `PencilGraphiteStrokeGlyph`:L75, `WritingPenVectorRenderer`:L150, `Palette`:L151, `PenPopoverTypeIcon`:L423
   - `Inkleaf/Editor/PencilSqueezePalette.swift` (203L) — `PencilSqueezePaletteView`:L6, `PencilActionHUD`:L181
   - `Inkleaf/Editor/ReadingNavigationState.swift` (411L) — `NotebookReadingPosition`:L9, `ViewportRestoreRequest`:L53, `PDFJumpHistory`:L74, `EditorCanvasMetrics`:L130, `ViewportPositionMath`:L145
   - `Inkleaf/Editor/TextPresetBarView.swift` (233L) — `TextStylePreset`:L4, `Alignment`:L12, `TextPresetBarView`:L69, `PresetTextDraftEditor`:L170, `TextGuideCapsule`:L193
-  - `Inkleaf/Editor/ToolSlotPopoverView.swift` (480L) — `PenNibIllustration`:L4, `ToolSlotPopoverView`:L197, `Content`:L198, `StrokeStylePreviewGlyph`:L435
+  - `Inkleaf/Editor/ToolSlotPopoverView.swift` (432L) — `PenNibIllustration`:L4, `ToolSlotPopoverView`:L127, `Content`:L128, `StrokeStylePreviewGlyph`:L372
 - **`Inkleaf/Canvas/`**：
-  - `Inkleaf/Canvas/CanvasController.swift` (510L) — `CanvasController`:L9, `PencilDoubleTapAction`:L32, `PencilSqueezeAction`:L51, `AppAppearance`:L75, `ScrollDirection`:L100
-  - `Inkleaf/Canvas/CanvasTouchObserver.swift` (215L) — `CanvasTouchObserver`:L5
-  - `Inkleaf/Canvas/DrawingCanvas.swift` (1560L) — `PenKind`:L8, `PenSettings`:L69, `FavoritePen`:L99, `InkPalette`:L135, `RuntimeEnvironment`:L145
+  - `Inkleaf/Canvas/CanvasController.swift` (513L) — `CanvasController`:L9, `PencilDoubleTapAction`:L32, `PencilSqueezeAction`:L51, `AppAppearance`:L75, `ScrollDirection`:L100
+  - `Inkleaf/Canvas/CanvasTouchObserver.swift` (212L) — `CanvasTouchObserver`:L5
+  - `Inkleaf/Canvas/DrawingCanvas.swift` (1635L) — `PenKind`:L8, `PenSettings`:L69, `FavoritePen`:L93, `InkPalette`:L135, `RuntimeEnvironment`:L145
   - `Inkleaf/Canvas/LassoTransformOverlay.swift` (343L) — `LassoTransformOverlay`:L5
   - `Inkleaf/Canvas/PaperBackground.swift` (506L) — `PaperPatternRenderer`:L27, `PaperBackground`:L384, `SurfaceView`:L404, `PaperTemplateThumbnailView`:L473
-  - `Inkleaf/Canvas/PenParameters.swift` (108L) — `PenParameters`:L13
-  - `Inkleaf/Canvas/StrokePostProcessor.swift` (192L) — `StrokePostProcessor`:L13
+  - `Inkleaf/Canvas/PenParameters.swift` (137L) — `PenWidthSpec`:L4, `PenParameters`:L42
+  - `Inkleaf/Canvas/StrokePostProcessor.swift` (221L) — `StrokePostProcessor`:L13
 - **`Inkleaf/Elements/`**：
   - `Inkleaf/Elements/CameraPhotoPicker.swift` (39L) — `CameraPhotoPicker`:L4, `Coordinator`:L21
   - `Inkleaf/Elements/DroppedImageData.swift` (36L) — `DroppedImageData`:L5
@@ -166,7 +166,7 @@
   - `Inkleaf/Export/ShareSheet.swift` (19L) — `ExportedFile`:L5, `ShareSheet`:L11
 - **`Inkleaf/Storage/`**：
   - `Inkleaf/Storage/CloudSync.swift` (35L) — `CloudSync`:L6
-  - `Inkleaf/Storage/NotebookStore.swift` (303L) — `Page`:L7, `NotebookDocument`:L109, `NotebookStore`:L157
+  - `Inkleaf/Storage/NotebookStore.swift` (307L) — `Page`:L7, `NotebookDocument`:L109, `NotebookStore`:L157
   - `Inkleaf/Storage/PaperFormat.swift` (111L) — `PaperSize`:L4, `PaperColor`:L88, `PaperFormat`:L108
 - **`Inkleaf/Settings/`**：
   - `Inkleaf/Settings/SettingsView.swift` (109L) — `SettingsView`:L4
