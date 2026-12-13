@@ -24,7 +24,7 @@ final class PDFDocumentCache {
     static let shared = PDFDocumentCache()
 
     private struct ThumbnailKey: Hashable {
-        var url: URL
+        var fingerprint: PDFSourceFingerprint
         var pageIndex: Int
         var width: Int
         var height: Int
@@ -33,7 +33,7 @@ final class PDFDocumentCache {
     }
 
     private struct PageImageKey: Hashable {
-        var url: URL
+        var fingerprint: PDFSourceFingerprint
         var pageIndex: Int
         var pixelWidth: Int
         var pixelHeight: Int
@@ -67,8 +67,8 @@ final class PDFDocumentCache {
     private let pageImageLimit: Int
     private let pageImageByteLimit: Int
 
-    private var documents: [URL: PDFDocument] = [:]
-    private var documentLRU: [URL] = []
+    private var documents: [PDFSourceFingerprint: PDFDocument] = [:]
+    private var documentLRU: [PDFSourceFingerprint] = []
     private var thumbnails: [ThumbnailKey: UIImage] = [:]
     private var thumbnailLRU: [ThumbnailKey] = []
 
@@ -147,32 +147,47 @@ final class PDFDocumentCache {
         return max(1.0, maxPageImagePixelDimension / longestEdge)
     }
 
+    /// 直接读取当前文件属性，避免同名替换继续使用旧文档或旧识别结果。
+    static func sourceFingerprint(for url: URL) -> PDFSourceFingerprint? {
+        let standardizedURL = url.standardizedFileURL
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: standardizedURL.path),
+              let size = attributes[.size] as? NSNumber,
+              let modificationDate = attributes[.modificationDate] as? Date
+        else { return nil }
+        return PDFSourceFingerprint(
+            url: standardizedURL,
+            fileSize: size.int64Value,
+            modificationTimeInterval: modificationDate.timeIntervalSince1970
+        )
+    }
+
     /// 打开（或复用）指定 URL 的 PDF。文件不存在或无法解析时返回 nil。
     func document(at url: URL) -> PDFDocument? {
-        lock.lock()
-        if let document = documents[url] {
-            touchDocument(url, in: &documentLRU)
-            lock.unlock()
+        guard let fingerprint = Self.sourceFingerprint(for: url) else { return nil }
+        if let existing = lock.withLock({ () -> PDFDocument? in
+            guard let document = documents[fingerprint] else { return nil }
+            touchDocument(fingerprint)
             return document
+        }) {
+            return existing
         }
-        lock.unlock()
 
-        guard FileManager.default.fileExists(atPath: url.path),
-              let parsed = PDFDocument(url: url)
-        else { return nil }
-
-        lock.lock()
-        // 另一个线程可能已经完成解析，优先复用已有实例。
-        if let document = documents[url] {
-            touchDocument(url, in: &documentLRU)
-            lock.unlock()
-            return document
+        guard let parsed = PDFDocument(url: fingerprint.url) else { return nil }
+        return lock.withLock {
+            guard Self.sourceFingerprint(for: url) == fingerprint else { return nil }
+            if let document = documents[fingerprint] {
+                touchDocument(fingerprint)
+                return document
+            }
+            for old in documentLRU where old.url == fingerprint.url && old != fingerprint {
+                documents[old] = nil
+            }
+            documentLRU.removeAll { $0.url == fingerprint.url && $0 != fingerprint }
+            documents[fingerprint] = parsed
+            touchDocument(fingerprint)
+            evictDocuments()
+            return parsed
         }
-        documents[url] = parsed
-        touchDocument(url, in: &documentLRU)
-        evictDocuments()
-        lock.unlock()
-        return parsed
     }
 
     /// 按页码读取页面；页码越界时返回 nil，不会触发 PDFKit 异常。
@@ -215,12 +230,12 @@ final class PDFDocumentCache {
         pageIndex: Int,
         extraRotation: Int = 0
     ) -> UIImage? {
-        guard pageIndex >= 0 else { return nil }
+        guard pageIndex >= 0, let fingerprint = Self.sourceFingerprint(for: url) else { return nil }
         let rotation = Page.normalizedRotation(extraRotation)
         lock.lock()
         defer { lock.unlock() }
         for key in pageImageLRU.reversed() where
-            key.url == url && key.pageIndex == pageIndex && key.rotation == rotation {
+            key.fingerprint == fingerprint && key.pageIndex == pageIndex && key.rotation == rotation {
             if let image = pageImages[key] {
                 return image
             }
@@ -262,7 +277,7 @@ final class PDFDocumentCache {
                 extraRotation: key.rotation
             )
         }
-        guard let rendered else { return nil }
+        guard let rendered, Self.sourceFingerprint(for: url) == key.fingerprint else { return nil }
         storePageImage(rendered, for: key)
         return rendered
     }
@@ -297,7 +312,9 @@ final class PDFDocumentCache {
             if Thread.isMainThread {
                 completion(cached)
             } else {
-                DispatchQueue.main.async { completion(cached) }
+                DispatchQueue.main.async {
+                    completion(Self.sourceFingerprint(for: url) == key.fingerprint ? cached : nil)
+                }
             }
             return nil
         }
@@ -406,7 +423,10 @@ final class PDFDocumentCache {
                 if let cached = pageImages[visible.key] {
                     touchPageImage(visible.key)
                     lock.unlock()
-                    DispatchQueue.main.async { visible.completion(cached) }
+                    DispatchQueue.main.async {
+                        let current = Self.sourceFingerprint(for: visible.request.url) == visible.key.fingerprint
+                        visible.completion(current ? cached : nil)
+                    }
                     lock.lock()
                     continue
                 }
@@ -460,7 +480,8 @@ final class PDFDocumentCache {
             lock.unlock()
 
             let rendered: UIImage? = autoreleasepool {
-                guard let page = page(at: request.url, index: request.pageIndex) else { return nil }
+                guard Self.sourceFingerprint(for: request.url) == key.fingerprint,
+                      let page = page(at: request.url, index: request.pageIndex) else { return nil }
                 return PDFPageRenderer.render(
                     page: page,
                     size: request.size,
@@ -469,8 +490,9 @@ final class PDFDocumentCache {
                 )
             }
 
-            if let rendered {
-                storePageImage(rendered, for: key)
+            let currentImage = Self.sourceFingerprint(for: request.url) == key.fingerprint ? rendered : nil
+            if let currentImage {
+                storePageImage(currentImage, for: key)
             }
 
             lock.lock()
@@ -479,8 +501,9 @@ final class PDFDocumentCache {
 
             if !callbacks.isEmpty {
                 DispatchQueue.main.async {
+                    let image = Self.sourceFingerprint(for: request.url) == key.fingerprint ? currentImage : nil
                     for entry in callbacks {
-                        entry.completion(rendered)
+                        entry.completion(image)
                     }
                 }
             } else if isPrefetch {
@@ -496,12 +519,13 @@ final class PDFDocumentCache {
         scale: CGFloat,
         extraRotation: Int
     ) -> (PageImageKey, CGFloat)? {
-        guard size.width > 1, size.height > 1, scale > 0, pageIndex >= 0 else { return nil }
+        guard size.width > 1, size.height > 1, scale > 0, pageIndex >= 0,
+              let fingerprint = Self.sourceFingerprint(for: url) else { return nil }
         let renderScale = Self.effectivePageRenderScale(for: size, displayScale: scale)
         let pixelWidth = max(1, Int((size.width * renderScale).rounded()))
         let pixelHeight = max(1, Int((size.height * renderScale).rounded()))
         let key = PageImageKey(
-            url: url,
+            fingerprint: fingerprint,
             pageIndex: pageIndex,
             pixelWidth: pixelWidth,
             pixelHeight: pixelHeight,
@@ -538,9 +562,10 @@ final class PDFDocumentCache {
     /// 仅读取已缓存的缩略图，不阻塞主线程离屏渲染。
     func cachedThumbnail(for url: URL, pageIndex: Int, size: CGSize, scale: CGFloat = 1,
                          extraRotation: Int = 0) -> UIImage? {
-        guard size.width > 0, size.height > 0, scale > 0, pageIndex >= 0 else { return nil }
+        guard size.width > 0, size.height > 0, scale > 0, pageIndex >= 0,
+              let fingerprint = Self.sourceFingerprint(for: url) else { return nil }
         let key = ThumbnailKey(
-            url: url,
+            fingerprint: fingerprint,
             pageIndex: pageIndex,
             width: Int(size.width.rounded()),
             height: Int(size.height.rounded()),
@@ -559,10 +584,11 @@ final class PDFDocumentCache {
     /// 离屏渲染并缓存一页缩略图。`size` 为显示点尺寸，`scale` 为像素倍率。
     func thumbnail(for url: URL, pageIndex: Int, size: CGSize, scale: CGFloat = 1,
                    extraRotation: Int = 0) -> UIImage? {
-        guard size.width > 0, size.height > 0, scale > 0, pageIndex >= 0 else { return nil }
+        guard size.width > 0, size.height > 0, scale > 0, pageIndex >= 0,
+              let fingerprint = Self.sourceFingerprint(for: url) else { return nil }
         let rotation = Page.normalizedRotation(extraRotation)
         let key = ThumbnailKey(
-            url: url,
+            fingerprint: fingerprint,
             pageIndex: pageIndex,
             width: Int(size.width.rounded()),
             height: Int(size.height.rounded()),
@@ -583,7 +609,7 @@ final class PDFDocumentCache {
             return PDFPageRenderer.render(page: page, size: size, scale: scale,
                                           extraRotation: rotation)
         }
-        guard let image else { return nil }
+        guard let image, Self.sourceFingerprint(for: url) == key.fingerprint else { return nil }
 
         lock.lock()
         thumbnails[key] = image
@@ -627,9 +653,9 @@ final class PDFDocumentCache {
 
     // MARK: - LRU（调用方需持有 lock）
 
-    private func touchDocument(_ url: URL, in lru: inout [URL]) {
-        lru.removeAll { $0 == url }
-        lru.append(url)
+    private func touchDocument(_ fingerprint: PDFSourceFingerprint) {
+        documentLRU.removeAll { $0 == fingerprint }
+        documentLRU.append(fingerprint)
     }
 
     private func evictDocuments() {

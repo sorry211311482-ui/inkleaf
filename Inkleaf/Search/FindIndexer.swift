@@ -3,76 +3,138 @@ import CoreGraphics
 import PDFKit
 import PencilKit
 
-/// 当前笔记本内的文本查找：文本框内容 + PDF 页面文字。
+/// 当前笔记本内的文本查找：文本框、PDF 原文和原始底图 OCR。
 enum FindIndexer {
-    /// 查找文本框与 PDF 文字。
-    ///
-    /// - Parameters:
-    ///   - pages: 笔记本页面。
-    ///   - pdfURL: 把 `PDFPageSource.assetID` 映射到本机 PDF 原件路径；nil 时跳过 PDF 文字。
-    ///   - pageWidth: 当前渲染的页面宽度（点），用于把 PDF 选区矩形换算到视图坐标。
+    /// 快速返回文本框、原生 PDF 和已缓存的 OCR 命中。
     static func matches(
         query: String,
         pages: [Page],
         pdfURL: ((UUID) -> URL?)? = nil,
-        pageWidth: CGFloat = 600
+        pageWidth: CGFloat = 600,
+        textProvider: any PDFPageTextProviding = PDFPageOCRService.shared
     ) -> [FindMatch] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        var results: [FindMatch] = []
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        return pages.flatMap { page in
+            var matches = textBoxMatches(query: query, page: page)
+            if let source = page.pdfSource, let url = pdfURL?(source.assetID) {
+                let document = textProvider.cachedDocument(for: url, pageIndex: source.pageIndex)
+                matches += pdfMatches(query: query, page: page, url: url, pageWidth: pageWidth, document: document)
+            }
+            return matches
+        }
+    }
+
+    /// 用户明确发起笔记内搜索时按页解析扫描文字。调用方取消查询时会释放正在解析的页。
+    @MainActor
+    static func resolveMatches(
+        query: String,
+        pages: [Page],
+        pdfURL: ((UUID) -> URL?)? = nil,
+        pageWidth: CGFloat = 600,
+        textProvider: any PDFPageTextProviding = PDFPageOCRService.shared
+    ) async throws -> [FindMatch] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        var matches: [FindMatch] = []
         for page in pages {
-            for element in page.elements {
-                guard case .text(let box) = element,
-                      box.text.localizedCaseInsensitiveContains(trimmed) else { continue }
-                results.append(FindMatch(
-                    pageID: page.id,
-                    rect: CGRect(origin: box.origin, size: CGSize(width: box.width, height: box.displayHeight))
-                ))
+            try Task.checkCancellation()
+            matches += textBoxMatches(query: query, page: page)
+            guard let source = page.pdfSource, let url = pdfURL?(source.assetID) else { continue }
+            let document: PDFPageTextDocument?
+            do {
+                document = try await textProvider.resolveDocument(for: url, pageIndex: source.pageIndex, forceRefresh: false)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                document = nil
             }
-            if let pdfMatches = pdfMatches(query: trimmed, page: page, pdfURL: pdfURL, pageWidth: pageWidth) {
-                results.append(contentsOf: pdfMatches)
+            try Task.checkCancellation()
+            matches += pdfMatches(query: query, page: page, url: url, pageWidth: pageWidth, document: document)
+        }
+        return matches
+    }
+
+    private static func textBoxMatches(query: String, page: Page) -> [FindMatch] {
+        page.elements.compactMap { element in
+            guard case .text(let box) = element,
+                  box.text.localizedCaseInsensitiveContains(query) else { return nil }
+            return FindMatch(
+                pageID: page.id,
+                rect: CGRect(origin: box.origin, size: CGSize(width: box.width, height: box.displayHeight)),
+                contextText: box.text
+            )
+        }
+    }
+
+    private static func pdfMatches(
+        query: String, page: Page, url: URL, pageWidth: CGFloat, document: PDFPageTextDocument?
+    ) -> [FindMatch] {
+        guard let source = page.pdfSource,
+              let pdfPage = PDFDocumentCache.shared.page(at: url, index: source.pageIndex),
+              let size = viewPageSize(for: page, width: pageWidth)
+        else { return [] }
+
+        let resolved = document.flatMap { candidate in
+            candidate.cacheKey == PDFPageOCRService.cacheKey(for: url, pageIndex: source.pageIndex) ? candidate : nil
+        }
+        func match(_ bounds: CGRect, context: String) -> FindMatch? {
+            guard !bounds.isNull, !bounds.isEmpty else { return nil }
+            let rect = PDFTextSelectionView.pdfRectToViewRect(
+                bounds, page: pdfPage, pageSize: size, extraRotation: page.rotationDegrees
+            ).intersection(CGRect(origin: .zero, size: size))
+            guard !rect.isNull, rect.width > 0.5, rect.height > 0.5 else { return nil }
+            return FindMatch(pageID: page.id, rect: rect, contextText: context)
+        }
+        if let resolved, resolved.source != .native {
+            let text = resolved.fullText as NSString
+            return occurrences(of: query, in: text).compactMap { range in
+                let bounds = enclosingTokens(for: range, in: resolved.tokens)
+                    .reduce(CGRect.null) { $0.union($1.pdfRect) }
+                return match(bounds, context: text as String)
             }
+        }
+        guard let native = pdfPage.string else { return [] }
+        let text = native as NSString
+        var matches: [FindMatch] = []
+        for range in occurrences(of: query, in: text) {
+            guard let selection = pdfPage.selection(for: range),
+                  let candidate = match(selection.bounds(for: pdfPage), context: native) else { continue }
+            if matches.contains(where: { existing in
+                let overlap = existing.rect.intersection(candidate.rect)
+                return overlap.width >= candidate.rect.width * 0.8 && overlap.height >= candidate.rect.height * 0.8
+            }) { continue }
+            matches.append(candidate)
+        }
+        return matches
+    }
+
+    private static func occurrences(of query: String, in text: NSString) -> [NSRange] {
+        var start = 0
+        var results: [NSRange] = []
+        while start < text.length {
+            let remaining = NSRange(location: start, length: text.length - start)
+            let found = text.range(of: query, options: .caseInsensitive, range: remaining)
+            guard found.location != NSNotFound else { break }
+            results.append(found)
+            start = NSMaxRange(found)
         }
         return results
     }
 
-    /// 在单页 PDF 文字中查找所有匹配子串，并返回该页视图坐标下的高亮矩形。
-    private static func pdfMatches(
-        query: String,
-        page: Page,
-        pdfURL: ((UUID) -> URL?)?,
-        pageWidth: CGFloat
-    ) -> [FindMatch]? {
-        guard let source = page.pdfSource,
-              let url = pdfURL?(source.assetID),
-              let pdfPage = PDFDocumentCache.shared.page(at: url, index: source.pageIndex),
-              let pageText = pdfPage.string, !pageText.isEmpty,
-              let pdfPageSize = viewPageSize(for: page, width: pageWidth)
-        else { return nil }
-
-        let text = pageText as NSString
-        // PDFPage 的选区范围以该页文字为坐标系。
-        guard text.length > 0 else { return nil }
-        var searchRange = NSRange(location: 0, length: text.length)
-        var matches: [FindMatch] = []
-        while searchRange.length > 0 {
-            let found = text.range(of: query, options: .caseInsensitive, range: searchRange)
-            guard found.location != NSNotFound else { break }
-            if let selection = pdfPage.selection(for: found) {
-                let bounds = selection.bounds(for: pdfPage)
-                let rect = PDFTextSelectionView.pdfRectToViewRect(
-                    bounds, page: pdfPage, pageSize: pdfPageSize,
-                    extraRotation: page.rotationDegrees
-                )
-                if rect.width > 0.5, rect.height > 0.5, rect.intersects(CGRect(origin: .zero, size: pdfPageSize)) {
-                    matches.append(FindMatch(pageID: page.id, rect: rect))
-                }
+    private static func enclosingTokens(for range: NSRange, in tokens: [PDFTextToken]) -> ArraySlice<PDFTextToken> {
+        var low = 0
+        var high = tokens.count
+        while low < high {
+            let middle = low + (high - low) / 2
+            if NSMaxRange(tokens[middle].utf16Range) <= range.location {
+                low = middle + 1
+            } else {
+                high = middle
             }
-            let next = found.location + max(found.length, 1)
-            guard next < text.length else { break }
-            searchRange = NSRange(location: next, length: text.length - next)
         }
-        return matches
+        return tokens[low...].prefix { $0.utf16Range.location < NSMaxRange(range) }
     }
 
     /// PDF 页在当前编辑器宽度下的显示尺寸，保持原文档宽高比。

@@ -402,3 +402,83 @@ final class PDFTextAndSearchTests: XCTestCase {
         XCTAssertGreaterThan(totalText, 5_000)
     }
 }
+
+extension PDFTextAndSearchTests {
+    func testNotebookFindMatchesScannedWordWithExactBoxAndSeparateOverlays() async throws {
+        let scan = PDFOCRFixture.scan([("Orchid archive", CGPoint(x: 40, y: 230))])
+        let data = PDFOCRFixture.data { _, _ in scan.draw(at: .zero) }
+        let url = try writePDF(data, name: "scan-find")
+        let assetID = UUID()
+        let pageSource = PDFPageSource(assetID: assetID, pageIndex: 0,
+                                       pageWidth: PDFOCRFixture.size.width, pageHeight: PDFOCRFixture.size.height)
+        var page = Page(template: .blank)
+        page.pdfSource = pageSource
+        page.rotationDegrees = 90
+        page.elements = [.text(TextElement(
+            origin: CGPoint(x: 155, y: 135),
+            width: 180,
+            text: "Overlayneedle",
+            color: ElementColor(Color.black.resolve(in: EnvironmentValues()))
+        ))]
+        let provider = PDFPageOCRService.shared
+        let lookup: (UUID) -> URL? = { $0 == assetID ? url : nil }
+        let width: CGFloat = 840
+        XCTAssertTrue(FindIndexer.matches(query: "Orchid", pages: [page], pdfURL: lookup,
+                                          pageWidth: width, textProvider: provider).isEmpty)
+        let matches = try await FindIndexer.resolveMatches(query: "orchid", pages: [page],
+                                                           pdfURL: lookup, pageWidth: width, textProvider: provider)
+        XCTAssertEqual(matches.count, 1)
+        let match = try XCTUnwrap(matches.first)
+        XCTAssertEqual(match.pageID, page.id)
+        XCTAssertEqual(match.kind, .precise)
+        XCTAssertEqual(match.contextText, "Orchid archive")
+        let pdf = try XCTUnwrap(PDFDocumentCache.shared.page(at: url, index: 0))
+        let document = try XCTUnwrap(provider.cachedDocument(for: url, pageIndex: 0))
+        let token = try XCTUnwrap(document.tokens.first { $0.text == "Orchid" })
+        let size = CGSize(width: width, height: width / page.effectiveAspectRatio)
+        let expected = PDFTextSelectionView.pdfRectToViewRect(token.pdfRect, page: pdf, pageSize: size, extraRotation: 90)
+        XCTAssertEqual(match.rect, expected)
+        let rendered = try XCTUnwrap(PDFPageRenderer.render(page: pdf, size: size, extraRotation: 90))
+        XCTAssertGreaterThan(darkPixelCount(in: rendered, rect: match.rect), 50)
+        XCTAssertEqual(FindIndexer.matches(query: "orchid", pages: [page], pdfURL: lookup,
+                                           pageWidth: width, textProvider: provider).first?.rect, match.rect)
+
+        // Notebook layers travel through their own search paths and are absent from PDF OCR.
+        XCTAssertFalse(document.fullText.contains("Overlayneedle"))
+        XCTAssertFalse(document.fullText.contains("Inkneedle"))
+        let points = [CGPoint(x: 50, y: 130), CGPoint(x: 135, y: 160)].enumerated().map { index, point in
+            PKStrokePoint(location: point, timeOffset: Double(index) * 0.04,
+                          size: CGSize(width: 4, height: 4), opacity: 1, force: 0.6,
+                          azimuth: 0, altitude: .pi / 2)
+        }
+        let path = PKStrokePath(controlPoints: points, creationDate: Date())
+        let drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: path)])
+        let inkData = drawing.dataRepresentation()
+        let notebook = NotebookDocument(id: UUID(), name: "Scanned search", pages: [page])
+        let drawings = [page.id: drawing]
+        let handIndex = await NotebookTextIndexStore.build(document: notebook, drawings: drawings, pdfURL: lookup,
+                                                          recognize: { _ in "Inkneedle" })
+        XCTAssertTrue(handIndex.pages?.first?.text.contains("Orchid archive") == true)
+        XCTAssertTrue(handIndex.pages?.first?.text.contains("Overlayneedle") == true)
+        XCTAssertEqual(handIndex.pages?.first?.handwriting, "Inkneedle")
+        let ink = FindIndexer.handwritingMatches(query: "inkneedle", pages: [page], index: handIndex, drawings: drawings)
+        XCTAssertEqual(ink.first?.kind, .page)
+        XCTAssertEqual(FindIndexer.matches(query: "overlayneedle", pages: [page], pdfURL: lookup,
+                                           textProvider: provider).first?.contextText, "Overlayneedle")
+        XCTAssertEqual(try Data(contentsOf: url), data)
+        XCTAssertEqual(drawing.dataRepresentation(), inkData)
+    }
+
+    func testNotebookFindOnlyReturnsOneMatchForHybridOverlap() async throws {
+        let url = try writePDF(PDFOCRFixture.mixedData(), name: "mixed-find")
+        let source = PDFPageSource(assetID: UUID(), pageIndex: 0, pageWidth: 420, pageHeight: 595)
+        var page = Page(template: .blank)
+        page.pdfSource = source
+        let provider = PDFPageOCRService()
+        let matches = try await FindIndexer.resolveMatches(query: "reference", pages: [page], pdfURL: { _ in url },
+                                                           textProvider: provider)
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertEqual(matches.first?.kind, .precise)
+        XCTAssertTrue(matches.first?.contextText?.contains("Orchid archive") == true)
+    }
+}

@@ -17,6 +17,12 @@ struct NotebookTextIndex: Codable {
         var text: String
     }
 
+    struct PDFTextSnapshot: Codable, Hashable {
+        var fingerprint: PDFSourceFingerprint
+        var pageIndex: Int
+        var text: String
+    }
+
     /// 单页索引状态。笔迹指纹与 OCR 指纹不一致表示该页手写等待重新识别。
     struct PageState: Codable, Hashable {
         var pageID: UUID
@@ -27,6 +33,7 @@ struct NotebookTextIndex: Codable {
         var modifiedAt: Double?
         var drawingSignature: String
         var ocrSignature: String?
+        var pdfText: PDFTextSnapshot? = nil
     }
 
     static let currentVersion = 2
@@ -120,8 +127,8 @@ enum NotebookTextIndexStore {
     ) async -> NotebookTextIndex {
         var states: [NotebookTextIndex.PageState] = []
         for (index, page) in document.pages.enumerated() {
-            let text = textParts(for: page, pdfURL: pdfURL).text
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let parts = textParts(for: page, pdfURL: pdfURL)
+            let text = parts.text
             let drawing = drawings[page.id] ?? PKDrawing()
             let signature = drawingSignature(for: drawing)
             var handwriting = ""
@@ -137,7 +144,8 @@ enum NotebookTextIndexStore {
                 textSignature: fingerprint(text),
                 modifiedAt: page.modifiedAt.timeIntervalSince1970,
                 drawingSignature: signature,
-                ocrSignature: signature
+                ocrSignature: signature,
+                pdfText: parts.pdfText
             ))
         }
         return NotebookTextIndex(entries: NotebookTextIndex.makeEntries(from: states), pages: states)
@@ -150,8 +158,8 @@ enum NotebookTextIndexStore {
                               pdfURL: ((UUID) -> URL?)? = nil) -> NotebookTextIndex {
         var states: [NotebookTextIndex.PageState] = []
         for (index, page) in document.pages.enumerated() {
-            let text = textParts(for: page, pdfURL: pdfURL).text
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let parts = textParts(for: page, pdfURL: pdfURL)
+            let text = parts.text
             states.append(.init(
                 pageID: page.id,
                 pageNumber: index + 1,
@@ -161,7 +169,8 @@ enum NotebookTextIndexStore {
                 modifiedAt: page.modifiedAt.timeIntervalSince1970,
                 // 空字符串表示“尚未了解该页笔迹指纹”，下次增量更新会补读。
                 drawingSignature: "",
-                ocrSignature: nil
+                ocrSignature: nil,
+                pdfText: parts.pdfText
             ))
         }
         return NotebookTextIndex(entries: NotebookTextIndex.makeEntries(from: states), pages: states)
@@ -250,13 +259,16 @@ enum NotebookTextIndexStore {
 
             let text: String
             let textSignature: String
-            if let existing, unchanged {
+            let pdfText: NotebookTextIndex.PDFTextSnapshot?
+            if let existing, unchanged, pdfURL == nil || (page.pdfSource == nil && existing.pdfText == nil) {
                 text = existing.text
                 textSignature = existing.textSignature
+                pdfText = existing.pdfText
             } else {
-                text = textParts(for: page, pdfURL: pdfURL).text
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let parts = textParts(for: page, pdfURL: pdfURL, previousPDFText: existing?.pdfText)
+                text = parts.text
                 textSignature = fingerprint(text)
+                pdfText = parts.pdfText
             }
 
             var resolvedDrawing: PKDrawing?
@@ -314,7 +326,8 @@ enum NotebookTextIndexStore {
                 textSignature: textSignature,
                 modifiedAt: modifiedAt,
                 drawingSignature: drawingSignatureValue,
-                ocrSignature: ocrSignature
+                ocrSignature: ocrSignature,
+                pdfText: pdfText
             ))
         }
         return ReconcileResult(
@@ -467,23 +480,39 @@ enum NotebookTextIndexStore {
 
     private struct PageText {
         var parts: [String]
-        var text: String { parts.joined(separator: " ") }
+        var pdfText: NotebookTextIndex.PDFTextSnapshot?
+        var text: String {
+            parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
-    /// 文本框文字 + PDF 文字。PDF 页面通过共享缓存读取，避免每次重建都重新解析文档。
-    private static func textParts(for page: Page, pdfURL: ((UUID) -> URL?)?) -> PageText {
+    /// 复用已按需解析的页面。建索引时只读取缓存或原生文字，不启动 PDF 底图 OCR。
+    private static func textParts(
+        for page: Page, pdfURL: ((UUID) -> URL?)?,
+        previousPDFText: NotebookTextIndex.PDFTextSnapshot? = nil
+    ) -> PageText {
         var parts = page.elements.compactMap { element -> String? in
             guard case .text(let box) = element, !box.text.isEmpty else { return nil }
             return box.text
         }
-        if let source = page.pdfSource,
-           let url = pdfURL?(source.assetID),
-           let pdfPage = PDFDocumentCache.shared.page(at: url, index: source.pageIndex),
-           let text = pdfPage.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !text.isEmpty {
-            parts.append(text)
+        guard let source = page.pdfSource, let url = pdfURL?(source.assetID),
+              let key = PDFPageOCRService.cacheKey(for: url, pageIndex: source.pageIndex)
+        else { return PageText(parts: parts) }
+
+        let text: String
+        if let cached = PDFPageOCRService.shared.cachedDocument(for: url, pageIndex: source.pageIndex),
+           cached.cacheKey == key, cached.source != .native {
+            text = cached.fullText
+        } else if let previousPDFText,
+                  previousPDFText.fingerprint == key.fingerprint, previousPDFText.pageIndex == source.pageIndex {
+            text = previousPDFText.text
+        } else {
+            text = PDFDocumentCache.shared.page(at: url, index: source.pageIndex)?.string ?? ""
         }
-        return PageText(parts: parts)
+        let pdfText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !pdfText.isEmpty { parts.append(pdfText) }
+        return PageText(parts: parts, pdfText: .init(fingerprint: key.fingerprint,
+                                                    pageIndex: source.pageIndex, text: pdfText))
     }
 
     private static func inkBounds(for drawing: PKDrawing) -> CGRect? {
