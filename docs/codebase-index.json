@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "c22ee6f26251f01427c48a71a19a5b9ba2fd9c27",
-  "codeBaselineShort": "c22ee6f",
+  "codeBaselineCommit": "ed26a3b655328a36ff70deffdd81171b3ad636e1",
+  "codeBaselineShort": "ed26a3b",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -10,12 +10,12 @@
     "project.yml"
   ],
   "stats": {
-    "sourceFiles": 96,
-    "sourceLines": 40646,
-    "unitTestFiles": 35,
-    "unitTestMethods": 340,
+    "sourceFiles": 99,
+    "sourceLines": 43254,
+    "unitTestFiles": 37,
+    "unitTestMethods": 374,
     "uiTestFiles": 26,
-    "uiTestMethods": 140
+    "uiTestMethods": 142
   },
   "hotPaths": [
     {
@@ -34,31 +34,31 @@
             },
             {
               "label": "PDFSelectionHandleLogic",
-              "line": 131
+              "line": 214
             },
             {
               "label": "PDFSelectionDragLogic",
-              "line": 157
+              "line": 262
             },
             {
               "label": "PDFTextSelectionView",
-              "line": 207
+              "line": 482
             },
             {
               "label": "PDFTextSelectionGestureView",
-              "line": 733
+              "line": 1022
             },
             {
               "label": "hitTest(_:with:)",
-              "line": 848
+              "line": 1137
             },
             {
               "label": "detachSecondaryRecognizers",
-              "line": 904
+              "line": 1193
             },
             {
               "label": "PDFTextSelectionDragRecognizer",
-              "line": 927
+              "line": 1216
             }
           ]
         },
@@ -71,15 +71,15 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 1973
+              "line": 2047
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 2012
+              "line": 2082
             },
             {
               "label": "handlePDFTextAIAction",
-              "line": 1387
+              "line": 1439
             }
           ]
         },
@@ -135,11 +135,11 @@
             },
             {
               "label": "cachedPageImage / loadPageImage",
-              "line": 273
+              "line": 288
             },
             {
               "label": "prefetchPages",
-              "line": 355
+              "line": 372
             }
           ]
         },
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1660
+              "line": 1717
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1564
+              "line": 1621
             }
           ]
         },
@@ -238,7 +238,7 @@
             },
             {
               "label": "AIModuleHooks",
-              "line": 597
+              "line": 693
             }
           ]
         },
@@ -273,15 +273,15 @@
           "symbols": [
             {
               "label": "AIChatController",
-              "line": 5
+              "line": 6
             },
             {
               "label": "triggerQuickAction",
-              "line": 271
+              "line": 325
             },
             {
               "label": "send",
-              "line": 364
+              "line": 607
             }
           ]
         },
@@ -294,11 +294,11 @@
             },
             {
               "label": "insertTextNote",
-              "line": 91
+              "line": 156
             },
             {
               "label": "insertFlashcardPage",
-              "line": 138
+              "line": 203
             }
           ]
         },
@@ -325,15 +325,15 @@
           "symbols": [
             {
               "label": "aiNotebookCallbacks",
-              "line": 1308
+              "line": 1341
             },
             {
               "label": "insertAINote / insertAIFlashcard",
-              "line": 1326
+              "line": 1371
             },
             {
               "label": "requestAIPageContext",
-              "line": 1373
+              "line": 1418
             }
           ]
         }
@@ -418,7 +418,7 @@
           "symbols": [
             {
               "label": "NotebookTextIndexStore",
-              "line": 67
+              "line": 74
             }
           ]
         },
@@ -438,18 +438,18 @@
     "AI": [
       {
         "file": "Inkleaf/AI/AIChatController.swift",
-        "lines": 502,
+        "lines": 760,
         "types": [
           {
             "kind": "class",
             "name": "AIChatController",
-            "line": 5
+            "line": 6
           }
         ]
       },
       {
         "file": "Inkleaf/AI/AIConfigurationStore.swift",
-        "lines": 130,
+        "lines": 175,
         "types": [
           {
             "kind": "struct",
@@ -460,7 +460,7 @@
       },
       {
         "file": "Inkleaf/AI/AIContracts.swift",
-        "lines": 653,
+        "lines": 749,
         "types": [
           {
             "kind": "enum",
@@ -510,62 +510,87 @@
           {
             "kind": "enum",
             "name": "AIMessageRole",
-            "line": 371
+            "line": 379
           },
           {
             "kind": "struct",
             "name": "AIMessage",
-            "line": 378
+            "line": 386
           },
           {
             "kind": "struct",
             "name": "AIConversation",
-            "line": 410
+            "line": 418
           },
           {
             "kind": "struct",
             "name": "AIPageContextSnapshot",
-            "line": 433
+            "line": 441
           },
           {
             "kind": "struct",
             "name": "AIFlashcardDraft",
-            "line": 442
+            "line": 451
           },
           {
             "kind": "enum",
             "name": "AIConnectionTestResult",
-            "line": 448
+            "line": 457
           },
           {
             "kind": "enum",
             "name": "AIError",
-            "line": 454
+            "line": 463
+          },
+          {
+            "kind": "enum",
+            "name": "AIModelVisionCapability",
+            "line": 503
+          },
+          {
+            "kind": "enum",
+            "name": "AIPageActionFailureReason",
+            "line": 509
+          },
+          {
+            "kind": "struct",
+            "name": "AIPageAttachmentConfirmation",
+            "line": 518
+          },
+          {
+            "kind": "struct",
+            "name": "AIPageActionRetryContext",
+            "line": 531
+          },
+          {
+            "kind": "struct",
+            "name": "AIPageMaterialExtractionResult",
+            "line": 539
           },
           {
             "kind": "enum",
             "name": "AISidebarMetrics",
-            "line": 494
+            "line": 555
           },
           {
             "kind": "protocol",
             "name": "AIKeychainStoring",
-            "line": 503
+            "line": 564
           },
           {
             "kind": "struct",
             "name": "AINotebookActionCallbacks",
-            "line": 510
+            "line": 571
           },
           {
             "kind": "protocol",
             "name": "AIChatSessionProviding",
-            "line": 532
+            "line": 607
           },
           {
             "kind": "enum",
             "name": "AIModuleHooks",
-            "line": 597
+            "line": 693
           }
         ]
       },
@@ -660,7 +685,7 @@
       },
       {
         "file": "Inkleaf/AI/AIModuleBootstrap.swift",
-        "lines": 206,
+        "lines": 213,
         "types": [
           {
             "kind": "enum",
@@ -671,7 +696,7 @@
       },
       {
         "file": "Inkleaf/AI/AINotebookBridge.swift",
-        "lines": 280,
+        "lines": 336,
         "types": [
           {
             "kind": "enum",
@@ -725,12 +750,32 @@
       },
       {
         "file": "Inkleaf/AI/EditorAISidebarView.swift",
-        "lines": 1840,
+        "lines": 2679,
         "types": [
           {
             "kind": "struct",
             "name": "EditorAISidebarView",
             "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "AIPageActionFailurePresentation",
+            "line": 2274
+          },
+          {
+            "kind": "enum",
+            "name": "ActionKind",
+            "line": 2275
+          },
+          {
+            "kind": "struct",
+            "name": "ActionOption",
+            "line": 2283
+          },
+          {
+            "kind": "struct",
+            "name": "AIPageAttachmentConfirmationSheet",
+            "line": 2481
           }
         ]
       }
@@ -1175,7 +1220,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3073,
+        "lines": 3143,
         "types": [
           {
             "kind": "struct",
@@ -1200,27 +1245,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 2571
+            "line": 2641
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 2926
-          },
-          {
-            "kind": "struct",
-            "name": "NewPageSheet",
-            "line": 2986
-          },
-          {
-            "kind": "enum",
-            "name": "NewPagePosition",
             "line": 2996
           },
           {
             "kind": "struct",
+            "name": "NewPageSheet",
+            "line": 3056
+          },
+          {
+            "kind": "enum",
+            "name": "NewPagePosition",
+            "line": 3066
+          },
+          {
+            "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 3013
+            "line": 3083
           }
         ]
       },
@@ -2125,7 +2170,7 @@
     "PDF": [
       {
         "file": "Inkleaf/PDF/PDFDocumentCache.swift",
-        "lines": 670,
+        "lines": 696,
         "types": [
           {
             "kind": "struct",
@@ -2192,6 +2237,42 @@
         ]
       },
       {
+        "file": "Inkleaf/PDF/PDFPageOCRService.swift",
+        "lines": 651,
+        "types": [
+          {
+            "kind": "class",
+            "name": "PDFPageOCRService",
+            "line": 8
+          },
+          {
+            "kind": "enum",
+            "name": "ResolutionError",
+            "line": 11
+          },
+          {
+            "kind": "struct",
+            "name": "Piece",
+            "line": 175
+          },
+          {
+            "kind": "struct",
+            "name": "Row",
+            "line": 184
+          },
+          {
+            "kind": "struct",
+            "name": "Raster",
+            "line": 189
+          },
+          {
+            "kind": "struct",
+            "name": "RasterScan",
+            "line": 587
+          }
+        ]
+      },
+      {
         "file": "Inkleaf/PDF/PDFPagePickerSheet.swift",
         "lines": 181,
         "types": [
@@ -2210,6 +2291,57 @@
             "kind": "struct",
             "name": "PDFPageSource",
             "line": 7
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFPageTextContracts.swift",
+        "lines": 71,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "PDFSourceFingerprint",
+            "line": 5
+          },
+          {
+            "kind": "struct",
+            "name": "PDFPageTextCacheKey",
+            "line": 11
+          },
+          {
+            "kind": "enum",
+            "name": "PDFPageTextSource",
+            "line": 16
+          },
+          {
+            "kind": "struct",
+            "name": "PDFTextToken",
+            "line": 22
+          },
+          {
+            "kind": "struct",
+            "name": "PDFTextLine",
+            "line": 32
+          },
+          {
+            "kind": "struct",
+            "name": "PDFPageTextDocument",
+            "line": 41
+          },
+          {
+            "kind": "struct",
+            "name": "PDFUnifiedTextSelection",
+            "line": 52
+          },
+          {
+            "kind": "protocol",
+            "name": "PDFPageTextProviding",
+            "line": 61
+          },
+          {
+            "kind": "protocol",
+            "name": "PDFUnifiedSelectionEngine",
+            "line": 67
           }
         ]
       },
@@ -2246,7 +2378,7 @@
       },
       {
         "file": "Inkleaf/PDF/PDFTextSelectionView.swift",
-        "lines": 1075,
+        "lines": 1364,
         "types": [
           {
             "kind": "enum",
@@ -2266,32 +2398,48 @@
           {
             "kind": "enum",
             "name": "PDFSelectionOrder",
-            "line": 114
+            "line": 131
           },
           {
             "kind": "enum",
             "name": "PDFSelectionHandleLogic",
-            "line": 131
+            "line": 214
           },
           {
             "kind": "struct",
             "name": "Result",
-            "line": 132
+            "line": 215
           },
           {
             "kind": "enum",
             "name": "PDFSelectionDragLogic",
-            "line": 157
+            "line": 262
+          },
+          {
+            "kind": "struct",
+            "name": "PDFSelectionInteraction",
+            "line": 344
           },
           {
             "kind": "struct",
             "name": "PDFTextSelectionView",
-            "line": 207
+            "line": 482
           },
           {
             "kind": "enum",
             "name": "Mode",
-            "line": 928
+            "line": 1217
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/PDF/PDFUnifiedSelectionEngine.swift",
+        "lines": 109,
+        "types": [
+          {
+            "kind": "struct",
+            "name": "DefaultPDFUnifiedSelectionEngine",
+            "line": 5
           }
         ]
       }
@@ -2299,7 +2447,7 @@
     "Search": [
       {
         "file": "Inkleaf/Search/FindIndexer.swift",
-        "lines": 142,
+        "lines": 204,
         "types": [
           {
             "kind": "enum",
@@ -2332,7 +2480,7 @@
       },
       {
         "file": "Inkleaf/Search/NotebookTextIndex.swift",
-        "lines": 561,
+        "lines": 590,
         "types": [
           {
             "kind": "struct",
@@ -2346,33 +2494,38 @@
           },
           {
             "kind": "struct",
+            "name": "PDFTextSnapshot",
+            "line": 20
+          },
+          {
+            "kind": "struct",
             "name": "PageState",
-            "line": 21
+            "line": 27
           },
           {
             "kind": "enum",
             "name": "NotebookTextIndexStore",
-            "line": 67
+            "line": 74
           },
           {
             "kind": "struct",
             "name": "HandwritingRequest",
-            "line": 69
+            "line": 76
           },
           {
             "kind": "struct",
             "name": "OCRResult",
-            "line": 75
+            "line": 82
           },
           {
             "kind": "struct",
             "name": "ReconcileResult",
-            "line": 81
+            "line": 88
           },
           {
             "kind": "actor",
             "name": "NotebookTextIndexUpdater",
-            "line": 512
+            "line": 541
           }
         ]
       }
@@ -2623,107 +2776,143 @@
       "methods": [
         {
           "name": "testDefaultConfigurationUsesGeminiAndGoogleAIStudio",
-          "line": 6
+          "line": 7
         },
         {
           "name": "testRetiredBuiltInDefaultModelMigratesUnlessExplicitlyCustom",
-          "line": 22
+          "line": 23
         },
         {
           "name": "testCustomModelsDoNotLeakAcrossBuiltInProviders",
-          "line": 39
+          "line": 40
         },
         {
           "name": "testNormalizationRejectsForeignBareModel",
-          "line": 72
+          "line": 73
         },
         {
           "name": "testSwitchModelIgnoresBlankInput",
-          "line": 94
+          "line": 95
         },
         {
           "name": "testLegacyConfigurationWithCustomModelsDecodesLosslessly",
-          "line": 109
+          "line": 110
         },
         {
           "name": "testRefreshAvailableModelsFetchesStripsPrefixFiltersNonChatAndSorts",
-          "line": 132
+          "line": 133
         },
         {
           "name": "testLocalSecretsSanitizeIgnoresEmptyPlaceholderAndUnexpandedValues",
-          "line": 154
+          "line": 155
         },
         {
           "name": "testGeminiKeychainOverridesLocalBuildAndClearRestoresFallback",
-          "line": 163
+          "line": 164
         },
         {
           "name": "testSettingsNormalizeAndStoreKeysSeparatelyPerProvider",
-          "line": 199
+          "line": 200
         },
         {
           "name": "testUsageEstimatesMixedTextQuotesAndImages",
-          "line": 259
+          "line": 260
         },
         {
           "name": "testUsageStoreAggregatesLocalCalendarDaysAndPrunesOnReadAndWrite",
-          "line": 271
+          "line": 272
         },
         {
           "name": "testControllerCountsActualChatHistoryAndRestoresAndResetsUsageWithoutStoringKeysOrText",
-          "line": 315
+          "line": 316
         },
         {
           "name": "testBaseURLValidationAndDefaultFallback",
-          "line": 368
+          "line": 370
         },
         {
           "name": "testOpenAISSEHandlesFragmentedUTF8CRLFCommentsAndDone",
-          "line": 389
+          "line": 391
         },
         {
           "name": "testAnthropicSSEIgnoresNonTextAndMapsInStreamErrors",
-          "line": 408
+          "line": 410
         },
         {
           "name": "testOpenRouterMultimodalRequestAndStream",
-          "line": 426
+          "line": 428
         },
         {
           "name": "testAnthropicMultimodalRequestAndStream",
-          "line": 461
+          "line": 463
         },
         {
           "name": "testProbeSuccessIsLightweightForBothFormatsAndAllowsKeylessCustom",
-          "line": 495
+          "line": 497
         },
         {
           "name": "testProbeAndStreamClassifyHTTPAndTransportFailures",
-          "line": 525
+          "line": 527
         },
         {
           "name": "testConversationStoreAndControllerNeverWriteReadOnlyNotebook",
-          "line": 566
+          "line": 568
         },
         {
           "name": "testControllerStopsAndPersistsPartialThenRetriesAndRegeneratesInPlace",
-          "line": 617
+          "line": 619
         },
         {
           "name": "testControllerNetworkFailureRetriesWithoutDuplicatingUserAndSwitchStopsStream",
-          "line": 680
+          "line": 683
         },
         {
           "name": "testMarkingActiveNotebookReadOnlyStopsStreamBeforeWritingPartial",
-          "line": 712
+          "line": 715
         },
         {
           "name": "testControllerUpdatesConnectionTestAndClearsItOnModelChange",
-          "line": 731
+          "line": 734
         },
         {
           "name": "testQuickActionsTemplatesPageContextAndFlashcardDrafts",
-          "line": 747
+          "line": 750
+        },
+        {
+          "name": "testVisionCapabilityUsesProviderAndExactModelIDs",
+          "line": 825
+        },
+        {
+          "name": "testThreePageActionsSendOnlyLocalNativeScannedAndMergedText",
+          "line": 848
+        },
+        {
+          "name": "testPageAttachmentRequiresConfirmationAndOnlySendsPreviewOnce",
+          "line": 913
+        },
+        {
+          "name": "testUnsupportedUnknownAndChangedDestinationsCannotReceiveImages",
+          "line": 968
+        },
+        {
+          "name": "testAllExtractionFailuresRetryOriginalFlashcardWithoutHistoryOrDraft",
+          "line": 1010
+        },
+        {
+          "name": "testFailedImageRequestRetriesWithNewPreviewAndFreshMaterial",
+          "line": 1068
+        },
+        {
+          "name": "testUnboundPageActionCannotRetryAnEarlierOrdinaryMessage",
+          "line": 1105
+        },
+        {
+          "name": "testManualFormulaScreenshotAlsoNeedsPreviewAndIsNotReplayable",
+          "line": 1120
+        },
+        {
+          "name": "testLateExtractionCannotSendAfterPageOrNotebookChanges",
+          "line": 1147
         }
       ]
     },
@@ -2819,27 +3008,43 @@
       "methods": [
         {
           "name": "testExtractPageContextIncludesPDFTextTextBoxAndCompressedScreenshot",
-          "line": 81
+          "line": 82
         },
         {
           "name": "testExtractPageContextWithoutScreenshotOnlyReturnsText",
-          "line": 114
+          "line": 116
+        },
+        {
+          "name": "testPageMaterialRetainsBothAnnotationSourcesWithNativeScannedAndHybridText",
+          "line": 133
+        },
+        {
+          "name": "testHeaderAndPageNumberAloneAreNotMaterialButImageCanBePreviewed",
+          "line": 181
+        },
+        {
+          "name": "testUnreadablePDFRecognitionErrorAndScreenshotFailureAreDistinct",
+          "line": 206
+        },
+        {
+          "name": "testLongPDFDoesNotDisplaceAnnotationSections",
+          "line": 242
         },
         {
           "name": "testInsertTextNoteKeepsInsidePageAndOffsetsRepeatedNotes",
-          "line": 130
+          "line": 260
         },
         {
           "name": "testInsertTextNoteSupportsUndoAndRedo",
-          "line": 169
+          "line": 299
         },
         {
           "name": "testInsertFlashcardPagePlacesQuestionAndAnswerOnCorrectHalves",
-          "line": 193
+          "line": 323
         },
         {
           "name": "testBridgeRefusesToWriteToCorruptedNotebook",
-          "line": 235
+          "line": 366
         }
       ]
     },
@@ -3482,6 +3687,56 @@
       ]
     },
     {
+      "file": "InkleafTests/PDFPageOCRServiceTests.swift",
+      "class": "PDFPageOCRServiceTests",
+      "methods": [
+        {
+          "name": "testRecognizesScannedChineseAndEnglishWithIndividualGlyphBounds",
+          "line": 104
+        },
+        {
+          "name": "testPageNumbersAndShortHeadersDoNotCountAsBody",
+          "line": 136
+        },
+        {
+          "name": "testNativePageNumberAndScannedBodyAreBothKept",
+          "line": 151
+        },
+        {
+          "name": "testHybridReadingOrderKeepsNativeAndRemovesOverlappingOCR",
+          "line": 167
+        },
+        {
+          "name": "testScannedColumnsReadDownBeforeMovingRight",
+          "line": 179
+        },
+        {
+          "name": "testBlankPageHasNoBodyOrTokens",
+          "line": 193
+        },
+        {
+          "name": "testOriginalRotationAndOffsetCropReturnRawPDFCoordinates",
+          "line": 204
+        },
+        {
+          "name": "testCacheReuseAndSameNameReplacementInvalidateDocumentImagesAndOCR",
+          "line": 223
+        },
+        {
+          "name": "testReplacementWhileRecognitionIsRunningCannotPublishOldText",
+          "line": 255
+        },
+        {
+          "name": "testCancellationRejectsLatePageAndKeepsActivePage",
+          "line": 282
+        },
+        {
+          "name": "testCancellingLastCallerPreventsCachingLateResult",
+          "line": 311
+        }
+      ]
+    },
+    {
       "file": "InkleafTests/PDFReadingAndJumpHistoryTests.swift",
       "class": "PDFReadingAndJumpHistoryTests",
       "methods": [
@@ -3648,6 +3903,14 @@
         {
           "name": "test200PageFixtureContainsTextAndEmbeddedImage",
           "line": 369
+        },
+        {
+          "name": "testNotebookFindMatchesScannedWordWithExactBoxAndSeparateOverlays",
+          "line": 407
+        },
+        {
+          "name": "testNotebookFindOnlyReturnsOneMatchForHybridOverlap",
+          "line": 472
         }
       ]
     },
@@ -3718,6 +3981,44 @@
         {
           "name": "testRequiresTwoFingerPanDefaultsForOrdinaryReadingAndDrawing",
           "line": 347
+        },
+        {
+          "name": "testOCRDirectCrossLineDragSelectionFromParagraphMiddle",
+          "line": 430
+        },
+        {
+          "name": "testHybridLongPressExtensionAndHandleTokenAdjustment",
+          "line": 451
+        },
+        {
+          "name": "testRotatedPageSelectionOrderAndHandleCentersDoNotInvert",
+          "line": 488
+        },
+        {
+          "name": "testVisionCapabilityAllowsImageInputOnlyWhenSupported",
+          "line": 532
+        },
+        {
+          "name": "testPageActionFailurePresentationCoversAllSixReasonsAndPageJump",
+          "line": 538
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/PDFUnifiedSelectionEngineTests.swift",
+      "class": "PDFUnifiedSelectionEngineTests",
+      "methods": [
+        {
+          "name": "testHybridWordAndReverseCrossLineDragUseTokenOrder",
+          "line": 12
+        },
+        {
+          "name": "testBothHandlesSnapToSingleChineseCharacters",
+          "line": 38
+        },
+        {
+          "name": "testNativeWordAndRotatedHandlesUseOriginalCropCoordinates",
+          "line": 67
         }
       ]
     },
@@ -4202,16 +4503,24 @@
           "line": 155
         },
         {
+          "name": "testPageActionsFromWelcomeAndComposerUseCurrentPDF",
+          "line": 226
+        },
+        {
+          "name": "testPageAttachmentPreviewCancelAndConfirm",
+          "line": 249
+        },
+        {
           "name": "testDockedSidebarKeepsFormulaInBoundsWhileResizing",
-          "line": 224
+          "line": 284
         },
         {
           "name": "testLibrarySettingsAIEntryAndPortraitSidebarToggle",
-          "line": 276
+          "line": 336
         },
         {
           "name": "testInlineOpenAIAPIConfigAndCodexComposerModelPicker",
-          "line": 314
+          "line": 374
         }
       ]
     },
