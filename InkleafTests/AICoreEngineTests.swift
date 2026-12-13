@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import XCTest
 @testable import Inkleaf
 
@@ -319,6 +320,7 @@ final class AICoreEngineTests: XCTestCase {
             .stream("答案abcd")
         }
         let controller = fixture.controller
+        controller.switchModel(AIProviderPreset.gemini.defaultModel)
         XCTAssertEqual(controller.usageSummary, .empty)
         controller.loadNotebook(id: UUID(), name: "课堂笔记", isReadOnlyDocument: false)
         controller.draftInput = "abcd中文"
@@ -616,7 +618,7 @@ final class AICoreEngineTests: XCTestCase {
     @MainActor
     func testControllerStopsAndPersistsPartialThenRetriesAndRegeneratesInPlace() async throws {
         let cancelled = expectation(description: "URLSession cancelled the unfinished stream")
-        let fixture = try ChatFixture { _, index in
+        let fixture = try ChatFixture(provider: .gemini, localGeminiAPIKeyProvider: { "test-key" }) { _, index in
             switch index {
             case 0:
                 return .init(chunks: [Data(Self.openAIEvent("收到部分🚀").utf8)], finish: false) { cancelled.fulfill() }
@@ -628,6 +630,7 @@ final class AICoreEngineTests: XCTestCase {
         let controller = fixture.controller
         let notebook = UUID()
         controller.loadNotebook(id: notebook, name: "课堂笔记", isReadOnlyDocument: false)
+        controller.switchModel(AIProviderPreset.gemini.defaultModel)
         let jpeg = Data([0xff, 0xd8, 0x01, 0x02, 0xff, 0xd9])
         controller.pendingImage = AIImageAttachment(jpegData: jpeg, label: "截图")
         controller.draftInput = "第一题"
@@ -745,19 +748,20 @@ final class AICoreEngineTests: XCTestCase {
 
     @MainActor
     func testQuickActionsTemplatesPageContextAndFlashcardDrafts() async throws {
-        let fixture = try ChatFixture { _, index in
+        let fixture = try ChatFixture(provider: .gemini, localGeminiAPIKeyProvider: { "test-key" }) { _, index in
             index == 5 ? .stream("**Q:** 什么是惯性？\n**A:** 物体保持原运动状态的性质。") : .stream("普通回答")
         }
         let controller = fixture.controller
         let notebook = UUID()
         controller.loadNotebook(id: notebook, name: "课堂笔记", isReadOnlyDocument: false)
+        controller.switchModel(AIProviderPreset.gemini.defaultModel)
         controller.configuration.targetLanguage = "日本語"
         controller.configuration.translationPrompt = "译为{targetLanguage}"
         controller.configuration.explainPrompt = "用{targetLanguage}解释"
         controller.configuration.maxHistoryMessages = 1
         let quote = sampleQuote
         let page = AIPageContextSnapshot(notebookName: "课堂笔记", pageID: UUID(), pageNumber: 4,
-                                         extractedText: "牛顿定律", screenshotJPEGData: Data([0xff, 0xd8, 0xff, 0xd9]))
+                                         extractedText: "牛顿定律", screenshotJPEGData: nil)
 
         controller.draftInput = "惯性的含义？"
         controller.triggerQuickAction(.ask, quote: quote, pageContext: nil)
@@ -786,16 +790,15 @@ final class AICoreEngineTests: XCTestCase {
         XCTAssertTrue(users[4].content.contains("翻译为日本語"))
         XCTAssertEqual(users[3].quote?.text, "牛顿定律")
         XCTAssertEqual(users[3].quote?.pageNumber, 4)
-        XCTAssertTrue(users[3].hasImageAttachment)
-        XCTAssertTrue(users[4].hasImageAttachment)
+        XCTAssertFalse(users[3].hasImageAttachment)
+        XCTAssertFalse(users[4].hasImageAttachment)
         XCTAssertTrue(users[5].content.contains("Q:"))
         XCTAssertTrue(users[5].content.contains("A:"))
         let pageRequest = try XCTUnwrap(fixture.http.requests.dropFirst(3).first)
         let messages = try XCTUnwrap(try pageRequest.json()["messages"] as? [[String: Any]])
         XCTAssertEqual(messages.count, 2)  // System prompt and current user only.
-        let parts = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
-        XCTAssertTrue((parts.first?["text"] as? String)?.contains("牛顿定律") == true)
-        XCTAssertEqual(parts.last?["type"] as? String, "image_url")
+        let plain = try XCTUnwrap(messages.last?["content"] as? String)
+        XCTAssertTrue(plain.contains("牛顿定律"))
 
         let structured = try XCTUnwrap(controller.activeConversation?.messages.last)
         XCTAssertEqual(controller.buildFlashcardDraft(from: structured),
@@ -806,12 +809,389 @@ final class AICoreEngineTests: XCTestCase {
                        AIFlashcardDraft(question: quote.text, answer: "普通回答"))
 
         let screenshotOnly = AIPageContextSnapshot(notebookName: "课堂笔记", pageID: UUID(), pageNumber: 5,
-                                                   extractedText: "", screenshotJPEGData: Data([0x01]))
+                                                   extractedText: "", screenshotJPEGData: pageJPEG())
         controller.triggerQuickAction(.summarizePage, quote: nil, pageContext: screenshotOnly)
+        XCTAssertEqual(fixture.http.requests.count, 6)
+        XCTAssertFalse(try XCTUnwrap(controller.pendingPageAttachmentConfirmation).hasTextFallback)
+        controller.confirmPendingPageAttachment()
         try await waitUntil { !controller.isStreaming }
         let imageOnlyMessages = try XCTUnwrap(controller.activeConversation?.messages)
         XCTAssertTrue(imageOnlyMessages[imageOnlyMessages.count - 2].hasImageAttachment)
         XCTAssertNil(imageOnlyMessages[imageOnlyMessages.count - 2].quote)
+    }
+
+    // MARK: - #173 整页操作的实际 HTTP 载荷、确认与重试
+
+    func testVisionCapabilityUsesProviderAndExactModelIDs() {
+        let cases: [(AIProviderPreset, String, AIModelVisionCapability)] = [
+            (.gemini, "gemini-4-hydrogen", .supported),
+            (.openAI, "gpt-4o-mini", .supported),
+            (.anthropic, "claude-sonnet-5-5", .supported),
+            (.openRouter, "google/gemini-4-neon", .supported),
+            (.deepSeek, "deepseek-flash", .unsupported),
+            (.openRouter, "deepseek/deepseek-v4-flash", .unsupported),
+            (.custom, "qwen3:8b", .unsupported),
+            (.gemini, "gemini-4-hydrogen-unverified", .unknown),
+            (.openRouter, "some-host/gemini-4-neon", .unknown),
+            (.custom, "gpt-4o", .unknown),
+            (.openAI, "gemini-4-neon", .unknown),
+            (.openAI, "", .unknown)
+        ]
+        for (provider, model, expected) in cases {
+            let capability = AIConfigurationStore.visionCapability(for: model, provider: provider)
+            XCTAssertEqual(capability, expected, "\(provider) \(model)")
+            XCTAssertEqual(capability.allowsImageInput, expected == .supported)
+        }
+    }
+
+    @MainActor
+    func testThreePageActionsSendOnlyLocalNativeScannedAndMergedText() async throws {
+        let fixture = try ChatFixture()
+        let controller = fixture.controller
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let notebook = Notebook(name: "课本", cover: .forest, paper: .blank)
+        let store = NotebookStore(directory: root)
+        let scan = PDFOCRFixture.scan([("Scanned botanical chapter", CGPoint(x: 40, y: 230))])
+        let pdfs = [
+            PDFOCRFixture.data { _, _ in PDFOCRFixture.drawText("Native chapter", at: CGPoint(x: 40, y: 150)) },
+            PDFOCRFixture.data { _, _ in scan.draw(at: .zero) },
+            PDFOCRFixture.mixedData()
+        ]
+        let pages = try pdfs.map { pdf -> Page in
+            let asset = UUID()
+            try store.savePDF(pdf, assetID: asset)
+            var page = Page(template: .blank)
+            page.pdfSource = PDFPageSource(assetID: asset, pageIndex: 0, pageWidth: 420, pageHeight: 595)
+            return page
+        }
+        try store.save(NotebookDocument(id: notebook.id, name: notebook.name, pages: pages))
+        let model = EditorModel(notebook: notebook, store: store)
+        controller.loadNotebook(id: notebook.id, name: notebook.name, isReadOnlyDocument: false)
+        controller.bindPageActions(AINotebookActionCallbacks(
+            onRequestPageMaterial: { screenshot in
+                XCTAssertFalse(screenshot)
+                return await AINotebookBridge.extractPageMaterial(model: model, notebookName: notebook.name)
+            },
+            currentPageIDProvider: { model.currentPageID }
+        ))
+        controller.pendingImage = AIImageAttachment(jpegData: pageJPEG(), label: "待发送")
+        controller.pendingQuote = sampleQuote
+        controller.draftInput = "未发送的提问"
+        let expected = ["Native chapter", "Scanned botanical chapter", "Orchid archive"]
+        let actions: [(AIQuickAction, String)] = [
+            (.summarizePage, "概括本页"), (.translatePage, "翻译为"), (.generateFlashcard, "Q:")
+        ]
+        for (index, page) in pages.enumerated() {
+            model.setCurrentPage(page.id)
+            for (action, prompt) in actions {
+                let initialCount = fixture.http.requests.count
+                controller.triggerQuickAction(action, quote: sampleQuote, pageContext: nil)
+                XCTAssertEqual(fixture.http.requests.count, initialCount)
+                try await waitUntil { controller.preparingPageAction == nil && !controller.isStreaming }
+                XCTAssertNil(controller.lastPageActionFailure)
+                XCTAssertEqual(fixture.http.requests.count, initialCount + 1)
+                let request = try XCTUnwrap(fixture.http.requests.last)
+                let messages = try XCTUnwrap(try request.json()["messages"] as? [[String: Any]])
+                XCTAssertEqual(messages.count, 2, "整页请求必须隔离历史对话")
+                let text = try XCTUnwrap(messages.last?["content"] as? String)
+                XCTAssertTrue(text.contains(prompt))
+                XCTAssertTrue(text.contains(expected[index]), text)
+                XCTAssertFalse(text.contains(sampleQuote.text) || text.contains("未发送的提问"))
+                if index == 2 {
+                    XCTAssertEqual(text.components(separatedBy: "Selectable reference").count, 2)
+                    XCTAssertTrue(text.contains("Native closing text"))
+                }
+            }
+        }
+        XCTAssertEqual(controller.pendingQuote, sampleQuote)
+        XCTAssertEqual(controller.pendingImage?.label, "待发送")
+        XCTAssertEqual(controller.draftInput, "未发送的提问")
+    }
+
+    @MainActor
+    func testPageAttachmentRequiresConfirmationAndOnlySendsPreviewOnce() async throws {
+        let fixture = try makePageChat()
+        let controller = fixture.controller
+        let input = PageInput(jpeg: pageJPEG())
+        controller.bindPageActions(input.callbacks)
+        controller.pendingImage = AIImageAttachment(jpegData: Data([1, 2, 3]), label: "旧图")
+        controller.pendingQuote = sampleQuote
+
+        controller.requestPageQuickActionWithAttachment(.generateFlashcard)
+        try await waitUntil { controller.pendingPageAttachmentConfirmation != nil }
+        let preview = try XCTUnwrap(controller.pendingPageAttachmentConfirmation)
+        XCTAssertEqual(preview.action, .generateFlashcard)
+        XCTAssertEqual(preview.pageID, input.id)
+        XCTAssertEqual(preview.pageNumber, 6)
+        XCTAssertEqual(preview.notebookName, "课本")
+        XCTAssertEqual(preview.screenshotJPEGData, input.jpeg)
+        XCTAssertTrue(preview.mayContainAnnotations && preview.hasTextFallback)
+        XCTAssertTrue(preview.providerTitle.contains(AIProviderPreset.gemini.title))
+        XCTAssertEqual(preview.modelName, controller.configuration.model)
+        XCTAssertTrue(fixture.http.requests.isEmpty)
+        controller.cancelPendingPageAttachment()
+        controller.confirmPendingPageAttachment()
+        XCTAssertNil(controller.pendingPageAttachmentConfirmation)
+        XCTAssertNil(controller.activeConversation)
+        XCTAssertTrue(fixture.http.requests.isEmpty)
+
+        controller.requestPageQuickActionWithAttachment(.translatePage)
+        try await waitUntil { controller.pendingPageAttachmentConfirmation != nil }
+        controller.fallbackPendingPageActionToTextOnly()
+        try await waitUntil { !controller.isStreaming }
+        let textRequest = try XCTUnwrap(fixture.http.requests.first)
+        let messages = try XCTUnwrap(try textRequest.json()["messages"] as? [[String: Any]])
+        let text = try XCTUnwrap(messages.last?["content"] as? String)
+        XCTAssertTrue(text.contains(input.text) && text.contains("翻译为"))
+        XCTAssertNil(controller.pendingPageAttachmentConfirmation)
+
+        controller.requestPageQuickActionWithAttachment(.summarizePage)
+        try await waitUntil { controller.pendingPageAttachmentConfirmation != nil }
+        controller.confirmPendingPageAttachment()
+        controller.confirmPendingPageAttachment()
+        try await waitUntil { !controller.isStreaming }
+        XCTAssertEqual(fixture.http.requests.count, 2)
+        let request = try XCTUnwrap(fixture.http.requests.last)
+        let turns = try XCTUnwrap(try request.json()["messages"] as? [[String: Any]])
+        let parts = try XCTUnwrap(turns.last?["content"] as? [[String: Any]])
+        let image = try XCTUnwrap(parts.last?["image_url"] as? [String: String])
+        XCTAssertEqual(image["url"], "data:image/jpeg;base64,\(input.jpeg.base64EncodedString())")
+        XCTAssertEqual(controller.pendingImage?.label, "旧图")
+        XCTAssertEqual(controller.pendingQuote, sampleQuote)
+        controller.regenerateMessage(try XCTUnwrap(controller.activeConversation?.messages.last?.id))
+        XCTAssertFalse(controller.isStreaming)
+        XCTAssertEqual(fixture.http.requests.count, 2, "重新生成不可重放整页 JPEG")
+    }
+
+    @MainActor
+    func testUnsupportedUnknownAndChangedDestinationsCannotReceiveImages() async throws {
+        let fixture = try makePageChat()
+        let controller = fixture.controller
+        let input = PageInput(jpeg: pageJPEG())
+        controller.bindPageActions(input.callbacks)
+        for (model, hasText) in [("gemini-pro", true), ("gemini-unknown", false)] {
+            input.text = hasText ? "可用正文" : ""
+            controller.switchModel(model)
+            controller.requestPageQuickActionWithAttachment(.translatePage)
+            try await waitUntil { controller.preparingPageAction == nil }
+            XCTAssertEqual(controller.lastPageActionFailure?.failureReason,
+                           .modelUnsupportedImage(model: model, provider: .gemini, hasTextFallback: hasText))
+            XCTAssertNil(controller.pendingPageAttachmentConfirmation)
+            XCTAssertEqual(input.captures.last, false)
+        }
+        XCTAssertTrue(fixture.http.requests.isEmpty)
+        input.text = "正文"
+        controller.switchModel(AIProviderPreset.gemini.defaultModel)
+        controller.requestPageQuickActionWithAttachment(.translatePage)
+        try await waitUntil { controller.pendingPageAttachmentConfirmation != nil }
+        controller.switchModel("gemini-unknown")
+        controller.confirmPendingPageAttachment()
+        XCTAssertTrue(fixture.http.requests.isEmpty)
+        XCTAssertEqual(controller.lastPageActionFailure?.failureReason, .modelUnsupportedImage(
+            model: "gemini-unknown", provider: .gemini, hasTextFallback: true
+        ))
+        controller.fallbackPendingPageActionToTextOnly()
+        try await waitUntil { controller.preparingPageAction == nil && !controller.isStreaming }
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        XCTAssertFalse(try XCTUnwrap(controller.activeConversation?.messages.first).hasImageAttachment)
+
+        controller.switchModel(AIProviderPreset.gemini.defaultModel)
+        controller.requestPageQuickActionWithAttachment(.summarizePage)
+        try await waitUntil { controller.pendingPageAttachmentConfirmation != nil }
+        controller.switchModel("gemini-4-neon")
+        controller.confirmPendingPageAttachment()
+        XCTAssertFalse(controller.isStreaming)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        XCTAssertNil(controller.pendingPageAttachmentConfirmation)
+    }
+
+    @MainActor
+    func testAllExtractionFailuresRetryOriginalFlashcardWithoutHistoryOrDraft() async throws {
+        for hasHistory in [false, true] {
+            let fixture = try makePageChat()
+            let controller = fixture.controller
+            let input = PageInput(jpeg: pageJPEG())
+            let origin = input.id
+            controller.bindPageActions(input.callbacks)
+            if hasHistory {
+                controller.draftInput = "old message"
+                controller.sendDraft()
+                try await waitUntil { !controller.isStreaming }
+            }
+            let previousCount = fixture.http.requests.count
+            controller.pendingQuote = sampleQuote
+            controller.pendingImage = AIImageAttachment(jpegData: pageJPEG(), label: "draft image")
+            input.text = ""
+            let reasons: [AIPageActionFailureReason] = [
+                .pageUnreadable(detail: "页面丢失"), .ocrFailed(detail: "OCR 失败"),
+                .screenshotFailed(detail: "截图失败"), .noUsableBodyText(pageNumber: 6)
+            ]
+            for reason in reasons {
+                input.failure = reason
+                if case .screenshotFailed = reason {
+                    controller.requestPageQuickActionWithAttachment(.generateFlashcard)
+                } else {
+                    controller.triggerQuickAction(.generateFlashcard, quote: sampleQuote, pageContext: nil)
+                }
+                try await waitUntil { controller.preparingPageAction == nil }
+                XCTAssertEqual(controller.lastPageActionFailure?.failureReason, reason)
+                XCTAssertEqual(controller.lastPageActionFailure?.originPageID, origin)
+                XCTAssertEqual(controller.lastPageActionFailure?.originPageNumber, 6)
+                XCTAssertEqual(fixture.http.requests.count, previousCount)
+            }
+
+            input.id = UUID()
+            var requestedJump: UUID?
+            controller.retryPageQuickAction(currentPageID: input.id) { requestedJump = $0 }
+            XCTAssertEqual(requestedJump, origin)
+            XCTAssertEqual(input.captures.count, 4)
+            XCTAssertEqual(fixture.http.requests.count, previousCount)
+            input.id = origin
+            input.failure = nil
+            input.text = "重新提取的正文"
+            controller.retryPageQuickAction(currentPageID: origin) { _ in XCTFail("已在原页") }
+            try await waitUntil { controller.preparingPageAction == nil && !controller.isStreaming }
+            XCTAssertNil(controller.lastPageActionFailure)
+            XCTAssertEqual(input.captures, [false, false, true, false, false])
+            XCTAssertEqual(fixture.http.requests.count, previousCount + 1)
+            let request = try XCTUnwrap(fixture.http.requests.last)
+            let turns = try XCTUnwrap(try request.json()["messages"] as? [[String: Any]])
+            XCTAssertEqual(turns.count, 2)
+            let text = try XCTUnwrap(turns.last?["content"] as? String)
+            XCTAssertTrue(text.contains("Q:") && text.contains("重新提取的正文"))
+            XCTAssertFalse(text.contains("old message") || text.contains(sampleQuote.text))
+        }
+    }
+
+    @MainActor
+    func testFailedImageRequestRetriesWithNewPreviewAndFreshMaterial() async throws {
+        let fixture = try makePageChat { _, index in index == 0 ? .init(status: 429) : .stream("重试成功") }
+        let controller = fixture.controller
+        let input = PageInput(jpeg: pageJPEG())
+        controller.bindPageActions(input.callbacks)
+        input.text = ""
+        controller.triggerQuickAction(.summarizePage, quote: nil, pageContext: nil)
+        try await waitUntil { controller.preparingPageAction == nil }
+        XCTAssertEqual(controller.lastPageActionFailure?.failureReason, .noUsableBodyText(pageNumber: 6))
+        controller.requestPageQuickActionWithAttachment(.summarizePage)
+        try await waitUntil { controller.pendingPageAttachmentConfirmation != nil }
+        let first = try XCTUnwrap(controller.pendingPageAttachmentConfirmation)
+        XCTAssertFalse(first.hasTextFallback)
+        controller.confirmPendingPageAttachment()
+        try await waitUntil { !controller.isStreaming }
+        XCTAssertEqual(controller.lastPageActionFailure?.failureReason, .requestFailed(.rateLimited("")))
+        XCTAssertEqual(controller.lastPageActionFailure?.usedImageAttachment, true)
+        input.text = "更新后的正文"
+        controller.retryLastMessage()
+        try await waitUntil { controller.pendingPageAttachmentConfirmation != nil }
+        let second = try XCTUnwrap(controller.pendingPageAttachmentConfirmation)
+        XCTAssertNotEqual(second.id, first.id)
+        XCTAssertEqual(second.pageID, first.pageID)
+        XCTAssertEqual(second.action, .summarizePage)
+        XCTAssertTrue(second.hasTextFallback)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        XCTAssertEqual(input.captures, [false, true, true])
+        controller.confirmPendingPageAttachment()
+        try await waitUntil { !controller.isStreaming }
+        XCTAssertEqual(fixture.http.requests.count, 2)
+        XCTAssertNil(controller.lastPageActionFailure)
+        XCTAssertEqual(controller.activeConversation?.messages.last?.content, "重试成功")
+        let user = try XCTUnwrap(controller.activeConversation?.messages.last { $0.role == .user })
+        XCTAssertEqual(user.quote?.text, input.text)
+    }
+
+    @MainActor
+    func testUnboundPageActionCannotRetryAnEarlierOrdinaryMessage() async throws {
+        let fixture = try makePageChat()
+        let controller = fixture.controller
+        controller.draftInput = "之前的提问"
+        controller.sendDraft()
+        try await waitUntil { !controller.isStreaming }
+        controller.triggerQuickAction(.generateFlashcard, quote: nil, pageContext: nil)
+        XCTAssertNotNil(controller.lastErrorMessage)
+        XCTAssertFalse(controller.canRetryLastMessage)
+        controller.retryLastMessage()
+        XCTAssertFalse(controller.isStreaming)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+    }
+
+    @MainActor
+    func testManualFormulaScreenshotAlsoNeedsPreviewAndIsNotReplayable() async throws {
+        let fixture = try makePageChat()
+        let controller = fixture.controller
+        let image = AIImageAttachment(jpegData: pageJPEG(), label: "公式截图", pageNumber: 3,
+                                      pageID: UUID(), notebookName: "课本", mayContainAnnotations: true)
+        controller.pendingImage = image
+        controller.draftInput = "推导公式"
+        controller.sendDraft()
+        XCTAssertEqual(controller.pendingPageAttachmentConfirmation?.action, .ask)
+        XCTAssertEqual(controller.pendingPageAttachmentConfirmation?.pageNumber, 3)
+        XCTAssertEqual(controller.pendingPageAttachmentConfirmation?.mayContainAnnotations, true)
+        XCTAssertTrue(fixture.http.requests.isEmpty)
+        controller.cancelPendingPageAttachment()
+        XCTAssertEqual(controller.pendingImage, image)
+        XCTAssertEqual(controller.draftInput, "推导公式")
+        controller.sendDraft()
+        controller.confirmPendingPageAttachment()
+        try await waitUntil { !controller.isStreaming }
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        XCTAssertEqual(controller.activeConversation?.messages.first?.content, "推导公式")
+        XCTAssertNil(controller.pendingImage)
+        controller.retryLastMessage()
+        XCTAssertFalse(controller.isStreaming)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+    }
+
+    @MainActor
+    func testLateExtractionCannotSendAfterPageOrNotebookChanges() async throws {
+        let fixture = try makePageChat()
+        let controller = fixture.controller
+        let input = PageInput(jpeg: pageJPEG())
+        var resume: CheckedContinuation<Void, Never>?
+        var finished = false
+        let callbacks = AINotebookActionCallbacks(
+            onRequestPageMaterial: { attach in
+                let material = await input.callbacks.onRequestPageMaterial(attach)
+                await withCheckedContinuation { resume = $0 }
+                finished = true
+                return material
+            },
+            currentPageIDProvider: { input.id }
+        )
+        controller.bindPageActions(callbacks)
+        for switchNotebook in [false, true] {
+            finished = false
+            resume = nil
+            controller.triggerQuickAction(.translatePage, quote: nil, pageContext: nil)
+            try await waitUntil { resume != nil }
+            if switchNotebook {
+                controller.loadNotebook(id: UUID(), name: "另一本", isReadOnlyDocument: false)
+            } else {
+                input.id = UUID()
+            }
+            resume?.resume()
+            try await waitUntil { finished && controller.preparingPageAction == nil }
+            XCTAssertTrue(fixture.http.requests.isEmpty)
+            XCTAssertNil(controller.pendingPageAttachmentConfirmation)
+            XCTAssertNil(controller.activeConversation)
+        }
+        XCTAssertNil(controller.lastPageActionFailure)
+    }
+
+    @MainActor
+    private func makePageChat(handler: @escaping HTTPFixture.Handler = { _, _ in .stream("结果") }) throws -> ChatFixture {
+        let fixture = try ChatFixture(provider: .gemini, localGeminiAPIKeyProvider: { "test-key" }, handler: handler)
+        fixture.controller.switchModel(AIProviderPreset.gemini.defaultModel)
+        fixture.controller.loadNotebook(id: UUID(), name: "课本", isReadOnlyDocument: false)
+        return fixture
+    }
+
+    private func pageJPEG() -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: 16, height: 24)).jpegData(withCompressionQuality: 0.8) {
+            UIColor.blue.setFill()
+            $0.fill(CGRect(x: 2, y: 4, width: 8, height: 12))
+        }
     }
 
     private var sampleQuote: AIQuoteContext {
@@ -834,6 +1214,32 @@ final class AICoreEngineTests: XCTestCase {
             XCTFail("The controller did not reach the expected state", file: file, line: line)
             throw URLError(.timedOut)
         }
+    }
+}
+
+@MainActor
+private final class PageInput {
+    var id = UUID()
+    var text = "公式正文"
+    var failure: AIPageActionFailureReason?
+    var captures: [Bool] = []
+    let jpeg: Data
+
+    init(jpeg: Data) { self.jpeg = jpeg }
+
+    var callbacks: AINotebookActionCallbacks {
+        AINotebookActionCallbacks(onRequestPageMaterial: { [self] capture in
+            captures.append(capture)
+            if case .pageUnreadable(let detail) = failure { return .unreadable(detail) }
+            let snapshot = AIPageContextSnapshot(
+                notebookName: "课本", pageID: id, pageNumber: 6, extractedText: text,
+                screenshotJPEGData: capture ? jpeg : nil
+            )
+            return AIPageMaterialExtractionResult(
+                snapshot: snapshot, hasUsableBodyText: !text.isEmpty, usedPDFOCR: true,
+                includesTextBoxes: true, includesHandwriting: false, failure: failure
+            )
+        }, currentPageIDProvider: { self.id }, currentPageNumberProvider: { 6 })
     }
 }
 

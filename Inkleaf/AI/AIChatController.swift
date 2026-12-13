@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @Observable @MainActor
 final class AIChatController: AIChatSessionProviding {
@@ -21,7 +22,10 @@ final class AIChatController: AIChatSessionProviding {
     private(set) var activeConversationID: UUID?
     private(set) var isStreaming = false
     private(set) var streamingContent = ""
-    private(set) var lastErrorMessage: String?
+    private(set) var lastErrorMessage: String? {
+        didSet { canRetryLastMessage = false }
+    }
+    private(set) var canRetryLastMessage = false
     var draftInput = ""
     var pendingQuote: AIQuoteContext?
     var pendingImage: AIImageAttachment?
@@ -31,6 +35,37 @@ final class AIChatController: AIChatSessionProviding {
     private var fetchedModelsByProvider: [AIProviderPreset: [String]] = [:]
     private(set) var usageSummary: AIUsageSummary
     private var credentialRevision = 0
+    private(set) var lastPageActionFailure: AIPageActionRetryContext?
+    private(set) var preparingPageAction: AIQuickAction?
+    private var pendingAttachment: PendingAttachment?
+
+    var pendingPageAttachmentConfirmation: AIPageAttachmentConfirmation? { pendingAttachment?.preview }
+    var modelVisionCapability: AIModelVisionCapability {
+        AIConfigurationStore.visionCapability(for: configuration.model, provider: configuration.provider)
+    }
+
+    @ObservationIgnored private var pageCallbacks: AINotebookActionCallbacks?
+    @ObservationIgnored private var extractionTask: Task<Void, Never>?
+
+    private struct PageAction {
+        let action: AIQuickAction
+        let pageID: UUID
+        let pageNumber: Int
+        let withImage: Bool
+
+        func failure(_ reason: AIPageActionFailureReason) -> AIPageActionRetryContext {
+            AIPageActionRetryContext(action: action, originPageID: pageID, originPageNumber: pageNumber,
+                                     usedImageAttachment: withImage, failureReason: reason)
+        }
+    }
+
+    private struct PendingAttachment {
+        let preview: AIPageAttachmentConfirmation
+        let operation: PageAction
+        let quote: AIQuoteContext?
+        let destination: AIConfiguration
+        let draftImageID: UUID?
+    }
 
     private let keychain: any AIKeychainStoring
     private let configurationStore: AIConfigurationStore
@@ -43,7 +78,7 @@ final class AIChatController: AIChatSessionProviding {
     @ObservationIgnored private var hasUnsavedConversations = false
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var reply: Reply?
-    // JPEG bytes are never encoded in a session; the latest image can be reused until the notebook changes.
+    // 仅保留普通对话图片用于会话内重试。页面截图不得缓存或持久化。
     @ObservationIgnored private var recentImage: (userID: UUID, attachment: AIImageAttachment)?
 
     private struct Reply {
@@ -53,6 +88,7 @@ final class AIChatController: AIChatSessionProviding {
         let replacementID: UUID?
         let model: String
         let estimatedInputTokens: Int
+        let pageAction: PageAction?
     }
 
     init(
@@ -215,6 +251,7 @@ final class AIChatController: AIChatSessionProviding {
         persistConversations()
         let saveError = hasUnsavedConversations && !self.isReadOnlyDocument ? lastErrorMessage : nil
 
+        if notebookID != id { pageCallbacks = nil }
         notebookID = id
         self.isReadOnlyDocument = isReadOnlyDocument
         conversations = conversationStore.load(notebookID: id).sorted { $0.updatedAt > $1.updatedAt }
@@ -264,6 +301,23 @@ final class AIChatController: AIChatSessionProviding {
         guard !text.isEmpty || pendingQuote != nil || pendingImage != nil else { return }
         let quote = pendingQuote
         let image = pendingImage
+        if let image {
+            guard modelVisionCapability.allowsImageInput else {
+                lastErrorMessage = "当前模型未确认支持图片，请切换模型或移除图片。"
+                return
+            }
+            if let id = image.pageID, let number = image.pageNumber {
+                guard UIImage(data: image.jpegData) != nil else {
+                    lastErrorMessage = "截图无法预览，请重新捕获。"
+                    return
+                }
+                // 用户从输入框手动附带的截图也必须预览。它与整页快捷操作互相隔离。
+                let operation = PageAction(action: .ask, pageID: id, pageNumber: number, withImage: true)
+                presentAttachment(operation, data: image.jpegData, name: image.notebookName ?? "",
+                                  annotations: image.mayContainAnnotations, quote: quote, draftImageID: image.id)
+                return
+            }
+        }
         resetComposer()
         send(text.isEmpty && image != nil ? "请分析这张图片。" : text, quote: quote, image: image)
     }
@@ -284,26 +338,201 @@ final class AIChatController: AIChatSessionProviding {
             let template = action == .translate ? configuration.translationPrompt : configuration.explainPrompt
             send(template.replacingOccurrences(of: "{targetLanguage}", with: configuration.targetLanguage), quote: quote)
         case .summarizePage, .translatePage, .generateFlashcard:
-            let source = action == .generateFlashcard ? (quote ?? Self.pageQuote(pageContext)) : Self.pageQuote(pageContext)
-            let image = (action == .generateFlashcard && quote != nil) ? nil : Self.pageImage(pageContext)
-            let prompt: String
-            switch action {
-            case .summarizePage:
-                prompt = "请用简体中文概括本页的核心观点、关键概念和结论，必要时分点。不要补写原文没有的信息。"
-            case .translatePage:
-                prompt = "请将本页内容翻译为\(configuration.targetLanguage)，保留原文的段落结构、专业术语和公式。"
-            default:
-                prompt = "请根据材料或上文对话生成一张精炼的复习闪卡，只输出两行：\nQ: 一个明确的复习问题\nA: 准确简洁的答案"
+            if let pageContext {
+                // 兼容显式传入的快照。存在截图只表示请求预览，不能据此直接发送。
+                let operation = PageAction(action: action, pageID: pageContext.pageID,
+                                           pageNumber: pageContext.pageNumber, withImage: pageContext.screenshotJPEGData != nil)
+                consume(.init(snapshot: pageContext, hasUsableBodyText: Self.pageQuote(pageContext) != nil,
+                              usedPDFOCR: false, includesTextBoxes: false, includesHandwriting: false, failure: nil),
+                        for: operation)
+            } else {
+                requestPageAction(action, withImage: false)
             }
-            let hasHistory = activeConversation?.messages.contains { !$0.isError && $0.role == .assistant } ?? false
-            guard source != nil || image != nil || (action == .generateFlashcard && hasHistory) else {
-                lastErrorMessage = "未找到可用的文字或页面截图。"
-                return
-            }
-            send(prompt, quote: source, image: image)
         case .ask:
             break
         }
+    }
+
+    // MARK: - 整页快捷操作
+
+    func bindPageActions(_ callbacks: AINotebookActionCallbacks) {
+        pageCallbacks = callbacks
+    }
+
+    func unbindPageActions(notebookID: UUID) {
+        guard self.notebookID == notebookID else { return }
+        pageCallbacks = nil
+        cancelPagePreparation()
+    }
+
+    func cancelPagePreparation() {
+        extractionTask?.cancel()
+        extractionTask = nil
+        preparingPageAction = nil
+        pendingAttachment = nil
+    }
+
+    func requestPageQuickActionWithAttachment(_ action: AIQuickAction) {
+        requestPageAction(action, withImage: true)
+    }
+
+    private func requestPageAction(_ action: AIQuickAction, withImage: Bool) {
+        guard canSend, [.summarizePage, .translatePage, .generateFlashcard].contains(action) else { return }
+        clearError()
+        guard let callbacks = pageCallbacks, let pageID = callbacks.currentPageIDProvider() else {
+            lastErrorMessage = "无法读取当前页，请重新打开笔记。"
+            return
+        }
+        let pageNumber = callbacks.currentPageNumberProvider() ?? 1
+        let destination = configuration
+        let capture = withImage && modelVisionCapability.allowsImageInput
+        preparingPageAction = action
+        extractionTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            let material = await callbacks.onRequestPageMaterial(capture)
+            guard !Task.isCancelled, let self else { return }
+            self.preparingPageAction = nil
+            self.extractionTask = nil
+            let number = material.snapshot.flatMap { $0.pageID == pageID ? $0.pageNumber : nil } ?? pageNumber
+            let operation = PageAction(action: action, pageID: pageID, pageNumber: number, withImage: withImage)
+            guard callbacks.currentPageIDProvider() == pageID, self.configuration == destination else {
+                self.lastPageActionFailure = operation.failure(.pageUnreadable(detail: "页面或接收服务已改变，请核对后重试。"))
+                return
+            }
+            self.consume(material, for: operation)
+        }
+    }
+
+    private func consume(_ result: AIPageMaterialExtractionResult, for operation: PageAction) {
+        clearError()
+        guard let page = result.snapshot, page.pageID == operation.pageID,
+              pageCallbacks == nil || pageCallbacks?.currentPageIDProvider() == operation.pageID else {
+            lastPageActionFailure = operation.failure(result.failure ?? .pageUnreadable(detail: "页面不可用，请返回原页重试。"))
+            return
+        }
+        let quote = result.hasUsableBodyText ? Self.pageQuote(page) : nil
+        if operation.withImage, !modelVisionCapability.allowsImageInput {
+            failUnsupportedImage(operation, hasText: quote != nil)
+        } else if let failure = result.failure {
+            lastPageActionFailure = operation.failure(failure)
+        } else if operation.withImage {
+            guard let jpeg = page.screenshotJPEGData, UIImage(data: jpeg) != nil else {
+                lastPageActionFailure = operation.failure(.screenshotFailed(detail: "无法预览本页截图，请重新捕获。"))
+                return
+            }
+            presentAttachment(operation, data: jpeg, name: page.notebookName,
+                              annotations: page.mayContainAnnotations || result.includesTextBoxes || result.includesHandwriting,
+                              quote: quote)
+        } else if let quote {
+            sendPageAction(operation, quote: quote, image: nil)
+        } else {
+            lastPageActionFailure = operation.failure(.noUsableBodyText(pageNumber: page.pageNumber))
+        }
+    }
+
+    private func failUnsupportedImage(_ operation: PageAction, hasText: Bool) {
+        lastPageActionFailure = operation.failure(.modelUnsupportedImage(
+            model: configuration.model, provider: configuration.provider, hasTextFallback: hasText
+        ))
+    }
+
+    private func presentAttachment(
+        _ operation: PageAction, data: Data, name: String, annotations: Bool,
+        quote: AIQuoteContext?, draftImageID: UUID? = nil
+    ) {
+        let provider = configuration.provider
+        let host = AIConfigurationStore.normalizedBaseURL(configuration.baseURL)?.host
+        let title = configuration.baseURL == provider.defaultBaseURL ? provider.title
+            : "\(provider.title) · \(host ?? "无效地址")"
+        let preview = AIPageAttachmentConfirmation(
+            id: UUID(), action: operation.action, pageID: operation.pageID, pageNumber: operation.pageNumber,
+            notebookName: name, screenshotJPEGData: data, mayContainAnnotations: annotations,
+            providerTitle: title, modelName: configuration.model, hasTextFallback: quote != nil && draftImageID == nil
+        )
+        pendingAttachment = PendingAttachment(preview: preview, operation: operation, quote: quote,
+                                              destination: configuration, draftImageID: draftImageID)
+    }
+
+    func confirmPendingPageAttachment() {
+        guard let pending = pendingAttachment else { return }
+        pendingAttachment = nil
+        guard canSend else { return }
+        let operation = pending.operation
+        if let draftID = pending.draftImageID {
+            guard configuration == pending.destination, modelVisionCapability.allowsImageInput,
+                  let image = pendingImage, image.id == draftID, image.jpegData == pending.preview.screenshotJPEGData else {
+                lastErrorMessage = "接收服务或截图已改变，请重新预览。"
+                return
+            }
+            let input = draftInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            resetComposer()
+            send(input.isEmpty ? "请分析这张图片。" : input, quote: pending.quote, image: image)
+            return
+        }
+        guard modelVisionCapability.allowsImageInput else {
+            failUnsupportedImage(operation, hasText: pending.quote != nil)
+            return
+        }
+        guard configuration == pending.destination else {
+            lastPageActionFailure = operation.failure(.screenshotFailed(detail: "接收服务或模型已改变，请重新预览。"))
+            return
+        }
+        let image = AIImageAttachment(jpegData: pending.preview.screenshotJPEGData,
+                                      label: "第 \(operation.pageNumber) 页截图", pageNumber: operation.pageNumber,
+                                      pageID: operation.pageID)
+        sendPageAction(operation, quote: pending.quote, image: image)
+    }
+
+    func cancelPendingPageAttachment() {
+        pendingAttachment = nil
+    }
+
+    func fallbackPendingPageActionToTextOnly() {
+        if let pending = pendingAttachment {
+            guard pending.preview.hasTextFallback, let quote = pending.quote else { return }
+            pendingAttachment = nil
+            guard pending.destination == configuration else {
+                lastPageActionFailure = pending.operation.failure(.screenshotFailed(detail: "接收服务已改变，请重新核对。"))
+                return
+            }
+            let preview = pending.preview
+            sendPageAction(PageAction(action: preview.action, pageID: preview.pageID,
+                                      pageNumber: preview.pageNumber, withImage: false), quote: quote, image: nil)
+        } else if let last = lastPageActionFailure, let callbacks = pageCallbacks {
+            guard callbacks.currentPageIDProvider() == last.originPageID else {
+                callbacks.onJumpToPage(last.originPageID)
+                return
+            }
+            requestPageAction(last.action, withImage: false)
+        }
+    }
+
+    func retryPageQuickAction(currentPageID: UUID?, onNeedJumpToOrigin: (UUID) -> Void) {
+        guard let last = lastPageActionFailure else { return }
+        guard currentPageID == last.originPageID, pageCallbacks?.currentPageIDProvider() == last.originPageID else {
+            onNeedJumpToOrigin(last.originPageID)
+            return
+        }
+        requestPageAction(last.action, withImage: last.usedImageAttachment)
+    }
+
+    private func sendPageAction(_ operation: PageAction, quote: AIQuoteContext?, image: AIImageAttachment?) {
+        guard canSend, quote != nil || image != nil else { return }
+        guard pageCallbacks == nil || pageCallbacks?.currentPageIDProvider() == operation.pageID else {
+            lastPageActionFailure = operation.failure(.pageUnreadable(detail: "当前页面已改变，请返回原页重试。"))
+            return
+        }
+        let prompt: String
+        switch operation.action {
+        case .summarizePage:
+            prompt = "请用简体中文概括本页的核心观点、关键概念和结论，必要时分点。不要补写原文没有的信息。"
+        case .translatePage:
+            prompt = "请将本页内容翻译为\(configuration.targetLanguage)，保留原文的段落结构、专业术语和公式。"
+        case .generateFlashcard:
+            prompt = "请仅根据本页材料生成一张精炼的复习闪卡，只输出两行：\nQ: 一个明确的复习问题\nA: 准确简洁的答案"
+        default: return
+        }
+        send(prompt, quote: quote, image: image, pageAction: operation)
     }
 
     func stopStreaming() {
@@ -313,6 +542,13 @@ final class AIChatController: AIChatSessionProviding {
     }
 
     func retryLastMessage() {
+        if lastPageActionFailure != nil {
+            retryPageQuickAction(currentPageID: pageCallbacks?.currentPageIDProvider()) { pageCallbacks?.onJumpToPage($0) }
+            return
+        }
+        // 本地取页或设置错误没有可重放的网络请求，不能回退到上一条聊天记录。
+        guard preparingPageAction == nil, pendingAttachment == nil,
+              lastErrorMessage == nil || canRetryLastMessage else { return }
         stopStreaming()
         guard let current = activeConversation,
               let userIndex = current.messages.lastIndex(where: { $0.role == .user }) else { return }
@@ -321,7 +557,7 @@ final class AIChatController: AIChatSessionProviding {
     }
 
     func regenerateMessage(_ messageID: UUID) {
-        guard let current = activeConversation,
+        guard preparingPageAction == nil, pendingAttachment == nil, let current = activeConversation,
               current.messages.contains(where: { $0.id == messageID && $0.role == .assistant }) else { return }
         stopStreaming()
         guard let conversation = activeConversation,
@@ -330,7 +566,10 @@ final class AIChatController: AIChatSessionProviding {
         startReply(in: conversation, userIndex: userIndex, replacementID: messageID)
     }
 
-    func clearError() { lastErrorMessage = nil }
+    func clearError() {
+        lastErrorMessage = nil
+        lastPageActionFailure = nil
+    }
 
     func buildFlashcardDraft(from assistantMessage: AIMessage) -> AIFlashcardDraft {
         if let draft = Self.structuredFlashcard(assistantMessage.content) { return draft }
@@ -346,9 +585,13 @@ final class AIChatController: AIChatSessionProviding {
                                 answer: assistantMessage.content.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    private var canSend: Bool { notebookID != nil && !isStreaming }
+    private var canSend: Bool {
+        notebookID != nil && !isStreaming && preparingPageAction == nil && pendingAttachment == nil
+    }
 
     private func resetComposer() {
+        cancelPagePreparation()
+        lastPageActionFailure = nil
         draftInput = ""
         pendingQuote = nil
         pendingImage = nil
@@ -361,11 +604,13 @@ final class AIChatController: AIChatSessionProviding {
         return conversation.id
     }
 
-    private func send(_ text: String, quote: AIQuoteContext? = nil, image: AIImageAttachment? = nil) {
+    private func send(_ text: String, quote: AIQuoteContext? = nil, image: AIImageAttachment? = nil,
+                      pageAction: PageAction? = nil) {
         let id = activeConversationID ?? appendConversation()
         guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
         let message = AIMessage(role: .user, content: text, quote: quote, hasImageAttachment: image != nil)
-        if let image { recentImage = (message.id, image) }
+        // 本页截图只在本次已确认的请求中使用，不能通过重新生成绕过确认。
+        if let image, image.pageID == nil { recentImage = (message.id, image) }
         if !conversations[index].messages.contains(where: { $0.role == .user }) {
             conversations[index].title = Self.title(for: message)
         }
@@ -373,24 +618,36 @@ final class AIChatController: AIChatSessionProviding {
         conversations[index].updatedAt = Date()
         let conversation = conversations[index]
         didChangeConversations()
-        startReply(in: conversation, userIndex: conversation.messages.count - 1, replacementID: nil)
+        startReply(in: conversation, userIndex: conversation.messages.count - 1, replacementID: nil,
+                   outgoingImage: image, pageAction: pageAction)
     }
 
-    private func startReply(in conversation: AIConversation, userIndex: Int, replacementID: UUID?) {
+    private func startReply(in conversation: AIConversation, userIndex: Int, replacementID: UUID?,
+                            outgoingImage: AIImageAttachment? = nil, pageAction: PageAction? = nil) {
         let settings = configuration
         let key = apiKey(for: settings.provider)
         let user = conversation.messages[userIndex]
-        let history = conversation.messages[...userIndex].filter { !$0.isError }.suffix(settings.maxHistoryMessages)
-            .drop(while: { $0.role == .assistant })
-        let image = recentImage?.userID == user.id ? recentImage?.attachment : nil
+        let image = outgoingImage ?? (recentImage?.userID == user.id ? recentImage?.attachment : nil)
+        if image != nil, !modelVisionCapability.allowsImageInput {
+            lastErrorMessage = "当前模型未确认支持图片，请切换模型后重试。"
+            return
+        }
         if user.hasImageAttachment, image == nil {
             lastErrorMessage = "原图片没有保存，请重新附加图片后发送。"
             return
         }
-        let messages = Array(history)
+        lastPageActionFailure = nil
+        let messages: [AIMessage]
+        if pageAction != nil {
+            messages = [user]
+        } else {
+            messages = Array(conversation.messages[...userIndex].filter { !$0.isError }
+                .suffix(settings.maxHistoryMessages).drop(while: { $0.role == .assistant }))
+        }
         let request = Reply(
             conversationID: conversation.id, userID: user.id, replacementID: replacementID, model: settings.model,
-            estimatedInputTokens: AIUsageStore.estimateInputTokens(messages: messages, hasImage: image != nil)
+            estimatedInputTokens: AIUsageStore.estimateInputTokens(messages: messages, hasImage: image != nil),
+            pageAction: pageAction
         )
         reply = request
         streamingContent = ""
@@ -424,7 +681,13 @@ final class AIChatController: AIChatSessionProviding {
         streamTask = nil
         isStreaming = false
         streamingContent = ""
-        lastErrorMessage = error?.localizedDescription
+        if let operation = reply.pageAction, let error {
+            let reason = (error as? AIError) ?? .networkUnavailable(error.localizedDescription)
+            lastPageActionFailure = operation.failure(.requestFailed(reason))
+        } else {
+            lastErrorMessage = error?.localizedDescription
+            canRetryLastMessage = error != nil
+        }
         guard !content.isEmpty else { return }
         usageSummary = usageStore.record(
             inputTokens: reply.estimatedInputTokens,
@@ -466,11 +729,6 @@ final class AIChatController: AIChatSessionProviding {
         let text = page.extractedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         return AIQuoteContext(text: text, notebookName: page.notebookName, pageNumber: page.pageNumber, sourceKind: .currentPage)
-    }
-
-    private static func pageImage(_ page: AIPageContextSnapshot?) -> AIImageAttachment? {
-        guard let page, let data = page.screenshotJPEGData, !data.isEmpty else { return nil }
-        return AIImageAttachment(jpegData: data, label: "第 \(page.pageNumber) 页截图", pageNumber: page.pageNumber)
     }
 
     private static func title(for message: AIMessage) -> String {

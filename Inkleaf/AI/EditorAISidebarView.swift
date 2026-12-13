@@ -18,9 +18,11 @@ struct EditorAISidebarView: View {
     @State private var inlineTestResult: AIConnectionTestResult?
     @State private var isRunningInlineTest = false
     @State private var isCapturingScreenshot = false
-    @State private var activeQuickAction: AIQuickAction?
+    @State private var screenshotTask: Task<Void, Never>?
+    private var activeQuickAction: AIQuickAction? { controller.preparingPageAction }
     @State private var transientNotice: String?
     @State private var noticeTask: Task<Void, Never>?
+    @State private var showingVisionUnsupportedHint = false
 
     private static let bottomAnchorID = "aiSidebar.bottomAnchor"
 
@@ -49,10 +51,29 @@ struct EditorAISidebarView: View {
         )
     }
 
+    private var allowsImageAttachment: Bool {
+        controller.modelVisionCapability.allowsImageInput
+    }
+
+    private var pendingAttachmentConfirmationBinding: Binding<AIPageAttachmentConfirmation?> {
+        Binding(
+            get: { controller.pendingPageAttachmentConfirmation },
+            set: { newValue in
+                if newValue == nil, controller.pendingPageAttachmentConfirmation != nil {
+                    controller.cancelPendingPageAttachment()
+                }
+            }
+        )
+    }
+
     private var canSend: Bool {
-        !controller.draftInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasContent = !controller.draftInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || controller.pendingQuote != nil
             || controller.pendingImage != nil
+        if controller.pendingImage != nil && !allowsImageAttachment {
+            return false
+        }
+        return hasContent && activeQuickAction == nil && !isCapturingScreenshot
     }
 
     private var sidebarBackground: Color {
@@ -116,6 +137,13 @@ struct EditorAISidebarView: View {
 
             messageArea
 
+            if showingVisionUnsupportedHint && !allowsImageAttachment {
+                visionCapabilityBanner
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             if let notice = transientNotice {
                 transientNoticeBanner(notice)
                     .padding(.horizontal, 14)
@@ -130,7 +158,37 @@ struct EditorAISidebarView: View {
         .sheet(isPresented: $isPresentingSettings) {
             AISettingsSheet(controller: controller)
         }
+        .sheet(item: pendingAttachmentConfirmationBinding) { confirmation in
+            AIPageAttachmentConfirmationSheet(
+                confirmation: confirmation,
+                accentColor: sidebarAccent,
+                primaryButtonFill: primaryButtonFill,
+                onConfirm: {
+                    guard confirmation.id == controller.pendingPageAttachmentConfirmation?.id else { return }
+                    controller.confirmPendingPageAttachment()
+                },
+                onFallbackTextOnly: {
+                    guard confirmation.id == controller.pendingPageAttachmentConfirmation?.id else { return }
+                    controller.fallbackPendingPageActionToTextOnly()
+                },
+                onCancel: {
+                    guard confirmation.id == controller.pendingPageAttachmentConfirmation?.id else { return }
+                    controller.cancelPendingPageAttachment()
+                }
+            )
+            .presentationDetents([.large])
+        }
+        .onChange(of: controller.modelVisionCapability) { _, newValue in
+            if newValue.allowsImageInput {
+                showingVisionUnsupportedHint = false
+            }
+        }
+        .onChange(of: callbacks.currentPageIDProvider()) { _, _ in
+            screenshotTask?.cancel()
+            isCapturingScreenshot = false
+        }
         .onDisappear {
+            screenshotTask?.cancel()
             noticeTask?.cancel()
         }
         .accessibilityElement(children: .contain)
@@ -345,8 +403,11 @@ struct EditorAISidebarView: View {
                         }
                     }
 
-                    if let errorMessage = controller.lastErrorMessage,
-                       !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let pageFailure = controller.lastPageActionFailure {
+                        pageActionFailureBanner(pageFailure)
+                            .id("aiSidebar.pageActionFailureBanner")
+                    } else if let errorMessage = controller.lastErrorMessage,
+                              !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         inlineErrorBanner(errorMessage)
                             .id("aiSidebar.errorBanner")
                     }
@@ -372,6 +433,11 @@ struct EditorAISidebarView: View {
                 scrollToBottom(proxy: proxy, animated: true)
             }
             .onChange(of: controller.lastErrorMessage) { _, newValue in
+                if newValue != nil {
+                    scrollToBottom(proxy: proxy, animated: true)
+                }
+            }
+            .onChange(of: controller.lastPageActionFailure) { _, newValue in
                 if newValue != nil {
                     scrollToBottom(proxy: proxy, animated: true)
                 }
@@ -881,10 +947,15 @@ struct EditorAISidebarView: View {
                 welcomeActionRow(
                     icon: "camera.viewfinder",
                     title: "附带本页截图推导公式",
+                    subtitle: allowsImageAttachment ? nil : visionUnsupportedShortReason,
                     isLoading: isCapturingScreenshot,
                     identifier: "aiSidebar.quick.attachScreenshot"
                 ) {
-                    attachPageScreenshotAndPrefill("请结合本页截图，逐步推导并解释其中的核心公式与关键步骤。")
+                    if allowsImageAttachment {
+                        attachPageScreenshotAndPrefill("请结合本页截图，逐步推导并解释其中的核心公式与关键步骤。")
+                    } else {
+                        presentVisionUnsupportedHint()
+                    }
                 }
             }
             .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -898,6 +969,7 @@ struct EditorAISidebarView: View {
     private func welcomeActionRow(
         icon: String,
         title: String,
+        subtitle: String? = nil,
         isLoading: Bool,
         identifier: String,
         action: @escaping () -> Void
@@ -910,16 +982,25 @@ struct EditorAISidebarView: View {
                     } else {
                         Image(systemName: icon)
                             .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(sidebarAccent)
+                            .foregroundStyle(subtitle == nil ? sidebarAccent : secondaryText)
                     }
                 }
                 .frame(width: 20)
 
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(primaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline)
+                        .foregroundStyle(subtitle == nil ? primaryText : secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(Color.orange)
+                            .lineLimit(1)
+                    }
+                }
 
                 Spacer(minLength: 4)
 
@@ -978,7 +1059,8 @@ struct EditorAISidebarView: View {
         if trimmed.hasPrefix("请将本页内容翻译为") {
             return "翻译本页内容"
         }
-        if trimmed.hasPrefix("请根据材料或上文对话生成一张精炼的复习闪卡") {
+        if trimmed.hasPrefix("请仅根据本页材料生成一张精炼的复习闪卡")
+            || trimmed.hasPrefix("请根据材料或上文对话生成一张精炼的复习闪卡") {
             return "生成复习闪卡"
         }
         return trimmed
@@ -1056,7 +1138,284 @@ struct EditorAISidebarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - 错误条与轻提示
+    // MARK: - 整页操作分类错误条、视觉能力提示与轻提示
+
+    private var visionUnsupportedShortReason: String {
+        switch controller.modelVisionCapability {
+        case .supported:
+            return ""
+        case .unsupported:
+            return "当前模型不支持图片输入"
+        case .unknown:
+            return "当前模型识图能力未知"
+        }
+    }
+
+    private var visionCapabilityBanner: some View {
+        let modelLabel = Self.compactModelName(controller.configuration.model)
+        let titleText = controller.modelVisionCapability == .unsupported
+            ? "当前模型不支持图片输入"
+            : "无法确认当前模型是否支持图片"
+        let detailText = "「\(controller.configuration.provider.shortTitle) · \(modelLabel)」暂未确认支持识图。请切换支持多模态图片的模型，或仅用纯文本提问。"
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "eye.slash.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.orange)
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(titleText)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(primaryText)
+                    Text(detailText)
+                        .font(.caption2)
+                        .foregroundStyle(secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showingVisionUnsupportedHint = false
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(secondaryText)
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭识图提示")
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    showingVisionUnsupportedHint = false
+                    isPresentingSettings = true
+                } label: {
+                    Label("切换支持图片的模型", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                        .background(primaryButtonFill, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.vision.switchModel")
+
+                if controller.pendingImage != nil {
+                    Button {
+                        controller.pendingImage = nil
+                        showingVisionUnsupportedHint = false
+                    } label: {
+                        Text("移除截图改用纯文本")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(sidebarAccent)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5.5)
+                            .background(sidebarAccent.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("aiSidebar.vision.useTextOnly")
+                }
+            }
+        }
+        .padding(11)
+        .background(
+            Color.orange.opacity(colorScheme == .dark ? 0.14 : 0.08),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.8)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("aiSidebar.visionCapabilityBanner")
+    }
+
+    private func pageActionFailureBanner(_ context: AIPageActionRetryContext) -> some View {
+        let presentation = AIPageActionFailurePresentation.make(
+            context: context,
+            currentPageID: callbacks.currentPageIDProvider(),
+            visionCapability: controller.modelVisionCapability,
+            needsAPIKeySetup: needsAPIKeySetup
+        )
+        let accentTint: Color = presentation.isWarning ? .orange : .red
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: presentation.icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(accentTint)
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(presentation.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(presentation.detail)
+                        .font(.caption2)
+                        .foregroundStyle(secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                Button {
+                    controller.clearError()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(secondaryText)
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭错误提示")
+                .accessibilityIdentifier("aiSidebar.pageFailure.dismiss")
+            }
+
+            // 切页提醒与快捷返回原页按钮
+            if presentation.isOnDifferentPage {
+                Button {
+                    callbacks.onJumpToPage(context.originPageID)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.uturn.backward.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("返回原页（第 \(context.originPageNumber) 页）")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(sidebarAccent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(sidebarAccent.opacity(0.13), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.pageFailure.jumpOrigin")
+            }
+
+            // 针对 6 类错误的精准处理入口
+            HStack(spacing: 8) {
+                ForEach(presentation.actions) { option in
+                    pageFailureActionButton(option, context: context, tint: accentTint)
+                }
+            }
+        }
+        .padding(12)
+        .background(
+            accentTint.opacity(colorScheme == .dark ? 0.14 : 0.075),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(accentTint.opacity(0.24), lineWidth: 0.8)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("aiSidebar.pageFailureBanner")
+    }
+
+    @ViewBuilder
+    private func pageFailureActionButton(
+        _ option: AIPageActionFailurePresentation.ActionOption,
+        context: AIPageActionRetryContext,
+        tint: Color
+    ) -> some View {
+        switch option.kind {
+        case .retry:
+            Button {
+                controller.retryPageQuickAction(currentPageID: callbacks.currentPageIDProvider()) { originPageID in
+                    callbacks.onJumpToPage(originPageID)
+                }
+            } label: {
+                Label(option.title, systemImage: option.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(tint.opacity(0.88), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(controller.isStreaming)
+            .accessibilityIdentifier("aiSidebar.retry")
+
+        case .attachScreenshot:
+            Button {
+                if callbacks.currentPageIDProvider() != context.originPageID {
+                    callbacks.onJumpToPage(context.originPageID)
+                } else if allowsImageAttachment {
+                    controller.requestPageQuickActionWithAttachment(context.action)
+                } else {
+                    presentVisionUnsupportedHint()
+                }
+            } label: {
+                Label(option.title, systemImage: option.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(option.isPrimary ? .white : sidebarAccent)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(
+                        option.isPrimary ? primaryButtonFill : sidebarAccent.opacity(0.13),
+                        in: Capsule()
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(controller.isStreaming)
+            .accessibilityIdentifier("aiSidebar.pageFailure.attachScreenshot")
+
+        case .fallbackTextOnly:
+            Button {
+                controller.fallbackPendingPageActionToTextOnly()
+            } label: {
+                Label(option.title, systemImage: option.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(sidebarAccent)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(sidebarAccent.opacity(0.13), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(controller.isStreaming)
+            .accessibilityIdentifier("aiSidebar.pageFailure.textOnly")
+
+        case .switchModel:
+            Button {
+                isPresentingSettings = true
+            } label: {
+                Label(option.title, systemImage: option.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(option.isPrimary ? .white : sidebarAccent)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(
+                        option.isPrimary ? primaryButtonFill : sidebarAccent.opacity(0.13),
+                        in: Capsule()
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("aiSidebar.pageFailure.switchModel")
+
+        case .configureAPI:
+            Button {
+                withAnimation(.spring(duration: 0.22)) {
+                    openInlineAPIConfig()
+                }
+            } label: {
+                Label(option.title, systemImage: option.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(sidebarAccent)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(sidebarAccent.opacity(0.13), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("aiSidebar.pageFailure.configureAPI")
+        }
+    }
 
     private func inlineErrorBanner(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1086,18 +1445,20 @@ struct EditorAISidebarView: View {
             }
 
             HStack(spacing: 10) {
-                Button {
-                    controller.retryLastMessage()
-                } label: {
-                    Label("重试", systemImage: "arrow.clockwise")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(Color.red.opacity(0.86), in: Capsule())
+                if controller.canRetryLastMessage {
+                    Button {
+                        controller.retryLastMessage()
+                    } label: {
+                        Label("重试", systemImage: "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Color.red.opacity(0.86), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("aiSidebar.retry")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("aiSidebar.retry")
 
                 if needsAPIKeySetup {
                     Button {
@@ -1304,12 +1665,31 @@ struct EditorAISidebarView: View {
     private var composerQuickMenu: some View {
         Menu {
             Button {
-                attachPageScreenshot()
+                if allowsImageAttachment {
+                    attachPageScreenshot()
+                } else {
+                    presentVisionUnsupportedHint()
+                }
             } label: {
-                Label(
-                    controller.pendingImage != nil ? "重新捕获本页截图" : "附带本页截图",
-                    systemImage: "camera.viewfinder"
-                )
+                if allowsImageAttachment {
+                    Label(
+                        controller.pendingImage != nil ? "重新捕获本页截图" : "附带本页截图",
+                        systemImage: "camera.viewfinder"
+                    )
+                } else {
+                    Label(
+                        "附带本页截图（\(visionUnsupportedShortReason)）",
+                        systemImage: "eye.slash"
+                    )
+                }
+            }
+
+            if !allowsImageAttachment {
+                Button {
+                    isPresentingSettings = true
+                } label: {
+                    Label("切换支持图片的模型…", systemImage: "slider.horizontal.3")
+                }
             }
 
             Divider()
@@ -1319,6 +1699,7 @@ struct EditorAISidebarView: View {
             } label: {
                 Label("总结本页", systemImage: AIQuickAction.summarizePage.systemImage)
             }
+            .accessibilityIdentifier("aiSidebar.menu.summarizePage")
             .disabled(controller.isStreaming || activeQuickAction != nil)
 
             Button {
@@ -1326,6 +1707,7 @@ struct EditorAISidebarView: View {
             } label: {
                 Label("翻译本页", systemImage: AIQuickAction.translatePage.systemImage)
             }
+            .accessibilityIdentifier("aiSidebar.menu.translatePage")
             .disabled(controller.isStreaming || activeQuickAction != nil)
 
             Button {
@@ -1333,6 +1715,22 @@ struct EditorAISidebarView: View {
             } label: {
                 Label("生成闪卡", systemImage: AIQuickAction.generateFlashcard.systemImage)
             }
+            .accessibilityIdentifier("aiSidebar.menu.flashcard")
+            .disabled(controller.isStreaming || activeQuickAction != nil)
+
+            Menu {
+                ForEach([AIQuickAction.summarizePage, .translatePage, .generateFlashcard]) { action in
+                    Button {
+                        controller.requestPageQuickActionWithAttachment(action)
+                    } label: {
+                        Label(action.title, systemImage: action.systemImage)
+                    }
+                    .accessibilityIdentifier("aiSidebar.attach.\(action.rawValue)")
+                }
+            } label: {
+                Label("附图处理本页…", systemImage: "doc.text.image")
+            }
+            .accessibilityIdentifier("aiSidebar.menu.withAttachment")
             .disabled(controller.isStreaming || activeQuickAction != nil)
         } label: {
             Group {
@@ -1410,12 +1808,34 @@ struct EditorAISidebarView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(primaryText)
                     .lineLimit(1)
-                Text("\(max(1, attachment.jpegData.count / 1024)) KB")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(tertiaryText)
+                if allowsImageAttachment {
+                    Text("\(max(1, attachment.jpegData.count / 1024)) KB")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(tertiaryText)
+                } else {
+                    Text("\(visionUnsupportedShortReason)，请切换模型或移除")
+                        .font(.caption2)
+                        .foregroundStyle(Color.orange)
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 4)
+
+            if !allowsImageAttachment {
+                Button {
+                    isPresentingSettings = true
+                } label: {
+                    Text("切模型")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(sidebarAccent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(sidebarAccent.opacity(0.13), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("aiSidebar.pendingImage.switchModel")
+            }
 
             Button {
                 controller.pendingImage = nil
@@ -1508,25 +1928,35 @@ struct EditorAISidebarView: View {
 
     private func runPageQuickAction(_ action: AIQuickAction) {
         guard !controller.isStreaming, activeQuickAction == nil else { return }
-        activeQuickAction = action
-        Task { @MainActor in
-            let context = await callbacks.onRequestPageContext(false)
-            activeQuickAction = nil
-            controller.triggerQuickAction(action, quote: nil, pageContext: context)
+        controller.triggerQuickAction(action, quote: nil, pageContext: nil)
+    }
+
+    private func presentVisionUnsupportedHint() {
+        withAnimation(.spring(duration: 0.22)) {
+            showingVisionUnsupportedHint = true
         }
     }
 
     private func attachPageScreenshot() {
+        guard allowsImageAttachment else {
+            presentVisionUnsupportedHint()
+            return
+        }
         guard !isCapturingScreenshot else { return }
         isCapturingScreenshot = true
-        Task { @MainActor in
-            let snapshot = await callbacks.onRequestPageContext(true)
+        let pageID = callbacks.currentPageIDProvider()
+        let conversationID = controller.activeConversationID
+        screenshotTask = Task { @MainActor in
+            let material = await callbacks.onRequestPageMaterial(true)
+            guard !Task.isCancelled else { return }
             isCapturingScreenshot = false
-            if let snapshot, let jpegData = snapshot.screenshotJPEGData, !jpegData.isEmpty {
+            guard conversationID == controller.activeConversationID, pageID == callbacks.currentPageIDProvider() else { return }
+            if let snapshot = material.snapshot, snapshot.pageID == pageID,
+               let jpegData = snapshot.screenshotJPEGData, UIImage(data: jpegData) != nil {
                 controller.pendingImage = AIImageAttachment(
-                    jpegData: jpegData,
-                    label: "第 \(snapshot.pageNumber) 页截图",
-                    pageNumber: snapshot.pageNumber
+                    jpegData: jpegData, label: "第 \(snapshot.pageNumber) 页截图", pageNumber: snapshot.pageNumber,
+                    pageID: snapshot.pageID, notebookName: snapshot.notebookName,
+                    mayContainAnnotations: snapshot.mayContainAnnotations
                 )
             } else {
                 showTransientNotice("暂未能捕获当前页截图")
@@ -1836,5 +2266,414 @@ private struct AIStreamingCursorView: View {
                     visible = false
                 }
             }
+    }
+}
+
+// MARK: - 整页快捷操作 6 类错误展示模型（纯逻辑，便于单元测试覆盖）
+
+struct AIPageActionFailurePresentation: Equatable {
+    enum ActionKind: Equatable {
+        case retry
+        case attachScreenshot
+        case fallbackTextOnly
+        case switchModel
+        case configureAPI
+    }
+
+    struct ActionOption: Identifiable, Equatable {
+        let id: String
+        let kind: ActionKind
+        let title: String
+        let systemImage: String
+        let isPrimary: Bool
+    }
+
+    let title: String
+    let detail: String
+    let icon: String
+    let isWarning: Bool
+    let isOnDifferentPage: Bool
+    let actions: [ActionOption]
+
+    static func make(
+        context: AIPageActionRetryContext,
+        currentPageID: UUID?,
+        visionCapability: AIModelVisionCapability,
+        needsAPIKeySetup: Bool
+    ) -> AIPageActionFailurePresentation {
+        let isOnDifferentPage = currentPageID != nil && currentPageID != context.originPageID
+        switch context.failureReason {
+        case .pageUnreadable(let detail):
+            let resolvedDetail = detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "当前页面暂不可读取，请确认文档状态后重试。"
+                : detail
+            return AIPageActionFailurePresentation(
+                title: "无法读取第 \(context.originPageNumber) 页",
+                detail: resolvedDetail,
+                icon: "doc.questionmark.fill",
+                isWarning: false,
+                isOnDifferentPage: isOnDifferentPage,
+                actions: [
+                    ActionOption(id: "retry", kind: .retry, title: "重试", systemImage: "arrow.clockwise", isPrimary: true)
+                ]
+            )
+
+        case .noUsableBodyText(let pageNumber):
+            var actions: [ActionOption] = []
+            if visionCapability.allowsImageInput {
+                actions.append(
+                    ActionOption(
+                        id: "attach",
+                        kind: .attachScreenshot,
+                        title: "附带本页截图",
+                        systemImage: "camera.viewfinder",
+                        isPrimary: true
+                    )
+                )
+            } else {
+                actions.append(
+                    ActionOption(
+                        id: "switchModel",
+                        kind: .switchModel,
+                        title: "切换支持图片的模型",
+                        systemImage: "slider.horizontal.3",
+                        isPrimary: true
+                    )
+                )
+            }
+            actions.append(
+                ActionOption(id: "retry", kind: .retry, title: "重试", systemImage: "arrow.clockwise", isPrimary: false)
+            )
+            return AIPageActionFailurePresentation(
+                title: "第 \(pageNumber) 页未提取到可用正文",
+                detail: "该页可能为纯图像、手绘或空白页。您可以附带页面截图交由多模态模型处理，或切换页面后再试。",
+                icon: "text.magnifyingglass",
+                isWarning: true,
+                isOnDifferentPage: isOnDifferentPage,
+                actions: actions
+            )
+
+        case .ocrFailed(let detail):
+            let resolvedDetail = detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "扫描页文字识别未能完成，您可以重试识别，或改用页面截图发送给视觉模型。"
+                : detail
+            var actions: [ActionOption] = [
+                ActionOption(id: "retry", kind: .retry, title: "重试识别", systemImage: "arrow.clockwise", isPrimary: true)
+            ]
+            if visionCapability.allowsImageInput {
+                actions.append(
+                    ActionOption(
+                        id: "attach",
+                        kind: .attachScreenshot,
+                        title: "附带截图继续",
+                        systemImage: "camera.viewfinder",
+                        isPrimary: false
+                    )
+                )
+            } else {
+                actions.append(
+                    ActionOption(
+                        id: "switchModel",
+                        kind: .switchModel,
+                        title: "切换视觉模型",
+                        systemImage: "slider.horizontal.3",
+                        isPrimary: false
+                    )
+                )
+            }
+            return AIPageActionFailurePresentation(
+                title: "页面文字识别（OCR）失败",
+                detail: resolvedDetail,
+                icon: "doc.viewfinder.fill",
+                isWarning: false,
+                isOnDifferentPage: isOnDifferentPage,
+                actions: actions
+            )
+
+        case .screenshotFailed(let detail):
+            let resolvedDetail = detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "未能生成当前页截图，您可以重试截图，或改用纯文本继续。"
+                : detail
+            return AIPageActionFailurePresentation(
+                title: "页面截图生成失败",
+                detail: resolvedDetail,
+                icon: "camera.badge.ellipsis",
+                isWarning: false,
+                isOnDifferentPage: isOnDifferentPage,
+                actions: [
+                    ActionOption(id: "retry", kind: .retry, title: "重试截图", systemImage: "arrow.clockwise", isPrimary: true),
+                    ActionOption(id: "textOnly", kind: .fallbackTextOnly, title: "改用纯文本", systemImage: "doc.plaintext", isPrimary: false)
+                ]
+            )
+
+        case .modelUnsupportedImage(let model, let provider, let hasTextFallback):
+            var actions: [ActionOption] = [
+                ActionOption(
+                    id: "switchModel",
+                    kind: .switchModel,
+                    title: "切换模型",
+                    systemImage: "slider.horizontal.3",
+                    isPrimary: true
+                )
+            ]
+            if hasTextFallback {
+                actions.append(
+                    ActionOption(
+                        id: "textOnly",
+                        kind: .fallbackTextOnly,
+                        title: "改用纯文本",
+                        systemImage: "doc.plaintext",
+                        isPrimary: false
+                    )
+                )
+            }
+            if visionCapability.allowsImageInput {
+                actions[0] = ActionOption(id: "retry", kind: .retry, title: "重新预览", systemImage: "arrow.clockwise", isPrimary: true)
+            }
+            let modelLabel = EditorAISidebarView.compactModelName(model)
+            let unknown = AIConfigurationStore.visionCapability(for: model, provider: provider) == .unknown
+            let reason = unknown ? "识图能力未知" : "不支持图片输入"
+            return AIPageActionFailurePresentation(
+                title: "未发送截图",
+                detail: "「\(provider.title) · \(modelLabel)」\(reason)，请切换支持图片的模型\(hasTextFallback ? "，或改用纯文本继续" : "")。",
+                icon: "eye.slash.fill",
+                isWarning: true,
+                isOnDifferentPage: isOnDifferentPage,
+                actions: actions
+            )
+
+        case .requestFailed(let aiError):
+            var actions: [ActionOption] = [
+                ActionOption(id: "retry", kind: .retry, title: "重试", systemImage: "arrow.clockwise", isPrimary: true)
+            ]
+            let needsAuthFix: Bool
+            switch aiError {
+            case .missingAPIKey, .unauthorized:
+                needsAuthFix = true
+            default:
+                needsAuthFix = needsAPIKeySetup
+            }
+            if needsAuthFix {
+                actions.append(
+                    ActionOption(
+                        id: "configAPI",
+                        kind: .configureAPI,
+                        title: "配置 API",
+                        systemImage: "key.fill",
+                        isPrimary: false
+                    )
+                )
+            }
+            return AIPageActionFailurePresentation(
+                title: "「\(context.action.title)」请求失败",
+                detail: aiError.localizedDescription,
+                icon: "exclamationmark.triangle.fill",
+                isWarning: false,
+                isOnDifferentPage: isOnDifferentPage,
+                actions: actions
+            )
+        }
+    }
+}
+
+// MARK: - 附图发送前预览确认弹窗
+
+struct AIPageAttachmentConfirmationSheet: View {
+    let confirmation: AIPageAttachmentConfirmation
+    let accentColor: Color
+    let primaryButtonFill: Color
+    let onConfirm: () -> Void
+    let onFallbackTextOnly: () -> Void
+    let onCancel: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var surfaceFill: Color {
+        colorScheme == .dark
+            ? Color(uiColor: UIColor(red: 0.145, green: 0.157, blue: 0.180, alpha: 1))
+            : Color(uiColor: .secondarySystemBackground)
+    }
+
+    private var borderStroke: Color {
+        colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 16) {
+                    // 页码与来源摘要
+                    HStack(spacing: 8) {
+                        Label("第 \(confirmation.pageNumber) 页", systemImage: "doc.text.image")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(accentColor.opacity(0.13), in: Capsule())
+
+                        Text(confirmation.notebookName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        Spacer(minLength: 0)
+
+                        Text("\(max(1, confirmation.screenshotJPEGData.count / 1024)) KB")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityIdentifier("aiSidebar.attachmentConfirm.pageInfo")
+
+                    // 真实页面截图预览
+                    Group {
+                        if let uiImage = UIImage(data: confirmation.screenshotJPEGData) {
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: .infinity, maxHeight: 260)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                        } else {
+                            VStack(spacing: 8) {
+                                Image(systemName: "photo")
+                                    .font(.system(size: 26))
+                                    .foregroundStyle(.secondary)
+                                Text("无法解码截图预览")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 160)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity)
+                    .background(surfaceFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(borderStroke, lineWidth: 0.8)
+                    }
+                    .accessibilityIdentifier("aiSidebar.attachmentConfirm.preview")
+
+                    // 批注隐私提示
+                    if confirmation.mayContainAnnotations {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "pencil.tip.crop.circle.badge.exclamationmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.top, 1)
+
+                            Text("此截图可能包含当前页上的手写笔迹或文本框批注，请确认不含敏感内容后再发送。")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(11)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(colorScheme == .dark ? 0.14 : 0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(Color.orange.opacity(0.26), lineWidth: 0.8)
+                        }
+                        .accessibilityIdentifier("aiSidebar.attachmentConfirm.annotationNotice")
+                    }
+
+                    // 接收服务商与模型明示
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("接收服务商")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(confirmation.providerTitle)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        Divider().opacity(0.5)
+                        HStack {
+                            Text("使用模型")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(confirmation.modelName)
+                                .font(.system(.caption, design: .monospaced).weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .padding(12)
+                    .background(surfaceFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(borderStroke, lineWidth: 0.8)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("aiSidebar.attachmentConfirm.providerInfo")
+
+                    // 操作按钮区
+                    VStack(spacing: 10) {
+                        Button {
+                            onConfirm()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "paperplane.fill")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text("确认并发送")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("aiSidebar.attachmentConfirm.send")
+
+                        if confirmation.hasTextFallback {
+                            Button {
+                                onFallbackTextOnly()
+                            } label: {
+                                Text("仅用纯文本继续")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(accentColor)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .background(accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("aiSidebar.attachmentConfirm.textOnly")
+                        }
+
+                        Button(role: .cancel) {
+                            onCancel()
+                        } label: {
+                            Text("取消")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("aiSidebar.attachmentConfirm.cancel")
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(18)
+            }
+            .navigationTitle("发送前确认 · \(confirmation.action.title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        onCancel()
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("aiSidebar.attachmentConfirmSheet")
     }
 }

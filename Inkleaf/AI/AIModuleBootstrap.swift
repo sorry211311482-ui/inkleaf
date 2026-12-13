@@ -88,6 +88,13 @@ private struct EditorAISidebarHostView: View {
                     name: notebookName,
                     isReadOnlyDocument: isDocumentReadOnly
                 )
+                controller.bindPageActions(callbacks)
+            }
+            .onChange(of: callbacks.currentPageIDProvider()) { _, _ in
+                controller.cancelPagePreparation()
+            }
+            .onDisappear {
+                controller.unbindPageActions(notebookID: notebookID)
             }
     }
 }

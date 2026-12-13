@@ -360,11 +360,19 @@ struct AIImageAttachment: Identifiable, Equatable, Sendable {
     let label: String
     let pageNumber: Int?
 
-    init(id: UUID = UUID(), jpegData: Data, label: String, pageNumber: Int? = nil) {
+    let pageID: UUID?
+    let notebookName: String?
+    let mayContainAnnotations: Bool
+
+    init(id: UUID = UUID(), jpegData: Data, label: String, pageNumber: Int? = nil,
+         pageID: UUID? = nil, notebookName: String? = nil, mayContainAnnotations: Bool = false) {
         self.id = id
         self.jpegData = jpegData
         self.label = label
         self.pageNumber = pageNumber
+        self.pageID = pageID
+        self.notebookName = notebookName
+        self.mayContainAnnotations = mayContainAnnotations
     }
 }
 
@@ -436,6 +444,7 @@ struct AIPageContextSnapshot: Equatable, Sendable {
     let pageNumber: Int
     let extractedText: String
     let screenshotJPEGData: Data?
+    var mayContainAnnotations = false
 }
 
 /// 可直接落盘到 Inkleaf 问答闪卡页的草稿。
@@ -489,6 +498,58 @@ enum AIError: LocalizedError, Equatable, Sendable {
     }
 }
 
+// MARK: - 整页快捷操作
+
+enum AIModelVisionCapability: Equatable, Sendable {
+    case supported, unsupported, unknown
+
+    var allowsImageInput: Bool { self == .supported }
+}
+
+enum AIPageActionFailureReason: Equatable, Sendable {
+    case pageUnreadable(detail: String)
+    case noUsableBodyText(pageNumber: Int)
+    case ocrFailed(detail: String)
+    case screenshotFailed(detail: String)
+    case modelUnsupportedImage(model: String, provider: AIProviderPreset, hasTextFallback: Bool)
+    case requestFailed(AIError)
+}
+
+struct AIPageAttachmentConfirmation: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let action: AIQuickAction
+    let pageID: UUID
+    let pageNumber: Int
+    let notebookName: String
+    let screenshotJPEGData: Data
+    let mayContainAnnotations: Bool
+    let providerTitle: String
+    let modelName: String
+    let hasTextFallback: Bool
+}
+
+struct AIPageActionRetryContext: Equatable, Sendable {
+    let action: AIQuickAction
+    let originPageID: UUID
+    let originPageNumber: Int
+    let usedImageAttachment: Bool
+    let failureReason: AIPageActionFailureReason
+}
+
+struct AIPageMaterialExtractionResult: Equatable, Sendable {
+    let snapshot: AIPageContextSnapshot?
+    let hasUsableBodyText: Bool
+    let usedPDFOCR: Bool
+    let includesTextBoxes: Bool
+    let includesHandwriting: Bool
+    let failure: AIPageActionFailureReason?
+
+    static func unreadable(_ detail: String) -> Self {
+        Self(snapshot: nil, hasUsableBodyText: false, usedPDFOCR: false, includesTextBoxes: false,
+             includesHandwriting: false, failure: .pageUnreadable(detail: detail))
+    }
+}
+
 // MARK: - 侧栏布局常量与模块协作协议
 
 enum AISidebarMetrics {
@@ -512,17 +573,31 @@ struct AINotebookActionCallbacks {
     var onInsertFlashcard: (_ draft: AIFlashcardDraft) -> Bool
     var onRequestPageContext: (_ includeScreenshot: Bool) async -> AIPageContextSnapshot?
     var onCloseSidebar: () -> Void
+    var onRequestPageMaterial: @MainActor (_ includeScreenshot: Bool) async -> AIPageMaterialExtractionResult
+    var currentPageIDProvider: @MainActor () -> UUID?
+    var currentPageNumberProvider: @MainActor () -> Int?
+    var onJumpToPage: @MainActor (_ pageID: UUID) -> Void
 
     init(
         onInsertTextNote: @escaping (_ text: String) -> Bool = { _ in false },
         onInsertFlashcard: @escaping (_ draft: AIFlashcardDraft) -> Bool = { _ in false },
         onRequestPageContext: @escaping (_ includeScreenshot: Bool) async -> AIPageContextSnapshot? = { _ in nil },
-        onCloseSidebar: @escaping () -> Void = {}
+        onCloseSidebar: @escaping () -> Void = {},
+        onRequestPageMaterial: @escaping @MainActor (_ includeScreenshot: Bool) async -> AIPageMaterialExtractionResult = {
+            _ in .unreadable("无法读取当前页，请重新打开笔记。")
+        },
+        currentPageIDProvider: @escaping @MainActor () -> UUID? = { nil },
+        currentPageNumberProvider: @escaping @MainActor () -> Int? = { nil },
+        onJumpToPage: @escaping @MainActor (_ pageID: UUID) -> Void = { _ in }
     ) {
         self.onInsertTextNote = onInsertTextNote
         self.onInsertFlashcard = onInsertFlashcard
         self.onRequestPageContext = onRequestPageContext
         self.onCloseSidebar = onCloseSidebar
+        self.onRequestPageMaterial = onRequestPageMaterial
+        self.currentPageIDProvider = currentPageIDProvider
+        self.currentPageNumberProvider = currentPageNumberProvider
+        self.onJumpToPage = onJumpToPage
     }
 }
 
@@ -538,6 +613,7 @@ protocol AIChatSessionProviding: AnyObject {
     var isStreaming: Bool { get }
     var streamingContent: String { get }
     var lastErrorMessage: String? { get }
+    var canRetryLastMessage: Bool { get }
     var draftInput: String { get set }
     var pendingQuote: AIQuoteContext? { get set }
     var pendingImage: AIImageAttachment? { get set }
@@ -545,6 +621,10 @@ protocol AIChatSessionProviding: AnyObject {
     var lastConnectionTest: AIConnectionTestResult? { get }
     var isFetchingModels: Bool { get }
     var usageSummary: AIUsageSummary { get }
+    var modelVisionCapability: AIModelVisionCapability { get }
+    var pendingPageAttachmentConfirmation: AIPageAttachmentConfirmation? { get }
+    var lastPageActionFailure: AIPageActionRetryContext? { get }
+    var preparingPageAction: AIQuickAction? { get }
 
     func apiKey(for provider: AIProviderPreset) -> String
     func hasAPIKey(for provider: AIProviderPreset) -> Bool
@@ -569,6 +649,11 @@ protocol AIChatSessionProviding: AnyObject {
         quote: AIQuoteContext?,
         pageContext: AIPageContextSnapshot?
     )
+    func confirmPendingPageAttachment()
+    func cancelPendingPageAttachment()
+    func fallbackPendingPageActionToTextOnly()
+    func retryPageQuickAction(currentPageID: UUID?, onNeedJumpToOrigin: (UUID) -> Void)
+    func requestPageQuickActionWithAttachment(_ action: AIQuickAction)
     func stopStreaming()
     func retryLastMessage()
     func regenerateMessage(_ messageID: UUID)
@@ -578,7 +663,18 @@ protocol AIChatSessionProviding: AnyObject {
 
 extension AIChatSessionProviding {
     var isFetchingModels: Bool { false }
+    var canRetryLastMessage: Bool { false }
     var usageSummary: AIUsageSummary { .empty }
+    var modelVisionCapability: AIModelVisionCapability { .unknown }
+    var pendingPageAttachmentConfirmation: AIPageAttachmentConfirmation? { nil }
+    var lastPageActionFailure: AIPageActionRetryContext? { nil }
+    var preparingPageAction: AIQuickAction? { nil }
+
+    func confirmPendingPageAttachment() {}
+    func cancelPendingPageAttachment() {}
+    func fallbackPendingPageActionToTextOnly() {}
+    func retryPageQuickAction(currentPageID: UUID?, onNeedJumpToOrigin: (UUID) -> Void) {}
+    func requestPageQuickActionWithAttachment(_ action: AIQuickAction) {}
 
     func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource {
         hasAPIKey(for: provider) ? .keychain : .none

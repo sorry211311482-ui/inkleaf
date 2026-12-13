@@ -54,11 +54,11 @@ final class AINotebookBridgeTests: XCTestCase {
         }
     }
 
-    private func makePDFModel() throws -> (EditorModel, Notebook, Page) {
+    private func makePDFModel(data: Data? = nil) throws -> (EditorModel, Notebook, Page) {
         let notebook = Notebook(name: "PDF AI 本", cover: .forest, paper: .blank)
         let store = NotebookStore(directory: tempRoot.appendingPathComponent("\(notebook.id.uuidString).inkleaf"))
         let assetID = UUID()
-        try store.savePDF(makePDFData(), assetID: assetID)
+        try store.savePDF(data ?? makePDFData(), assetID: assetID)
         var page = Page(template: .blank)
         page.pdfSource = PDFPageSource(assetID: assetID, pageIndex: 0,
                                        pageWidth: 420, pageHeight: 595)
@@ -78,6 +78,7 @@ final class AINotebookBridgeTests: XCTestCase {
 
     // MARK: - 页面上下文
 
+    @MainActor
     func testExtractPageContextIncludesPDFTextTextBoxAndCompressedScreenshot() async throws {
         let (model, notebook, page) = try makePDFModel()
         model.addElement(
@@ -111,6 +112,7 @@ final class AINotebookBridgeTests: XCTestCase {
         XCTAssertLessThanOrEqual(image.size.width, 1200)
     }
 
+    @MainActor
     func testExtractPageContextWithoutScreenshotOnlyReturnsText() async throws {
         let (model, notebook, page) = try makePDFModel()
         let extracted = await AINotebookBridge.extractPageContext(
@@ -123,6 +125,134 @@ final class AINotebookBridgeTests: XCTestCase {
 
         XCTAssertTrue(snapshot.extractedText.contains("AI_BRIDGE_PDF_TEXT"))
         XCTAssertNil(snapshot.screenshotJPEGData)
+    }
+
+    // MARK: - #173 原生文字、底图和批注分流
+
+    @MainActor
+    func testPageMaterialRetainsBothAnnotationSourcesWithNativeScannedAndHybridText() async throws {
+        let scan = PDFOCRFixture.scan([("Orchid archive", CGPoint(x: 40, y: 230))])
+        let scanned = PDFOCRFixture.data { _, _ in scan.draw(at: .zero) }
+        let cases: [(Data, String, Bool)] = [
+            (makePDFData(), "AI_BRIDGE_PDF_TEXT", false),
+            (scanned, "Orchid archive", true),
+            (PDFOCRFixture.mixedData(), "Orchid archive", true)
+        ]
+        for (data, expected, usesOCR) in cases {
+            let (model, notebook, page) = try makePDFModel(data: data)
+            let box = TextElement(origin: CGPoint(x: 10, y: 90), width: 180, text: "额外文本框", color: inkColor())
+            model.addElement(.text(box), to: page.id, undoManager: nil)
+            let points = [CGPoint(x: 30, y: 20), CGPoint(x: 95, y: 47)].map {
+                PKStrokePoint(location: $0, timeOffset: $0.x / 100, size: CGSize(width: 4, height: 4),
+                              opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            }
+            let stroke = PKStroke(ink: PKInk(.pen, color: .black),
+                                  path: PKStrokePath(controlPoints: points, creationDate: Date()))
+            model.updateDrawing(PKDrawing(strokes: [stroke]), pageID: page.id)
+
+            let material = await AINotebookBridge.extractPageMaterial(
+                model: model, notebookName: notebook.name,
+                handwritingRecognizer: { drawing, _ in
+                    XCTAssertEqual(drawing.strokes.count, 1)
+                    return "独立笔迹"
+                },
+                screenshotRenderer: { _, _, _, _ in XCTFail("文本操作不应渲染截图"); return nil }
+            )
+            let snapshot = try XCTUnwrap(material.snapshot)
+            XCTAssertNil(material.failure)
+            XCTAssertTrue(material.hasUsableBodyText)
+            XCTAssertEqual(material.usedPDFOCR, usesOCR)
+            XCTAssertTrue(material.includesHandwriting && material.includesTextBoxes && snapshot.mayContainAnnotations)
+            XCTAssertTrue(snapshot.extractedText.localizedCaseInsensitiveContains(expected), snapshot.extractedText)
+            XCTAssertTrue(snapshot.extractedText.contains("【文本框】\n额外文本框"))
+            XCTAssertTrue(snapshot.extractedText.contains("【手写识别】\n独立笔迹"))
+            XCTAssertNil(snapshot.screenshotJPEGData)
+            let source = try XCTUnwrap(page.pdfSource)
+            let url = model.pdfURL(assetID: source.assetID)
+            let original = try XCTUnwrap(PDFPageOCRService.shared.cachedDocument(for: url, pageIndex: 0))
+            XCTAssertFalse(original.fullText.contains("独立笔迹"))
+            XCTAssertFalse(original.fullText.contains("额外文本框"))
+            XCTAssertEqual(try Data(contentsOf: url), data)
+            XCTAssertEqual(model.drawing(for: page.id).strokes.count, 1)
+        }
+    }
+
+    @MainActor
+    func testHeaderAndPageNumberAloneAreNotMaterialButImageCanBePreviewed() async throws {
+        let data = PDFOCRFixture.data { _, _ in
+            PDFOCRFixture.drawText("Newsletter", at: CGPoint(x: 40, y: 12), size: 15)
+            PDFOCRFixture.drawText("Page 3", at: CGPoint(x: 140, y: 557), size: 15)
+        }
+        let (model, notebook, page) = try makePDFModel(data: data)
+        let empty = await AINotebookBridge.extractPageMaterial(model: model, notebookName: notebook.name)
+        XCTAssertFalse(empty.hasUsableBodyText)
+        XCTAssertEqual(empty.snapshot?.extractedText, "")
+        XCTAssertEqual(empty.failure, .noUsableBodyText(pageNumber: 1))
+        let preview = await AINotebookBridge.extractPageMaterial(
+            model: model, notebookName: notebook.name, includeScreenshot: true
+        )
+        XCTAssertNil(preview.failure)
+        XCTAssertFalse(preview.hasUsableBodyText)
+        XCTAssertFalse(try XCTUnwrap(preview.snapshot).mayContainAnnotations)
+        XCTAssertNotNil(UIImage(data: try XCTUnwrap(preview.snapshot?.screenshotJPEGData)))
+
+        let note = TextElement(origin: .zero, width: 170, text: "本页批注", color: inkColor())
+        model.addElement(.text(note), to: page.id, undoManager: nil)
+        let annotated = await AINotebookBridge.extractPageMaterial(model: model, notebookName: notebook.name)
+        XCTAssertEqual(annotated.snapshot?.extractedText, "【文本框】\n本页批注")
+    }
+
+    @MainActor
+    func testUnreadablePDFRecognitionErrorAndScreenshotFailureAreDistinct() async throws {
+        let (model, notebook, page) = try makePDFModel()
+        let badPage = await AINotebookBridge.extractPageMaterial(
+            model: model, pageID: UUID(), notebookName: notebook.name
+        )
+        guard case .pageUnreadable = badPage.failure else { return XCTFail("无效页应提示无法读取") }
+        XCTAssertNil(badPage.snapshot)
+        let failing = PDFPageOCRService { _ in throw URLError(.timedOut) }
+        let failed = await AINotebookBridge.extractPageMaterial(
+            model: model, notebookName: notebook.name, textProvider: failing
+        )
+        guard case .ocrFailed = failed.failure else { return XCTFail("应报告 OCR 失败") }
+        XCTAssertNil(failed.snapshot?.screenshotJPEGData)
+        let preview = await AINotebookBridge.extractPageMaterial(
+            model: model, notebookName: notebook.name, includeScreenshot: true, textProvider: failing
+        )
+        XCTAssertNil(preview.failure)
+        XCTAssertNotNil(preview.snapshot?.screenshotJPEGData)
+
+        let imageError = await AINotebookBridge.extractPageMaterial(
+            model: model, notebookName: notebook.name, includeScreenshot: true,
+            screenshotRenderer: { _, _, _, _ in nil }
+        )
+        guard case .screenshotFailed = imageError.failure else { return XCTFail("应报告截图失败") }
+        XCTAssertTrue(imageError.hasUsableBodyText)
+        XCTAssertNil(imageError.snapshot?.screenshotJPEGData)
+        let source = try XCTUnwrap(page.pdfSource)
+        try FileManager.default.removeItem(at: model.pdfURL(assetID: source.assetID))
+        let missing = await AINotebookBridge.extractPageMaterial(
+            model: model, notebookName: notebook.name, includeScreenshot: true
+        )
+        guard case .pageUnreadable = missing.failure else { return XCTFail("原件丢失不得发送纸张底图") }
+        XCTAssertNil(missing.snapshot)
+    }
+
+    @MainActor
+    func testLongPDFDoesNotDisplaceAnnotationSections() async throws {
+        let (model, notebook, page) = try makePDFModel()
+        let note = TextElement(origin: .zero, width: 170, text: "复习小结", color: inkColor())
+        model.addElement(.text(note), to: page.id, undoManager: nil)
+        let longPDF = PDFPageOCRService { key in
+            PDFPageTextDocument(cacheKey: key, source: .native, fullText: String(repeating: "内容", count: 9000),
+                                hasUsableBodyText: true, lines: [], tokens: [], isBlank: false)
+        }
+        let material = await AINotebookBridge.extractPageMaterial(
+            model: model, notebookName: notebook.name, textProvider: longPDF
+        )
+        let text = try XCTUnwrap(material.snapshot?.extractedText)
+        XCTAssertEqual(text.count, AINotebookBridge.maxExtractedCharacters)
+        XCTAssertTrue(text.hasSuffix("【文本框】\n复习小结"))
     }
 
     // MARK: - 文本批注
@@ -232,6 +362,7 @@ final class AINotebookBridgeTests: XCTestCase {
 
     // MARK: - 损坏笔记只读
 
+    @MainActor
     func testBridgeRefusesToWriteToCorruptedNotebook() async throws {
         let notebook = Notebook(name: "损坏的笔记", cover: .forest, paper: .lined)
         let store = NotebookStore(directory: tempRoot.appendingPathComponent("\(notebook.id.uuidString).inkleaf"))

@@ -221,6 +221,66 @@ final class AISidebarUITests: XCTestCase {
         )
     }
 
+    // MARK: - #173 欢迎卡、「+」菜单与截图确认
+
+    func testPageActionsFromWelcomeAndComposerUseCurrentPDF() {
+        let app = launch(["-resetLibrary", "-resetSettings", "-seedPerformancePDF", "2",
+                          "-mockAIService", "-seedMockAIKey"])
+        _ = openSeededPDF(pageCount: 2, in: app)
+        app.buttons["editor.aiSidebar"].tap()
+        let actions = [("summarizePage", "总结本页要点"), ("translatePage", "翻译本页内容"), ("flashcard", "生成复习闪卡")]
+        for entry in ["quick", "menu"] {
+            for (name, title) in actions {
+                if entry == "menu" { app.buttons["aiSidebar.composer.actions"].tap() }
+                let action = app.buttons["aiSidebar.\(entry).\(name)"]
+                XCTAssertTrue(action.waitForExistence(timeout: 5))
+                action.tap()
+                XCTAssertTrue(app.buttons["aiMessage.insertNote"].firstMatch.waitForExistence(timeout: 12))
+                XCTAssertTrue(app.staticTexts[title].exists)
+                XCTAssertTrue(app.staticTexts["当前页 · 第 1 页"].exists)
+                XCTAssertFalse(app.buttons["aiSidebar.attachmentConfirm.send"].exists)
+                app.buttons["aiSidebar.sessionsMenu"].tap()
+                app.buttons["aiSidebar.newConversation"].tap()
+                XCTAssertTrue(app.buttons["aiSidebar.quick.summarizePage"].waitForExistence(timeout: 5))
+            }
+        }
+    }
+
+    func testPageAttachmentPreviewCancelAndConfirm() {
+        let app = launch(["-resetLibrary", "-resetSettings", "-seedPerformancePDF", "2",
+                          "-mockAIService", "-seedMockAIKey"])
+        _ = openSeededPDF(pageCount: 2, in: app)
+        app.buttons["editor.aiSidebar"].tap()
+        let composer = app.buttons["aiSidebar.composer.actions"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        let send = app.buttons["aiSidebar.attachmentConfirm.send"]
+        func openPreview() {
+            composer.tap()
+            app.buttons["aiSidebar.menu.withAttachment"].tap()
+            // 系统二级菜单只向 XCUITest 暴露标题。
+            app.buttons["翻译本页"].tap()
+            XCTAssertTrue(send.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["aiSidebar.attachmentConfirm.textOnly"].exists)
+            XCTAssertTrue(app.staticTexts["Google Gemini"].exists)
+            XCTAssertTrue(app.staticTexts["gemini-4-hydrogen"].exists)
+            XCTAssertTrue(app.staticTexts["第 1 页"].firstMatch.exists)
+            XCTAssertFalse(app.buttons["aiMessage.insertNote"].exists)
+            let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            preview.name = "本页翻译发送前预览"
+            preview.lifetime = .keepAlways
+            add(preview)
+        }
+        openPreview()
+        app.buttons["aiSidebar.attachmentConfirm.cancel"].tap()
+        XCTAssertTrue(send.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["aiMessage.insertNote"].exists)
+        openPreview()
+        send.tap()
+        XCTAssertTrue(app.buttons["aiMessage.insertNote"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["翻译本页内容"].exists)
+        XCTAssertTrue(app.staticTexts["附带本页截图"].exists)
+    }
+
     func testDockedSidebarKeepsFormulaInBoundsWhileResizing() {
         let app = launch([
             "-resetLibrary", "-resetSettings",

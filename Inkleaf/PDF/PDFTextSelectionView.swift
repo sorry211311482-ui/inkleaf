@@ -99,9 +99,26 @@ enum PDFSelectionOverlayLayout {
 
     /// 首行左端与末行右端的手柄中心点（页面坐标）。
     static func handleCenters(for lineRects: [CGRect]) -> (start: CGPoint, end: CGPoint)? {
+        handleCenters(for: lineRects, extraRotation: 0)
+    }
+
+    /// 结合页面额外旋转角度计算首尾手柄中心点（页面坐标）。
+    /// - Note: PDF 自带 `/Rotate` 在 `pdfRectToViewRect` 后已处于视觉正向（`extraRotation == 0`），
+    ///   仅当用户叠加 `extraRotation`（90/180/270）时文字主轴方向随页面一起旋转。
+    static func handleCenters(for lineRects: [CGRect], extraRotation: Int) -> (start: CGPoint, end: CGPoint)? {
         guard let first = lineRects.first, let last = lineRects.last,
               !first.isEmpty, !last.isEmpty else { return nil }
-        return (CGPoint(x: first.minX, y: first.midY), CGPoint(x: last.maxX, y: last.midY))
+        let rot = ((extraRotation % 360) + 360) % 360
+        switch rot {
+        case 90:
+            return (CGPoint(x: first.midX, y: first.minY), CGPoint(x: last.midX, y: last.maxY))
+        case 180:
+            return (CGPoint(x: first.maxX, y: first.midY), CGPoint(x: last.minX, y: last.midY))
+        case 270:
+            return (CGPoint(x: first.midX, y: first.maxY), CGPoint(x: last.midX, y: last.minY))
+        default:
+            return (CGPoint(x: first.minX, y: first.midY), CGPoint(x: last.maxX, y: last.midY))
+        }
     }
 
     /// 手柄在页面坐标中的布局尺寸（按 1/zoom 反缩放，屏幕上保持 44pt 触控直径）。
@@ -110,11 +127,14 @@ enum PDFSelectionOverlayLayout {
     }
 }
 
-/// PDF 页面坐标（左下原点、Y 向上）中的阅读顺序比较：先比较行（Y 大者靠前），同一行再比较 X。
+/// PDF 页面坐标与视觉视图坐标中的阅读顺序比较。
 enum PDFSelectionOrder {
     /// 同一行的 Y 容差（PDF 点）。
     static let sameLineTolerance: CGFloat = 2
+    /// 视图坐标中同一行的容差（点）。
+    static let viewSameLineTolerance: CGFloat = 6
 
+    /// 无旋转假设的 PDF 坐标比较（保留以兼容既有调用方与单测）。
     static func isBefore(_ lhs: CGPoint, _ rhs: CGPoint) -> Bool {
         if abs(lhs.y - rhs.y) > sameLineTolerance {
             return lhs.y > rhs.y
@@ -124,6 +144,69 @@ enum PDFSelectionOrder {
 
     static func ordered(_ a: CGPoint, _ b: CGPoint) -> (start: CGPoint, end: CGPoint) {
         isBefore(a, b) ? (a, b) : (b, a)
+    }
+
+    /// 视觉视图坐标（左上原点、Y 向下）中的阅读顺序比较，正确处理 `extraRotation`（0/90/180/270）。
+    static func isBeforeInView(
+        _ lhs: CGPoint,
+        _ rhs: CGPoint,
+        extraRotation: Int = 0,
+        lineTolerance: CGFloat = viewSameLineTolerance
+    ) -> Bool {
+        let rot = ((extraRotation % 360) + 360) % 360
+        switch rot {
+        case 90:
+            // 顺时针 90°：原顶部行位于右侧，行内从上到下阅读
+            if abs(lhs.x - rhs.x) > lineTolerance {
+                return lhs.x > rhs.x
+            }
+            return lhs.y <= rhs.y
+        case 180:
+            // 180°：原顶部行位于底部，行内从右到左阅读
+            if abs(lhs.y - rhs.y) > lineTolerance {
+                return lhs.y > rhs.y
+            }
+            return lhs.x >= rhs.x
+        case 270:
+            // 270°：原顶部行位于左侧，行内从下到上阅读
+            if abs(lhs.x - rhs.x) > lineTolerance {
+                return lhs.x < rhs.x
+            }
+            return lhs.y >= rhs.y
+        default:
+            // 0°：视觉从上到下、从左到右（同时覆盖 PDF 自带 /Rotate 已摆正的页面）
+            if abs(lhs.y - rhs.y) > lineTolerance {
+                return lhs.y < rhs.y
+            }
+            return lhs.x <= rhs.x
+        }
+    }
+
+    /// 将 PDF 坐标投影到视觉视图坐标后再比较阅读顺序，兼容 PDF 自带 `/Rotate` 与 `extraRotation`。
+    static func isBefore(
+        _ lhs: CGPoint,
+        _ rhs: CGPoint,
+        page: PDFPage,
+        pageSize: CGSize,
+        extraRotation: Int = 0
+    ) -> Bool {
+        let lhsView = PDFTextSelectionView.pdfPointToViewPoint(
+            lhs, page: page, pageSize: pageSize, extraRotation: extraRotation
+        )
+        let rhsView = PDFTextSelectionView.pdfPointToViewPoint(
+            rhs, page: page, pageSize: pageSize, extraRotation: extraRotation
+        )
+        return isBeforeInView(lhsView, rhsView, extraRotation: extraRotation)
+    }
+
+    static func ordered(
+        _ a: CGPoint,
+        _ b: CGPoint,
+        page: PDFPage,
+        pageSize: CGSize,
+        extraRotation: Int = 0
+    ) -> (start: CGPoint, end: CGPoint) {
+        isBefore(a, b, page: page, pageSize: pageSize, extraRotation: extraRotation) ? (a, b) : (b, a)
     }
 }
 
@@ -151,6 +234,28 @@ enum PDFSelectionHandleLogic {
             return Result(start: point, end: start, activeHandle: .start)
         }
     }
+
+    /// 旋转感知版本：基于视觉阅读顺序判断是否头尾交叉。
+    static func updatedAnchors(start: CGPoint, end: CGPoint,
+                               dragging handle: PDFSelectionHandleKind,
+                               to point: CGPoint,
+                               page: PDFPage,
+                               pageSize: CGSize,
+                               extraRotation: Int) -> Result {
+        switch handle {
+        case .start:
+            if PDFSelectionOrder.isBefore(point, end, page: page, pageSize: pageSize, extraRotation: extraRotation) {
+                return Result(start: point, end: end, activeHandle: .start)
+            }
+            return Result(start: end, end: point, activeHandle: .end)
+        case .end:
+            if PDFSelectionOrder.isBefore(start, point, page: page, pageSize: pageSize, extraRotation: extraRotation) {
+                return Result(start: start, end: point, activeHandle: .end)
+            }
+            return Result(start: point, end: start, activeHandle: .start)
+        }
+    }
+
 }
 
 /// 选区拖拽几何：把视图坐标转成 PDF 选区，并维护长按扩选时的单词锚点。
@@ -160,6 +265,25 @@ enum PDFSelectionDragLogic {
         let start = CGPoint(x: wordBounds.minX + 0.5, y: wordBounds.midY)
         let end = CGPoint(x: wordBounds.maxX - 0.5, y: wordBounds.midY)
         return PDFSelectionOrder.ordered(start, end)
+    }
+
+    static func wordRange(in wordBounds: CGRect, page: PDFPage, pageSize: CGSize,
+                          extraRotation: Int) -> (start: CGPoint, end: CGPoint) {
+        let rect = PDFTextSelectionView.pdfRectToViewRect(
+            wordBounds, page: page, pageSize: pageSize, extraRotation: extraRotation
+        )
+        guard let ends = PDFSelectionOverlayLayout.handleCenters(for: [rect], extraRotation: extraRotation) else {
+            return wordRange(in: wordBounds)
+        }
+        func insetAnchor(_ edge: CGPoint) -> CGPoint {
+            let p = PDFTextSelectionView.viewPointToPDFPoint(
+                edge, page: page, pageSize: pageSize, extraRotation: extraRotation
+            )
+            // 略微缩入字符框，避免 PDFKit 选到相邻空格。
+            return CGPoint(x: p.x + (wordBounds.midX - p.x) * 0.01,
+                           y: p.y + (wordBounds.midY - p.y) * 0.01)
+        }
+        return (insetAnchor(ends.start), insetAnchor(ends.end))
     }
 
     /// 长按后继续拖动：从单词出发向两侧扩选，同时保留最初的整词高亮。
@@ -174,6 +298,23 @@ enum PDFSelectionDragLogic {
         return word
     }
 
+    static func extensionRange(
+        wordBounds: CGRect,
+        to current: CGPoint,
+        page: PDFPage,
+        pageSize: CGSize,
+        extraRotation: Int
+    ) -> (start: CGPoint, end: CGPoint) {
+        let word = wordRange(in: wordBounds, page: page, pageSize: pageSize, extraRotation: extraRotation)
+        if PDFSelectionOrder.isBefore(current, word.start, page: page, pageSize: pageSize, extraRotation: extraRotation) {
+            return (current, word.end)
+        }
+        if PDFSelectionOrder.isBefore(word.end, current, page: page, pageSize: pageSize, extraRotation: extraRotation) {
+            return (word.start, current)
+        }
+        return word
+    }
+
     static func selection(page: PDFPage, pageSize: CGSize, extraRotation: Int,
                           from start: CGPoint, to end: CGPoint) -> PDFSelection? {
         guard pageSize.width > 0, pageSize.height > 0 else { return nil }
@@ -183,7 +324,9 @@ enum PDFSelectionDragLogic {
         let pdfEnd = PDFTextSelectionView.viewPointToPDFPoint(
             end, page: page, pageSize: pageSize, extraRotation: extraRotation
         )
-        let ordered = PDFSelectionOrder.ordered(pdfStart, pdfEnd)
+        let ordered = PDFSelectionOrder.ordered(
+            pdfStart, pdfEnd, page: page, pageSize: pageSize, extraRotation: extraRotation
+        )
         return page.selection(from: ordered.start, to: ordered.end)
     }
 
@@ -194,6 +337,138 @@ enum PDFSelectionDragLogic {
             point, page: page, pageSize: pageSize, extraRotation: extraRotation
         )
         return page.selectionForWord(at: pdfPoint)
+    }
+}
+
+/// 手势层只处理手柄交换和 PDFKit 回退。文字已就绪时，三种定位都交给同一选区引擎。
+struct PDFSelectionInteraction {
+    let pageSize: CGSize
+    let extraRotation: Int
+    var engine: any PDFUnifiedSelectionEngine = DefaultPDFUnifiedSelectionEngine()
+
+    func wordSelection(
+        in document: PDFPageTextDocument?,
+        page: PDFPage,
+        at pdfPoint: CGPoint
+    ) -> PDFUnifiedTextSelection? {
+        if let document, !document.tokens.isEmpty {
+            return engine.wordSelection(in: document, page: page, atPDFPoint: pdfPoint)
+        }
+        guard let word = page.selectionForWord(at: pdfPoint) else { return nil }
+        return makeNativeSelection(word, on: page)
+    }
+
+    func dragSelection(
+        in document: PDFPageTextDocument?,
+        page: PDFPage,
+        from startPDFPoint: CGPoint,
+        to endPDFPoint: CGPoint
+    ) -> PDFUnifiedTextSelection? {
+        if let document, !document.tokens.isEmpty {
+            return engine.dragSelection(in: document, page: page, fromPDFPoint: startPDFPoint, toPDFPoint: endPDFPoint)
+        }
+
+        let ordered = PDFSelectionOrder.ordered(
+            startPDFPoint, endPDFPoint, page: page, pageSize: pageSize, extraRotation: extraRotation
+        )
+        guard let native = page.selection(from: ordered.start, to: ordered.end) else { return nil }
+        return makeNativeSelection(native, on: page, startOverride: ordered.start, endOverride: ordered.end)
+    }
+
+    func handleSelection(
+        in document: PDFPageTextDocument?,
+        page: PDFPage,
+        current: PDFUnifiedTextSelection,
+        dragging handle: PDFSelectionHandleKind,
+        to pdfPoint: CGPoint
+    ) -> (selection: PDFUnifiedTextSelection, activeHandle: PDFSelectionHandleKind)? {
+        if let document, !document.tokens.isEmpty, let currentRange = current.tokenRange {
+            let start = handle == .start ? pdfPoint : current.startPDFPoint
+            let end = handle == .end ? pdfPoint : current.endPDFPoint
+            guard let selection = engine.handleSelection(
+                in: document, page: page, startPDFPoint: start, endPDFPoint: end
+            ), let range = selection.tokenRange else { return nil }
+            // 起点越过原终点时交换手柄；相邻字的共享边界由引擎决定归属。
+            let crossed = handle == .start ? range.upperBound > currentRange.upperBound
+                                            : range.lowerBound < currentRange.lowerBound
+            return (selection, crossed ? (handle == .start ? .end : .start) : handle)
+        }
+
+        let updated = PDFSelectionHandleLogic.updatedAnchors(
+            start: current.startPDFPoint,
+            end: current.endPDFPoint,
+            dragging: handle,
+            to: pdfPoint,
+            page: page,
+            pageSize: pageSize,
+            extraRotation: extraRotation
+        )
+        guard let native = page.selection(from: updated.start, to: updated.end),
+              let unified = makeNativeSelection(
+                native, on: page, startOverride: updated.start, endOverride: updated.end
+              ) else {
+            return nil
+        }
+        return (unified, updated.activeHandle)
+    }
+
+    /// 长按选词后直接拖动扩选：保留初始单词并向目标点方向延伸。
+    func extendedSelection(
+        in document: PDFPageTextDocument?,
+        page: PDFPage,
+        from initialWord: PDFUnifiedTextSelection,
+        to currentPDFPoint: CGPoint
+    ) -> PDFUnifiedTextSelection? {
+        if let document, let range = initialWord.tokenRange, document.tokens.indices.contains(range.lowerBound) {
+            let rect = document.tokens[range.lowerBound].pdfRect
+            return engine.dragSelection(
+                in: document, page: page, fromPDFPoint: CGPoint(x: rect.midX, y: rect.midY),
+                toPDFPoint: currentPDFPoint
+            ) ?? initialWord
+        }
+
+        let wordBounds = initialWord.linePDFRects.reduce(CGRect.null) { $0.union($1) }
+        guard !wordBounds.isNull, !wordBounds.isEmpty else { return initialWord }
+        let range = PDFSelectionDragLogic.extensionRange(
+            wordBounds: wordBounds,
+            to: currentPDFPoint,
+            page: page,
+            pageSize: pageSize,
+            extraRotation: extraRotation
+        )
+        guard let native = page.selection(from: range.start, to: range.end) else { return initialWord }
+        return makeNativeSelection(native, on: page, startOverride: range.start, endOverride: range.end) ?? initialWord
+    }
+
+    private func makeNativeSelection(
+        _ selection: PDFSelection,
+        on page: PDFPage,
+        startOverride: CGPoint? = nil,
+        endOverride: CGPoint? = nil
+    ) -> PDFUnifiedTextSelection? {
+        guard let rawText = selection.string,
+              !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        let lineRects = selection.selectionsByLine().compactMap { line -> CGRect? in
+            let rect = line.bounds(for: page)
+            return rect.width > 0.2 && rect.height > 0.2 ? rect : nil
+        }
+        guard let firstRect = lineRects.first, let lastRect = lineRects.last else { return nil }
+        let start = startOverride ?? PDFSelectionDragLogic.wordRange(
+            in: firstRect, page: page, pageSize: pageSize, extraRotation: extraRotation
+        ).start
+        let end = endOverride ?? PDFSelectionDragLogic.wordRange(
+            in: lastRect, page: page, pageSize: pageSize, extraRotation: extraRotation
+        ).end
+        return PDFUnifiedTextSelection(
+            text: rawText,
+            linePDFRects: lineRects,
+            startPDFPoint: start,
+            endPDFPoint: end,
+            tokenRange: nil,
+            source: .native
+        )
     }
 }
 
@@ -221,10 +496,12 @@ struct PDFTextSelectionView: View {
     var onSelectionActiveChanged: ((Bool) -> Void)? = nil
     /// 划词翻译 / 解释 / 问 AI 快捷动作；为 nil 时保持旧版仅复制行为。
     var onAIAction: ((AIQuickAction, String) -> Void)? = nil
+    /// 可选：已解析好的统一页面文本模型（原生 / OCR / 混合页）。
+    var pageTextDocument: PDFPageTextDocument? = nil
+    var selectionEngine: any PDFUnifiedSelectionEngine = DefaultPDFUnifiedSelectionEngine()
 
-    @State private var selection: PDFSelection?
-    @State private var anchors: (start: CGPoint, end: CGPoint)?
-    @State private var longPressWordBounds: CGRect?
+    @State private var unifiedSelection: PDFUnifiedTextSelection?
+    @State private var longPressWordSelection: PDFUnifiedTextSelection?
     @State private var draggingHandle: PDFSelectionHandleKind?
     @State private var directDragStart: CGPoint?
     @State private var measuredActionBarSize: CGSize?
@@ -234,11 +511,15 @@ struct PDFTextSelectionView: View {
     private static let dragThreshold: CGFloat = 4
     private static let selectionSpace = "pdfTextSelectionSpace"
 
+    private var interaction: PDFSelectionInteraction {
+        PDFSelectionInteraction(pageSize: pageSize, extraRotation: extraRotation, engine: selectionEngine)
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             PDFTextSelectionGestureSurface(
                 interactionMode: interactionMode,
-                hasActiveSelection: selection != nil,
+                hasActiveSelection: unifiedSelection != nil,
                 exclusionRects: gestureExclusionRects,
                 onLongPressBegan: { point in handleLongPressBegan(at: point) },
                 onLongPressMoved: { point in handleLongPressMoved(to: point) },
@@ -254,8 +535,8 @@ struct PDFTextSelectionView: View {
 
             ForEach(highlightRects.indices, id: \.self) { index in
                 let rect = highlightRects[index]
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(Color.accentColor.opacity(0.28))
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.26))
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
                     .allowsHitTesting(false)
@@ -306,9 +587,10 @@ struct PDFTextSelectionView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pdfText.layer")
+        .onChange(of: interactionMode) { _, _ in clearSelection() }
         .onDisappear {
             hideToastTask?.cancel()
-            if selection != nil {
+            if unifiedSelection != nil {
                 onSelectionActiveChanged?(false)
             }
         }
@@ -423,7 +705,7 @@ struct PDFTextSelectionView: View {
 
     private var selectionHandleCenters: (start: CGPoint, end: CGPoint)? {
         guard selectedText != nil else { return nil }
-        return PDFSelectionOverlayLayout.handleCenters(for: highlightRects)
+        return PDFSelectionOverlayLayout.handleCenters(for: highlightRects, extraRotation: extraRotation)
     }
 
     private func selectionHandle(_ center: CGPoint, kind: PDFSelectionHandleKind) -> some View {
@@ -443,6 +725,7 @@ struct PDFTextSelectionView: View {
                 handleStem(width: stemWidth, height: stemHeight)
             }
         }
+        .rotationEffect(.degrees(Double(((extraRotation % 360) + 360) % 360)))
         .frame(width: PDFSelectionOverlayLayout.handleTouchSize(for: viewportZoom),
                height: PDFSelectionOverlayLayout.handleTouchSize(for: viewportZoom))
         .contentShape(Rectangle())
@@ -469,15 +752,15 @@ struct PDFTextSelectionView: View {
     // MARK: 选择状态
 
     private var selectedText: String? {
-        guard let text = selection?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else { return nil }
-        return text
+        guard let raw = unifiedSelection?.text,
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var highlightRects: [CGRect] {
-        guard let selection else { return [] }
-        return selection.selectionsByLine().compactMap { line in
-            let rect = Self.pdfRectToViewRect(line.bounds(for: page), page: page,
+        guard let unifiedSelection else { return [] }
+        return unifiedSelection.linePDFRects.compactMap { pdfRect in
+            let rect = Self.pdfRectToViewRect(pdfRect, page: page,
                                               pageSize: pageSize, extraRotation: extraRotation)
             guard rect.width > 0.5, rect.height > 0.5 else { return nil }
             return rect
@@ -521,46 +804,42 @@ struct PDFTextSelectionView: View {
     private func handleLongPressBegan(at viewPoint: CGPoint) -> Bool {
         let pdfPoint = Self.viewPointToPDFPoint(viewPoint, page: page, pageSize: pageSize,
                                                 extraRotation: extraRotation)
-        guard let word = page.selectionForWord(at: pdfPoint),
-              let text = word.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else {
+        guard let word = interaction.wordSelection(
+            in: pageTextDocument, page: page, at: pdfPoint
+        ),
+              !word.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return false
         }
-        let wordBounds = word.bounds(for: page)
-        selection = word
-        anchors = PDFSelectionDragLogic.wordRange(in: wordBounds)
-        longPressWordBounds = wordBounds
+        unifiedSelection = word
+        longPressWordSelection = word
         draggingHandle = nil
         directDragStart = nil
         notifySelectionActive(true)
         return true
     }
 
-    /// 长按激活后不松手继续拖动，实时把选区扩选到手指位置。
+    /// 长按激活后不松手继续拖动，实时把选区扩选到手指位置，同时保留最初选中的整词。
     private func handleLongPressMoved(to viewPoint: CGPoint) {
-        guard let wordBounds = longPressWordBounds else { return }
+        guard let initialWord = longPressWordSelection else { return }
         let current = Self.viewPointToPDFPoint(viewPoint, page: page, pageSize: pageSize,
                                                extraRotation: extraRotation)
-        let range = PDFSelectionDragLogic.extensionRange(wordBounds: wordBounds, to: current)
-        anchors = range
-        selection = page.selection(from: range.start, to: range.end) ?? selection
-        notifySelectionActive(selection != nil)
+        unifiedSelection = interaction.extendedSelection(
+            in: pageTextDocument, page: page, from: initialWord, to: current
+        )
+        notifySelectionActive(unifiedSelection != nil)
     }
 
     private func handleDirectDragMoved(from start: CGPoint, to point: CGPoint) {
         guard hypot(point.x - start.x, point.y - start.y) > Self.dragThreshold else { return }
-        let from = Self.viewPointToPDFPoint(start, page: page, pageSize: pageSize,
-                                            extraRotation: extraRotation)
-        let to = Self.viewPointToPDFPoint(point, page: page, pageSize: pageSize,
-                                          extraRotation: extraRotation)
-        let ordered = PDFSelectionOrder.ordered(from, to)
-        anchors = ordered
-        longPressWordBounds = nil
-        selection = PDFSelectionDragLogic.selection(
-            page: page, pageSize: pageSize, extraRotation: extraRotation,
-            from: start, to: point
+        let fromPDF = Self.viewPointToPDFPoint(start, page: page, pageSize: pageSize,
+                                               extraRotation: extraRotation)
+        let toPDF = Self.viewPointToPDFPoint(point, page: page, pageSize: pageSize,
+                                             extraRotation: extraRotation)
+        longPressWordSelection = nil
+        unifiedSelection = interaction.dragSelection(
+            in: pageTextDocument, page: page, from: fromPDF, to: toPDF
         )
-        notifySelectionActive(selection != nil)
+        notifySelectionActive(unifiedSelection != nil)
     }
 
     private func handleDirectDragEnded(from start: CGPoint, to point: CGPoint, moved: Bool) {
@@ -575,37 +854,36 @@ struct PDFTextSelectionView: View {
     private func selectWord(at viewPoint: CGPoint) {
         let pdfPoint = Self.viewPointToPDFPoint(viewPoint, page: page, pageSize: pageSize,
                                                 extraRotation: extraRotation)
-        guard let word = page.selectionForWord(at: pdfPoint),
-              let text = word.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else {
+        guard let word = interaction.wordSelection(
+            in: pageTextDocument, page: page, at: pdfPoint
+        ),
+              !word.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             clearSelection()
             return
         }
-        let wordBounds = word.bounds(for: page)
-        selection = word
-        anchors = PDFSelectionDragLogic.wordRange(in: wordBounds)
-        longPressWordBounds = nil
+        unifiedSelection = word
+        longPressWordSelection = nil
         draggingHandle = nil
         notifySelectionActive(true)
     }
 
     private func updateSelectionHandle(_ kind: PDFSelectionHandleKind, to viewPoint: CGPoint) {
-        guard let current = anchors else { return }
-        let point = Self.viewPointToPDFPoint(viewPoint, page: page, pageSize: pageSize,
-                                             extraRotation: extraRotation)
+        guard let current = unifiedSelection else { return }
+        let pdfPoint = Self.viewPointToPDFPoint(viewPoint, page: page, pageSize: pageSize,
+                                                extraRotation: extraRotation)
         let active = draggingHandle ?? kind
-        let updated = PDFSelectionHandleLogic.updatedAnchors(
-            start: current.start, end: current.end, dragging: active, to: point
-        )
-        anchors = (updated.start, updated.end)
-        draggingHandle = updated.activeHandle
-        longPressWordBounds = nil
-        selection = page.selection(from: updated.start, to: updated.end)
-        notifySelectionActive(true)
+        if let updated = interaction.handleSelection(
+            in: pageTextDocument, page: page, current: current, dragging: active, to: pdfPoint
+        ) {
+            unifiedSelection = updated.selection
+            draggingHandle = updated.activeHandle
+            longPressWordSelection = nil
+            notifySelectionActive(true)
+        }
     }
 
     private func clearSelectionIfTapOutside(at viewPoint: CGPoint) {
-        guard selection != nil else { return }
+        guard unifiedSelection != nil else { return }
         let hitText = highlightRects.contains { $0.insetBy(dx: -10, dy: -10).contains(viewPoint) }
         guard !hitText else { return }
         clearSelection()
@@ -628,10 +906,9 @@ struct PDFTextSelectionView: View {
     }
 
     private func clearSelection() {
-        let hadSelection = selection != nil || anchors != nil
-        selection = nil
-        anchors = nil
-        longPressWordBounds = nil
+        let hadSelection = unifiedSelection != nil
+        unifiedSelection = nil
+        longPressWordSelection = nil
         draggingHandle = nil
         directDragStart = nil
         hideToastTask?.cancel()
@@ -663,6 +940,18 @@ struct PDFTextSelectionView: View {
             return flipped
         }
         return flipped.applying(transform.inverted())
+    }
+
+    /// PDF 页面坐标（左下原点、Y 向上）→ SwiftUI 视图坐标（左上原点、Y 向下）。
+    static func pdfPointToViewPoint(_ point: CGPoint, page: PDFPage, pageSize: CGSize,
+                                    extraRotation: Int = 0) -> CGPoint {
+        guard pageSize.width > 0, pageSize.height > 0 else { return .zero }
+        guard let transform = drawingTransform(for: page, pageSize: pageSize,
+                                               extraRotation: extraRotation) else {
+            return CGPoint(x: point.x, y: pageSize.height - point.y)
+        }
+        let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: pageSize.height)
+        return point.applying(transform.concatenating(flip))
     }
 
     /// PDF 页面坐标 → SwiftUI 视图坐标（左上原点、Y 向下）。

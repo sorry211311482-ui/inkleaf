@@ -73,6 +73,8 @@ struct EditorView: View {
     @State private var findMatches: [FindMatch] = []
     @State private var findIndex = 0
     @State private var findHighlight: FindMatch?
+    @State private var findTask: Task<Void, Never>?
+    @State private var activePDFText: PDFPageTextDocument?
     @State private var searchIndexCoordinator = NotebookSearchIndexCoordinator()
     @State private var paletteRequest = 0
     @State private var penPopoverRequest = 0
@@ -644,6 +646,8 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            findTask?.cancel()
+            findTask = nil
             guard !model.loadFailed else { return }
             saveReadingPosition()
             imageDrop = nil
@@ -723,14 +727,41 @@ struct EditorView: View {
     // MARK: 查找
 
     private func updateFind(preferredPageID: UUID? = nil, navigate: Bool = true) {
-        let previous = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
-        let visiblePageID = scrollPageID ?? model.currentPageID
-        let textMatches = FindIndexer.matches(
-            query: findQuery,
-            pages: model.pages,
-            pdfURL: model.pdfURL(assetID:),
-            pageWidth: currentFindPageWidth
+        findTask?.cancel()
+        findTask = nil
+        let query = findQuery
+        let width = currentFindPageWidth
+        let notebookID = model.notebookID
+        let pages = model.pages
+        let immediate = FindIndexer.matches(
+            query: query, pages: pages, pdfURL: model.pdfURL(assetID:), pageWidth: width
         )
+        applyFindMatches(immediate, preferredPageID: preferredPageID, navigate: navigate)
+        guard showingFind, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              pages.contains(where: { $0.pdfSource != nil }) else { return }
+
+        // 输入、布局变化或关闭搜索时只取消当前读者，不打断同页选区或 AI 共用的 OCR。
+        let needsFirstMatch = navigate && findMatches.isEmpty
+        findTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(220))
+                let matches = try await FindIndexer.resolveMatches(
+                    query: query, pages: pages, pdfURL: model.pdfURL(assetID:), pageWidth: width
+                )
+                guard !Task.isCancelled, showingFind, model.notebookID == notebookID,
+                      findQuery == query, currentFindPageWidth == width else { return }
+                applyFindMatches(matches, preferredPageID: needsFirstMatch ? preferredPageID : nil,
+                                 navigate: needsFirstMatch)
+                findTask = nil
+            } catch {
+                // 查询已取消，保留下一次查询的结果。
+            }
+        }
+    }
+
+    private func applyFindMatches(_ textMatches: [FindMatch], preferredPageID: UUID?, navigate: Bool) {
+        let previous = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
+        let visiblePageID = currentPageID
         let handwriting = findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? []
             : FindIndexer.handwritingMatches(
@@ -787,6 +818,8 @@ struct EditorView: View {
 
     /// 收起搜索边栏时同时清空命中与橙色高亮，避免画布留下旧标记。
     private func closeFind() {
+        findTask?.cancel()
+        findTask = nil
         showingFind = false
         findQuery = ""
         findMatches = []
@@ -1318,6 +1351,18 @@ struct EditorView: View {
             },
             onCloseSidebar: {
                 withAnimation(.easeInOut(duration: 0.22)) { showingAISidebar = false }
+            },
+            onRequestPageMaterial: { includeScreenshot in
+                await requestAIPageMaterial(includeScreenshot: includeScreenshot)
+            },
+            currentPageIDProvider: { currentPageID },
+            currentPageNumberProvider: { currentPageID.flatMap(model.index(of:)).map { $0 + 1 } },
+            onJumpToPage: { pageID in
+                guard model.index(of: pageID) != nil else {
+                    showAIToast("原页面已移除")
+                    return
+                }
+                withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
             }
         )
     }
@@ -1371,10 +1416,17 @@ struct EditorView: View {
 
     @MainActor
     private func requestAIPageContext(includeScreenshot: Bool) async -> AIPageContextSnapshot? {
-        guard let pageID = currentPageID, let page = currentPage else { return nil }
+        await requestAIPageMaterial(includeScreenshot: includeScreenshot).snapshot
+    }
+
+    @MainActor
+    private func requestAIPageMaterial(includeScreenshot: Bool) async -> AIPageMaterialExtractionResult {
+        guard let pageID = currentPageID, let page = currentPage else {
+            return .unreadable("当前页不存在，请重新选择页面。")
+        }
         let width = renderedWidth(for: page)
         let pageSize = CGSize(width: width, height: page.height(forWidth: width))
-        return await AINotebookBridge.extractPageContext(
+        return await AINotebookBridge.extractPageMaterial(
             model: model,
             pageID: pageID,
             notebookName: notebook.name,
@@ -1539,6 +1591,12 @@ struct EditorView: View {
             .onAppear { updateViewportSize(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateViewportSize(size) }
         }
+        .task(id: activePDFTextKey) {
+            await resolveActivePDFText()
+        }
+        .onChange(of: currentFindPageWidth) { _, _ in
+            if showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
+        }
         .onChange(of: scrollPageID) { _, pageID in
             hasActivePDFTextSelection = false
             if let pageID { model.setCurrentPage(pageID) }
@@ -1557,7 +1615,6 @@ struct EditorView: View {
         guard size.width > 1, size.height > 1, size != viewportSize else { return }
         viewportSize = size
         prefetchNeighborPDFPages(in: size)
-        if showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
     }
 
     /// 后台预渲染当前页及 ±2 邻页的屏幕适配高清位图，保证滑动切页直接命中内存缓存。
@@ -1968,6 +2025,23 @@ struct EditorView: View {
         .frame(maxWidth: settings.scrollDirection == .vertical ? .infinity : nil)
     }
 
+    private var activePDFTextKey: PDFPageTextCacheKey? {
+        guard let source = currentPage?.pdfSource else { return nil }
+        return PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID), pageIndex: source.pageIndex)
+    }
+
+    /// SwiftUI 在翻页、更换笔记本和关闭时取消旧任务。只有当前页主动解析，邻页仅使用缓存。
+    @MainActor
+    private func resolveActivePDFText() async {
+        let provider = PDFPageOCRService.shared
+        let key = activePDFTextKey
+        activePDFText = key.flatMap { provider.cachedDocument(for: $0.fingerprint.url, pageIndex: $0.pageIndex) }
+        guard let key, activePDFText == nil else { return }
+        guard let resolved = try? await provider.resolveDocument(for: key.fingerprint.url, pageIndex: key.pageIndex),
+              !Task.isCancelled, activePDFTextKey == key, resolved.cacheKey == key else { return }
+        activePDFText = resolved
+    }
+
     /// PDF 文字选择层：`A|` 模式直接拖选；画笔/阅读模式常驻手指长按划选。
     @ViewBuilder
     private func pdfTextSelectionLayer(on page: Page, isActive: Bool, pageSize: CGSize,
@@ -1979,30 +2053,26 @@ struct EditorView: View {
                index: source.pageIndex
            ) {
             let visibleRegion = canvasViewport.visibleRegion(for: page.id)
-            if tools.mode == .pdfText {
+            let url = model.pdfURL(assetID: source.assetID)
+            let key = PDFPageOCRService.cacheKey(for: url, pageIndex: source.pageIndex)
+            let document = activePDFText?.cacheKey == key ? activePDFText
+                : PDFPageOCRService.shared.cachedDocument(for: url, pageIndex: source.pageIndex)
+            let direct = tools.mode == .pdfText
+            if direct || pdfPassiveTextSelectionEnabled(on: page) {
                 PDFTextSelectionView(
                     page: pdfPage,
                     pageSize: pageSize,
                     extraRotation: page.rotationDegrees,
-                    interactionMode: .directDrag,
+                    interactionMode: direct ? .directDrag : .longPressToSelect,
                     viewportZoom: renderingZoom,
                     visibleRegion: visibleRegion,
+                    interactiveExclusionRects: direct ? [] : pdfLinks.map(\.rect),
                     onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
-                    onAIAction: handlePDFTextAIAction
+                    onAIAction: handlePDFTextAIAction,
+                    pageTextDocument: document,
+                    selectionEngine: DefaultPDFUnifiedSelectionEngine()
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            } else if pdfPassiveTextSelectionEnabled(on: page) {
-                PDFTextSelectionView(
-                    page: pdfPage,
-                    pageSize: pageSize,
-                    extraRotation: page.rotationDegrees,
-                    interactionMode: .longPressToSelect,
-                    viewportZoom: renderingZoom,
-                    visibleRegion: visibleRegion,
-                    interactiveExclusionRects: pdfLinks.map(\.rect),
-                    onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
-                    onAIAction: handlePDFTextAIAction
-                )
+                .id(key)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             }
         }

@@ -41,8 +41,10 @@ final class SearchSidebarUITests: XCTestCase {
         )
 
         // 第 1 页加入用户大纲，供稍后的「大纲」分段筛选。
-        app.buttons["editor.outline"].tap()
-        app.buttons["editor.outline.add"].tap()
+        app.buttons["editor.more"].tap()
+        let addOutline = app.buttons["editor.more.outline"]
+        XCTAssertTrue(addOutline.waitForExistence(timeout: 5))
+        addOutline.tap()
         let titleField = app.textFields["outline.titleField"]
         XCTAssertTrue(titleField.waitForExistence(timeout: 5))
         titleField.tap()

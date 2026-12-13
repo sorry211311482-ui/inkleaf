@@ -102,6 +102,51 @@ struct AIConfigurationStore {
         return nil
     }
 
+    /// 仅放行已登记的服务商与模型组合，未知后缀、路由及自定义别名均不继承识图能力。
+    static func visionCapability(for model: String, provider: AIProviderPreset) -> AIModelVisionCapability {
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch provider {
+        case .openRouter:
+            let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 2, let owner = ["google": AIProviderPreset.gemini, "openai": .openAI,
+                                                "anthropic": .anthropic, "deepseek": .deepSeek][String(parts[0])]
+            else { return .unknown }
+            if name == "anthropic/claude-opus-5.5" { return .supported }
+            return visionCapability(for: String(parts[1]), provider: owner)
+        case .gemini:
+            switch name {
+            case "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash",
+                 "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.0-flash":
+                return .supported
+            case "gemini-pro", "text-embedding-004": return .unsupported
+            default: return .unknown
+            }
+        case .openAI:
+            switch name {
+            case "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.5",
+                 "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano":
+                return .supported
+            case "gpt-3.5-turbo", "gpt-4", "o1-mini", "o3-mini": return .unsupported
+            default: return .unknown
+            }
+        case .anthropic:
+            switch name {
+            case "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2", "claude-haiku-5-5",
+                 "claude-sonnet-4-20250514", "claude-3-7-sonnet-latest": return .supported
+            case "claude-2", "claude-2.1": return .unsupported
+            default: return .unknown
+            }
+        case .deepSeek:
+            switch name {
+            case "deepseek-chat", "deepseek-reasoner", "deepseek-flash", "deepseek-v4-pro",
+                 "deepseek-v4-flash", "deepseek-r1", "deepseek-chat-v3-0324": return .unsupported
+            default: return .unknown
+            }
+        case .custom:
+            return provider.recommendedModels.contains(name) ? .unsupported : .unknown
+        }
+    }
+
     static func normalizedBaseURL(_ raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
