@@ -357,6 +357,236 @@ final class AIMarkdownMathTests: XCTestCase {
         )
     }
 
+    // MARK: - #174 无花括号样式命令、嵌套上下标、TeX 间距、行内防拆断与原生矩阵/分段函数
+
+    func testUnbracedAndBracedStyleCommandsLeaveNoRawCommands() {
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb R"), "ℝ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb{R}"), "ℝ")
+        XCTAssertEqual(AILaTeXFormatter.format("SL_n(\\mathbb R)"), "SLₙ(ℝ)")
+        XCTAssertEqual(AILaTeXFormatter.format("GL_n(\\mathbb{C})"), "GLₙ(ℂ)")
+        XCTAssertEqual(AILaTeXFormatter.format("M_n(\\mathbb R)"), "Mₙ(ℝ)")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb Z"), "ℤ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb Q"), "ℚ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb N"), "ℕ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb F"), "𝔽")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb K"), "𝕂")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbb 1"), "𝟙")
+        XCTAssertEqual(AILaTeXFormatter.format("\\Bbb C"), "ℂ")
+
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbf x"), "x")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbf{A}"), "A")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathrm d"), "d")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathrm{SL}_n"), "SLₙ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathit f"), "f")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathcal G"), "𝒢")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathcal{F}"), "ℱ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathscr L"), "ℒ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathfrak g"), "𝔤")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathfrak{sl}_n"), "𝔰𝔩ₙ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathsf T"), "T")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathtt{id}"), "id")
+        XCTAssertEqual(AILaTeXFormatter.format("\\operatorname{GL}_n"), "GLₙ")
+        XCTAssertEqual(AILaTeXFormatter.format("\\operatorname*{arg\\,min}"), "arg min")
+        XCTAssertEqual(AILaTeXFormatter.format("\\boldsymbol\\alpha"), "α")
+        XCTAssertEqual(AILaTeXFormatter.format("\\bm v"), "v")
+
+        // 确认样式节点准确映射到对应 TextStyle
+        XCTAssertEqual(AILaTeXFormatter.parse("\\mathsf T"), [.text("T", style: .sansSerif)])
+        XCTAssertEqual(AILaTeXFormatter.parse("\\mathtt{id}"), [.text("id", style: .monospaced)])
+        XCTAssertEqual(AILaTeXFormatter.parse("\\mathbf x"), [.text("x", style: .bold)])
+        XCTAssertEqual(AILaTeXFormatter.parse("\\text{中文说明}"), [.text("中文说明", style: .prose)])
+        XCTAssertEqual(AILaTeXFormatter.parse("\\textrm{中文}"), [.text("中文", style: .prose)])
+
+        let combined = AILaTeXFormatter.format(
+            "\\mathbb R, \\mathbf x, \\mathrm d, \\mathcal G, \\mathfrak g, \\mathsf T, \\mathtt{id}, \\operatorname*{arg\\,min}, \\bm\\theta"
+        )
+        for forbidden in ["\\mathbb", "\\mathbf", "\\mathrm", "\\mathcal", "\\mathfrak", "\\mathsf", "\\mathtt", "\\operatorname", "\\bm"] {
+            XCTAssertFalse(combined.contains(forbidden), "不应裸露原始命令 \(forbidden)，实际：\(combined)")
+        }
+    }
+
+    func testNestedBracesScriptsAndProseMixing() {
+        XCTAssertEqual(AILaTeXFormatter.format("b^{-1}"), "b⁻¹")
+        XCTAssertEqual(AILaTeXFormatter.format("A \\in M_n(\\mathbb{R})"), "A ∈ Mₙ(ℝ)")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbf{x_i^2}"), "xᵢ²")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathrm{GL}_n(\\mathbb{R})"), "GLₙ(ℝ)")
+        XCTAssertEqual(AILaTeXFormatter.format("\\mathbf{\\alpha}_k"), "αₖ")
+
+        let mixed = AILaTeXFormatter.format("\\text{当 } A \\in M_n(\\mathbb R) \\text{ 时}")
+        XCTAssertTrue(mixed.contains("当"))
+        XCTAssertTrue(mixed.contains("A ∈ Mₙ(ℝ)"))
+        XCTAssertTrue(mixed.contains("时"))
+        XCTAssertFalse(mixed.contains("\\text"))
+        XCTAssertFalse(mixed.contains("\\mathbb"))
+
+        // 验证 \mathbf{x_i^2} 递归保留粗体与上下标结构
+        let boldScriptAST = AILaTeXFormatter.parse("\\mathbf{x_i^2}")
+        guard case .script(let base, let sup, let sub) = boldScriptAST.first else {
+            return XCTFail("应解析为嵌套 script 节点：\(boldScriptAST)")
+        }
+        XCTAssertEqual(base, [.text("x", style: .bold)])
+        XCTAssertEqual(sub, [.text("i", style: .bold)])
+        XCTAssertEqual(sup, [.text("2", style: .bold)])
+    }
+
+    func testAlgebraicLogicSymbolsNegationAndDelimiterModifiers() {
+        let sample = AILaTeXFormatter.format(
+            "\\det(A), \\ker(f), \\dim(V), \\operatorname{tr}(A), \\rank(A), \\Aut(G), \\Hom(V,W), \\bigl( x \\middle| y \\bigr), \\in, \\notin, \\not\\in, \\not=, \\not\\subset, \\not\\mid, \\not\\equiv, \\neq, \\leq, \\geq, \\subset, \\subseteq, \\subsetneq, \\forall, \\exists, \\to, \\mapsto, \\hookrightarrow, \\twoheadrightarrow, \\cdot, \\times, \\triangleleft, \\trianglelefteq, \\ltimes, \\rtimes, \\coloneqq, \\triangleq"
+        )
+
+        for expected in [
+            "det(A)", "ker(f)", "dim(V)", "tr(A)", "rank(A)", "Aut(G)", "Hom(V,W)",
+            "∈", "∉", "≠", "⊄", "∤", "≢", "≤", "≥", "⊂", "⊆", "⊊",
+            "∀", "∃", "→", "↦", "↪", "↠", "·", "×", "◁", "⊴", "⋉", "⋊", "≔", "≜"
+        ] {
+            XCTAssertTrue(sample.contains(expected), "应包含符号 \(expected)，实际：\(sample)")
+        }
+
+        for forbidden in ["\\bigl", "\\bigr", "\\middle", "\\not", "\\operatorname", "\\triangleleft", "\\coloneqq"] {
+            XCTAssertFalse(sample.contains(forbidden), "不应残留命令 \(forbidden)，实际：\(sample)")
+        }
+    }
+
+    func testOperatorAndPipeSpacingDistinguishesUnaryMinus() {
+        let setBuilderAttr = AILaTeXFormatter.attributedString(from: "\\{A \\in M_n(\\mathbb R) \\mid \\det(A)=1\\}")
+        let setBuilderText = String(setBuilderAttr.characters)
+        // `∣` 与 `=` 两侧均应有舒适间距（不贴死）
+        XCTAssertFalse(setBuilderText.contains(")∣"), "集合竖线左侧不应贴死：\(setBuilderText)")
+        XCTAssertFalse(setBuilderText.contains("∣d"), "集合竖线右侧不应贴死：\(setBuilderText)")
+        XCTAssertFalse(setBuilderText.contains(")=1"), "等号两侧不应贴死：\(setBuilderText)")
+
+        let rawPipeAttr = AILaTeXFormatter.attributedString(from: "M_n(\\mathbb R)|det(A)=1")
+        let rawPipeText = String(rawPipeAttr.characters)
+        XCTAssertFalse(rawPipeText.contains(")|"), "集合竖线 `|` 左侧不应贴死：\(rawPipeText)")
+        XCTAssertFalse(rawPipeText.contains("|d"), "集合竖线 `|` 右侧不应贴死：\(rawPipeText)")
+        XCTAssertFalse(rawPipeText.contains(")=1"), "等号两侧不应贴死：\(rawPipeText)")
+
+        // 一元负号保持紧贴无多余前导/尾随空格
+        let invAtoms = AILaTeXFormatter.layoutAtoms(from: AILaTeXFormatter.parse("-1"))
+        XCTAssertEqual(invAtoms.first?.kind, .unaryOp, "前导负号应识别为一元运算符")
+
+        let negXText = String(AILaTeXFormatter.attributedString(from: "-x").characters)
+            .replacingOccurrences(of: "\u{2060}", with: "")
+        XCTAssertEqual(negXText, "−x", "一元负号 `-x` 不应插入多余空格")
+
+        let parenNegXText = String(AILaTeXFormatter.attributedString(from: "(-x)").characters)
+            .replacingOccurrences(of: "\u{2060}", with: "")
+        XCTAssertEqual(parenNegXText, "(−x)", "括号内一元负号 `(-x)` 不应插入多余空格")
+
+        // 算子后接变量留轻间距，后接 `(` 保持紧凑
+        let detAText = String(AILaTeXFormatter.attributedString(from: "\\det A").characters)
+        XCTAssertTrue(detAText.contains("\u{202F}"), "`\\det A` 应在算子与变量间保留窄间距：\(detAText)")
+        let detParenText = String(AILaTeXFormatter.attributedString(from: "\\det(A)").characters)
+        XCTAssertFalse(detParenText.contains("\u{202F}"), "`\\det(A)` 后接左括号应保持紧凑：\(detParenText)")
+    }
+
+    @MainActor
+    func testInlineMathNonBreakingProtectionAndNarrowWidthLayout() {
+        let shortSamples = [
+            "SL_n(\\mathbb R)",
+            "GL_n(\\mathbb R)",
+            "M_n(\\mathbb R)",
+            "b^{-1}",
+            "\\det(A) = 1"
+        ]
+
+        for sample in shortSamples {
+            let attr = AILaTeXFormatter.attributedString(from: sample, fontSize: 15)
+            let rawText = String(attr.characters)
+            XCTAssertFalse(rawText.contains(" "), "短行内公式不应包含普通可断行空格 U+0020：\(sample) -> \(rawText)")
+            XCTAssertFalse(rawText.contains("\\"), "短行内公式不应裸露反斜杠命令：\(sample) -> \(rawText)")
+        }
+
+        // 长行内公式（> 24 字符）在顶层关系符后保留自然折行点
+        let longFormula = "SL_n(\\mathbb R) = \\{A \\in M_n(\\mathbb R) \\mid \\det(A) = 1\\}"
+        let longAttr = AILaTeXFormatter.attributedString(from: longFormula, fontSize: 15)
+        let longText = String(longAttr.characters)
+        XCTAssertTrue(longText.contains(" "), "长行内公式应在顶层关系符后保留可折行空格")
+
+        // 在窄侧栏宽度（320pt）中混合中英文与多个行内公式布局不崩溃
+        let narrowMarkdown = """
+        在李群理论中，特殊线性群 $SL_n(\\mathbb R)$ 是 $GL_n(\\mathbb R)$ 的闭子群，定义于矩阵空间 $M_n(\\mathbb R)$ 中，满足逆元 $b^{-1}$ 存在且 $\\det(A) = 1$。
+        """
+        let host = UIHostingController(rootView: AIMarkdownMathView(narrowMarkdown, fontSize: 14.5))
+        host.view.frame = CGRect(x: 0, y: 0, width: 320, height: 600)
+        host.view.layoutIfNeeded()
+        XCTAssertGreaterThan(host.view.bounds.width, 0)
+        XCTAssertGreaterThan(host.view.bounds.height, 0)
+    }
+
+    @MainActor
+    func testMatrixCasesASTAndStreamingTruncationDegradeSafely() {
+        // 1. pmatrix / bmatrix / cases 解析为原生 .matrix AST 节点
+        let pmatrixAST = AILaTeXFormatter.parse("\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}")
+        guard case .matrix(let pDelim, let pRows) = pmatrixAST.first else {
+            return XCTFail("pmatrix 应解析为 .matrix 节点：\(pmatrixAST)")
+        }
+        XCTAssertEqual(pDelim, .parentheses)
+        XCTAssertEqual(pRows.count, 2)
+        XCTAssertEqual(pRows[0].count, 2)
+        XCTAssertEqual(AILaTeXFormatter.renderPlain(pRows[1][1]), "d")
+
+        let bmatrixAST = AILaTeXFormatter.parse("\\begin{bmatrix} 1 & 0 \\\\ 0 & 1 \\end{bmatrix}")
+        guard case .matrix(let bDelim, let bRows) = bmatrixAST.first else {
+            return XCTFail("bmatrix 应解析为 .matrix 节点：\(bmatrixAST)")
+        }
+        XCTAssertEqual(bDelim, .brackets)
+        XCTAssertEqual(bRows.count, 2)
+
+        let casesAST = AILaTeXFormatter.parse("f(x) = \\begin{cases} x^2 & x \\ge 0 \\\\ -x & x < 0 \\end{cases}")
+        let hasCasesMatrix = casesAST.contains { node in
+            if case .matrix(.cases, let rows) = node {
+                return rows.count == 2
+            }
+            return false
+        }
+        XCTAssertTrue(hasCasesMatrix, "cases 应解析为 2 行 .matrix(.cases, ...) 节点：\(casesAST)")
+
+        // 2. 流式截断与畸形样式命令安全降级，绝不崩溃或死循环
+        let streamingTruncated = [
+            "\\mathbb",
+            "\\mathbb{",
+            "\\mathbf ",
+            "\\mathcal{",
+            "\\mathfrak",
+            "\\text{未闭合",
+            "\\operatorname*{",
+            "\\not",
+            "\\begin{pmatrix} 1 & 2"
+        ]
+        for sample in streamingTruncated {
+            let nodes = AILaTeXFormatter.parse(sample)
+            XCTAssertFalse(nodes.isEmpty, "流式截断输入应安全产出 AST：\(sample)")
+            let plain = AILaTeXFormatter.renderPlain(nodes)
+            XCTAssertFalse(plain.isEmpty, "流式截断输入应安全产出纯文本：\(sample)")
+            let attr = AILaTeXFormatter.attributedString(from: sample)
+            XCTAssertFalse(attr.characters.isEmpty, "流式截断输入应安全产出 AttributedString：\(sample)")
+        }
+
+        // 3. 块级矩阵与分段函数卡片在深浅色下均正常渲染
+        let blockMathMarkdown = """
+        $$
+        SL_n(\\mathbb R) = \\{A \\in M_n(\\mathbb R) \\mid \\det(A) = 1\\}
+        $$
+
+        $$
+        \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}, \\quad
+        f(x) = \\begin{cases} x^2 & \\text{当 } x \\ge 0 \\\\ -x & \\text{当 } x < 0 \\end{cases}
+        $$
+        """
+        for scheme in [ColorScheme.light, ColorScheme.dark] {
+            let host = UIHostingController(
+                rootView: AIMarkdownMathView(blockMathMarkdown, fontSize: 14.5)
+                    .preferredColorScheme(scheme)
+            )
+            host.overrideUserInterfaceStyle = (scheme == .dark ? .dark : .light)
+            host.view.frame = CGRect(x: 0, y: 0, width: 380, height: 700)
+            host.view.layoutIfNeeded()
+            XCTAssertGreaterThan(host.view.bounds.width, 0)
+            XCTAssertGreaterThan(host.view.bounds.height, 0)
+        }
+    }
+
     // MARK: - 侧边栏与设置页基础辅助验证
 
     @MainActor

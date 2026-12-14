@@ -2075,5 +2075,18 @@
       "在空会话和有旧消息的会话中点「重试」，确认重新提取原页并执行原操作，不重发旧消息。已切页则提示返回原页，需附图时重新确认"
     ],
     "passes": false
+  },
+  {
+    "id": 174,
+    "category": "AI 助手",
+    "description": "升级 AI 侧边栏原生 LaTeX 公式解析与排版（支持无花括号样式命令、行内防拆断、TeX 运算符间距与现代块级公式卡片）",
+    "steps": [
+      "在 AI 侧边栏验证无花括号单参数与带花括号的样式命令（\\mathbb R / \\mathbb{R}、\\mathbf x、\\mathrm{SL}_n、\\mathcal G、\\mathfrak g、\\mathsf、\\mathtt、\\operatorname、\\boldsymbol / \\bm、\\text 等），确认无 LaTeX 命令裸露且支持花括号内嵌套上下标与符号",
+      "验证常用代数、微积分与逻辑算符（\\det、\\ker、\\dim、\\mid、\\middle|、\\bigl/\\bigr、\\in、\\notin、\\neq、\\leq、\\geq、\\subset、\\subseteq、\\forall、\\exists、\\to、\\mapsto、\\cdot、\\times、\\triangleleft、\\not\\in 等）正确转义，并在二元运算符、关系符与集合竖线 | / \\mid 两侧呈现舒适均衡的数学间距",
+      "在窄侧栏宽度下检查含多个行内公式的中英文段落（如 SL_n(\\mathbb R)、GL_n(\\mathbb R)、M_n(\\mathbb R)、b^{-1}），确认短行内公式作为整体换行不从中间拆断，长行内公式仅在顶层关系/逗号处自然折行",
+      "检查块级公式卡片的现代简洁排版：对称留白、细描边柔和分层底色（深浅色自适应）、\\text{...} 中文无衬线清晰混排、多行矩阵/分段函数（pmatrix/bmatrix/cases）对齐渲染，并保留「复制 LaTeX 公式」按钮与流式输出零卡顿",
+      "在 AIMarkdownMathTests 补齐无花括号样式命令、嵌套上下标、运算符与竖线间距、行内防拆断与矩阵/畸形输入降级单元测试，并通过真机架构编译与定向测试验收"
+    ],
+    "passes": false
   }
 ]

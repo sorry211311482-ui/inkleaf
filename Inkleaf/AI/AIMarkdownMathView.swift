@@ -63,13 +63,26 @@ indirect enum AIMarkdownInline: Equatable, Sendable {
 
 // MARK: - LaTeX 数学公式 AST 与排版器
 
-/// LaTeX 公式结构节点，用于块级公式原生排版（分数线、根号、上下标、大型算符）与行内格式化。
+/// LaTeX 公式结构节点，用于块级公式原生排版（分数线、根号、上下标、大型算符、矩阵/分段函数）与行内格式化。
 indirect enum AILaTeXNode: Equatable, Sendable {
     enum TextStyle: Equatable, Sendable {
         case mathVariable
         case upright
         case bold
         case italic
+        case sansSerif
+        case monospaced
+        case prose
+    }
+
+    enum MatrixDelimiter: Equatable, Sendable {
+        case none
+        case parentheses
+        case brackets
+        case braces
+        case pipes
+        case doublePipes
+        case cases
     }
 
     case text(String, style: TextStyle)
@@ -77,15 +90,16 @@ indirect enum AILaTeXNode: Equatable, Sendable {
     case fraction(numerator: [AILaTeXNode], denominator: [AILaTeXNode])
     case sqrt(index: [AILaTeXNode]?, radicand: [AILaTeXNode])
     case bigOperator(symbol: String, lower: [AILaTeXNode]?, upper: [AILaTeXNode]?)
+    case matrix(delimiter: MatrixDelimiter, rows: [[[AILaTeXNode]]])
     case lineBreak
 }
 
 /// 纯 Swift LaTeX 数学公式解析与原生格式化器。
 ///
 /// - 支持上下标（`x^2`、`d_k`、`QK^T`、`x_{i+1}`、`e^{-x^2}`）
-/// - 支持分式（`\frac{a}{b}`）、根号（`\sqrt{d_k}`、`\sqrt[n]{x}`）
-/// - 支持常见希腊字母、集合/关系/微积分算符、`\text{}` / `\mathrm{}` / `\mathbf{}` 等命令剥壳
-/// - 对未闭合括号与未知命令安全降级原样保留，绝不崩溃或死循环
+/// - 支持分式（`\frac{a}{b}`）、根号（`\sqrt{d_k}`、`\sqrt[n]{x}`）与原生矩阵/分段函数（`pmatrix`/`bmatrix`/`vmatrix`/`Bmatrix`/`matrix`/`cases`）
+/// - 支持常见希腊字母、集合/代数/逻辑/微积分算符、带花括号与无花括号单 token 样式命令（`\mathbb R`、`\mathbf x`、`\mathcal G`、`\mathfrak g`、`\text{}` 等）
+/// - 支持 TeX 风格运算符与竖线间距、行内公式防拆断，对未闭合括号与未知命令安全降级原样保留，绝不崩溃或死循环
 enum AILaTeXFormatter {
     // MARK: 符号映射表
 
@@ -112,6 +126,7 @@ enum AILaTeXFormatter {
         "pm": "±", "mp": "∓", "times": "×", "cdot": "·", "div": "÷",
         "ast": "∗", "star": "⋆", "circ": "∘", "bullet": "•",
         "oplus": "⊕", "otimes": "⊗", "odot": "⊙", "dagger": "†",
+        "ltimes": "⋉", "rtimes": "⋊",
         "ldots": "…", "cdots": "⋯", "dots": "…", "vdots": "⋮", "ddots": "⋱",
         // 关系与比较
         "le": "≤", "leq": "≤", "leqslant": "≤",
@@ -119,18 +134,23 @@ enum AILaTeXFormatter {
         "neq": "≠", "ne": "≠", "approx": "≈", "equiv": "≡",
         "sim": "∼", "simeq": "≃", "cong": "≅", "propto": "∝",
         "ll": "≪", "gg": "≫", "doteq": "≐", "asymp": "≍",
-        "mid": "∣", "parallel": "∥", "perp": "⊥",
+        "coloneqq": "≔", "triangleq": "≜", "colon": ":",
+        "mid": "∣", "nmid": "∤", "parallel": "∥", "perp": "⊥",
+        "triangleleft": "◁", "triangleright": "▷",
+        "trianglelefteq": "⊴", "trianglerighteq": "⊵",
         // 箭头
         "to": "→", "rightarrow": "→", "longrightarrow": "⟶",
         "leftarrow": "←", "longleftarrow": "⟵",
         "leftrightarrow": "↔", "longleftrightarrow": "⟷",
-        "mapsto": "↦", "uparrow": "↑", "downarrow": "↓",
+        "mapsto": "↦", "hookrightarrow": "↪", "twoheadrightarrow": "↠",
+        "uparrow": "↑", "downarrow": "↓",
         "Rightarrow": "⇒", "Longrightarrow": "⟹", "implies": "⇒",
         "Leftarrow": "⇐", "Longleftarrow": "⟸",
         "Leftrightarrow": "⇔", "Longleftrightarrow": "⟺", "iff": "⇔",
         // 集合与逻辑
         "in": "∈", "notin": "∉", "ni": "∋",
         "subset": "⊂", "subseteq": "⊆", "supset": "⊃", "supseteq": "⊇",
+        "subsetneq": "⊊", "supsetneq": "⊋",
         "nsubseteq": "⊈", "cup": "∪", "cap": "∩", "setminus": "∖",
         "emptyset": "∅", "varnothing": "∅",
         "forall": "∀", "exists": "∃", "nexists": "∄",
@@ -140,6 +160,7 @@ enum AILaTeXFormatter {
         // 括号与杂项
         "langle": "⟨", "rangle": "⟩",
         "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉",
+        "vert": "|", "Vert": "‖",
         "angle": "∠", "triangle": "△", "square": "□", "degree": "°",
         "hbar": "ℏ", "ell": "ℓ", "Re": "ℜ", "Im": "ℑ", "aleph": "ℵ",
         "prime": "′", "quad": "  ", "qquad": "    ",
@@ -151,35 +172,94 @@ enum AILaTeXFormatter {
         "sum", "prod", "coprod", "int", "iint", "iiint", "oint", "bigcup", "bigcap"
     ]
 
-    private static let uprightFunctions: Set<String> = [
+    private static let delimiterModifierCommands: Set<String> = [
+        "left", "right", "middle",
+        "big", "Big", "bigg", "Bigg",
+        "bigl", "bigr", "Bigl", "Bigr",
+        "biggl", "biggr", "Biggl", "Biggr"
+    ]
+
+    static let uprightFunctions: Set<String> = [
         "sin", "cos", "tan", "cot", "sec", "csc",
         "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
         "log", "ln", "lg", "exp", "lim", "limsup", "liminf",
         "max", "min", "sup", "inf", "arg", "argmin", "argmax",
-        "det", "dim", "gcd", "ker", "Pr", "deg", "hom", "mod", "bmod", "softmax"
+        "det", "dim", "gcd", "ker", "Pr", "deg", "hom", "mod", "bmod", "softmax",
+        "tr", "Tr", "rank", "span", "Aut", "End", "Hom",
+        "GL", "SL", "SO", "SU", "diag", "sgn", "lcm", "ord", "char", "Spec"
     ]
 
     private static let textShellCommands: [String: AILaTeXNode.TextStyle] = [
-        "text": .upright,
+        "text": .prose,
         "textrm": .upright,
         "mathrm": .upright,
-        "mathsf": .upright,
-        "mathtt": .upright,
-        "operatorname": .upright,
-        "mbox": .upright,
+        "mathsf": .sansSerif,
+        "mathtt": .monospaced,
+        "mbox": .prose,
         "mathbf": .bold,
         "textbf": .bold,
         "boldsymbol": .bold,
         "bm": .bold,
         "mathit": .italic,
-        "textit": .italic,
-        "mathcal": .italic,
-        "mathscr": .italic
+        "textit": .italic
     ]
 
     private static let blackboardBoldMap: [Character: Character] = [
-        "R": "ℝ", "N": "ℕ", "Z": "ℤ", "Q": "ℚ", "C": "ℂ",
-        "E": "𝔼", "P": "ℙ", "H": "ℍ", "F": "𝔽", "K": "𝕂"
+        "A": "𝔸", "B": "𝔹", "C": "ℂ", "D": "𝔻", "E": "𝔼", "F": "𝔽", "G": "𝔾",
+        "H": "ℍ", "I": "𝕀", "J": "𝕁", "K": "𝕂", "L": "𝕃", "M": "𝕄", "N": "ℕ",
+        "O": "𝕆", "P": "ℙ", "Q": "ℚ", "R": "ℝ", "S": "𝕊", "T": "𝕋", "U": "𝕌",
+        "V": "𝕍", "W": "𝕎", "X": "𝕏", "Y": "𝕐", "Z": "ℤ",
+        "0": "𝟘", "1": "𝟙"
+    ]
+
+    private static let calligraphicMap: [Character: Character] = [
+        "A": "𝒜", "B": "ℬ", "C": "𝒞", "D": "𝒟", "E": "ℰ", "F": "ℱ", "G": "𝒢",
+        "H": "ℋ", "I": "ℐ", "J": "𝒥", "K": "𝒦", "L": "ℒ", "M": "ℳ", "N": "𝒩",
+        "O": "𝒪", "P": "𝒫", "Q": "𝒬", "R": "ℛ", "S": "𝒮", "T": "𝒯", "U": "𝒰",
+        "V": "𝒱", "W": "𝒲", "X": "𝒳", "Y": "𝒴", "Z": "𝒵"
+    ]
+
+    private static let frakturMap: [Character: Character] = [
+        "A": "𝔄", "B": "𝔅", "C": "ℭ", "D": "𝔇", "E": "𝔈", "F": "𝔉", "G": "𝔊",
+        "H": "ℌ", "I": "ℑ", "J": "𝔍", "K": "𝔎", "L": "𝔏", "M": "𝔐", "N": "𝔑",
+        "O": "𝔒", "P": "𝔓", "Q": "𝔔", "R": "ℜ", "S": "𝔖", "T": "𝔗", "U": "𝔘",
+        "V": "𝔙", "W": "𝔚", "X": "𝔛", "Y": "𝔜", "Z": "ℨ",
+        "a": "𝔞", "b": "𝔟", "c": "𝔠", "d": "𝔡", "e": "𝔢", "f": "𝔣", "g": "𝔤",
+        "h": "𝔥", "i": "𝔦", "j": "𝔧", "k": "𝔨", "l": "𝔩", "m": "𝔪", "n": "𝔫",
+        "o": "𝔬", "p": "𝔭", "q": "𝔮", "r": "𝔯", "s": "𝔰", "t": "𝔱", "u": "𝔲",
+        "v": "𝔳", "w": "𝔴", "x": "𝔵", "y": "𝔶", "z": "𝔷"
+    ]
+
+    private static let negatedSymbolMap: [String: String] = [
+        "∈": "∉",
+        "=": "≠",
+        "⊂": "⊄",
+        "⊆": "⊈",
+        "⊃": "⊅",
+        "⊇": "⊉",
+        "∣": "∤",
+        "|": "∤",
+        "≡": "≢",
+        "≈": "≉",
+        "∼": "≁",
+        "≃": "≄",
+        "≅": "≇",
+        "<": "≮",
+        ">": "≯",
+        "≤": "≰",
+        "≥": "≱",
+        "∥": "∦",
+        "∋": "∌"
+    ]
+
+    private static let matrixEnvironmentDelimiters: [String: AILaTeXNode.MatrixDelimiter] = [
+        "matrix": .none,
+        "pmatrix": .parentheses,
+        "bmatrix": .brackets,
+        "Bmatrix": .braces,
+        "vmatrix": .pipes,
+        "Vmatrix": .doublePipes,
+        "cases": .cases
     ]
 
     private static let accentCombiningMap: [String: String] = [
@@ -244,7 +324,15 @@ enum AILaTeXFormatter {
         foregroundColor: Color? = nil
     ) -> AttributedString {
         let nodes = parse(latex)
-        return renderAttributed(nodes, fontSize: fontSize, foregroundColor: foregroundColor, scriptDepth: 0)
+        let plainLength = renderPlain(nodes).count
+        let isShortFormula = plainLength <= 24
+        return renderAttributed(
+            nodes,
+            fontSize: fontSize,
+            foregroundColor: foregroundColor,
+            scriptDepth: 0,
+            isShortFormula: isShortFormula
+        )
     }
 
     // MARK: 递归下降解析器
@@ -284,31 +372,17 @@ enum AILaTeXFormatter {
 
     private static func stripOuterEnvironments(_ input: String) -> String {
         var result = input
-        // 清理常见排版环境标记，保留内部公式与换行
+        // 仅清理外层排版对齐环境；矩阵与分段函数环境（pmatrix/bmatrix/vmatrix/Bmatrix/Vmatrix/matrix/cases）由解析器原生转为 .matrix AST
         let envNames = [
             "aligned", "align", "align*", "equation", "equation*",
-            "gather", "gather*", "split", "cases", "pmatrix", "bmatrix", "vmatrix", "matrix"
+            "gather", "gather*", "split"
         ]
         for env in envNames {
             let beginTag = "\\begin{\(env)}"
             let endTag = "\\end{\(env)}"
             if result.contains(beginTag) {
-                if env == "cases" {
-                    result = result.replacingOccurrences(of: beginTag, with: "{ ")
-                    result = result.replacingOccurrences(of: endTag, with: "")
-                } else if env == "pmatrix" {
-                    result = result.replacingOccurrences(of: beginTag, with: "(")
-                    result = result.replacingOccurrences(of: endTag, with: ")")
-                } else if env == "bmatrix" {
-                    result = result.replacingOccurrences(of: beginTag, with: "[")
-                    result = result.replacingOccurrences(of: endTag, with: "]")
-                } else if env == "vmatrix" {
-                    result = result.replacingOccurrences(of: beginTag, with: "|")
-                    result = result.replacingOccurrences(of: endTag, with: "|")
-                } else {
-                    result = result.replacingOccurrences(of: beginTag, with: "")
-                    result = result.replacingOccurrences(of: endTag, with: "")
-                }
+                result = result.replacingOccurrences(of: beginTag, with: "")
+                result = result.replacingOccurrences(of: endTag, with: "")
             }
         }
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -587,14 +661,29 @@ enum AILaTeXFormatter {
             _ = cursor.advance()
         }
 
-        // 1. `\left` / `\right` / `\big` 系列：剥离修饰词，保留紧随的分隔符
-        if name == "left" || name == "right" || name == "big" || name == "Big" || name == "bigg" || name == "Bigg" {
+        // 1. `\left` / `\right` / `\middle` / `\big` / `\bigl` / `\bigr` 系列：剥离修饰词，保留紧随的分隔符
+        if delimiterModifierCommands.contains(name) {
             cursor.skipSpaces()
             if cursor.current == "." {
                 _ = cursor.advance()
                 return []
             }
             return []
+        }
+
+        // 1.5 原生矩阵与分段函数环境 `\begin{pmatrix}...\end{pmatrix}` / `bmatrix` / `Bmatrix` / `vmatrix` / `Vmatrix` / `matrix` / `cases`
+        if name == "begin" {
+            let saved = cursor.index
+            if let envRaw = parseRawBracedString(&cursor), envRaw.closed {
+                let envName = envRaw.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let delimiter = matrixEnvironmentDelimiters[envName] {
+                    let body = consumeEnvironmentBody(&cursor, envName: envName)
+                    let rows = parseMatrixRows(body, depth: depth + 1)
+                    return [.matrix(delimiter: delimiter, rows: rows)]
+                }
+            }
+            cursor.index = saved
+            return [.text("\\begin", style: .upright)]
         }
 
         // 2. 分式 `\frac`, `\dfrac`, `\tfrac`, `\cfrac`
@@ -664,25 +753,79 @@ enum AILaTeXFormatter {
             return [.text("\\\(name)", style: .upright)]
         }
 
-        // 5. 黑板粗体 `\mathbb{R}`
-        if name == "mathbb" {
+        // 5. Unicode 数学字母表样式命令：黑板粗体 `\mathbb`/`\Bbb`、花体 `\mathcal`/`\mathscr`、哥特体 `\mathfrak`
+        if name == "mathbb" || name == "Bbb" {
             let saved = cursor.index
-            if let raw = parseRawBracedString(&cursor), raw.closed {
-                let mapped = String(raw.content.map { blackboardBoldMap[$0] ?? $0 })
-                return [.text(mapped, style: .upright)]
-            }
-            cursor.index = saved
-            return [.text("\\mathbb", style: .upright)]
-        }
-
-        // 6. `\text{...}` / `\mathrm{...}` / `\mathbf{...}` 等剥壳命令
-        if let style = textShellCommands[name] {
-            let saved = cursor.index
-            if let raw = parseRawBracedString(&cursor), raw.closed {
-                return [.text(raw.content, style: style)]
+            if let argNodes = parseStyleArgument(&cursor, depth: depth + 1) {
+                return mergeAdjacentText(applyCharacterMap(argNodes, map: blackboardBoldMap, style: .upright))
             }
             cursor.index = saved
             return [.text("\\\(name)", style: .upright)]
+        }
+
+        if name == "mathcal" || name == "mathscr" {
+            let saved = cursor.index
+            if let argNodes = parseStyleArgument(&cursor, depth: depth + 1) {
+                return mergeAdjacentText(applyCharacterMap(argNodes, map: calligraphicMap, style: .upright))
+            }
+            cursor.index = saved
+            return [.text("\\\(name)", style: .upright)]
+        }
+
+        if name == "mathfrak" {
+            let saved = cursor.index
+            if let argNodes = parseStyleArgument(&cursor, depth: depth + 1) {
+                return mergeAdjacentText(applyCharacterMap(argNodes, map: frakturMap, style: .upright))
+            }
+            cursor.index = saved
+            return [.text("\\\(name)", style: .upright)]
+        }
+
+        // 5.5 `\operatorname` / `\operatorname*`
+        if name == "operatorname" {
+            let saved = cursor.index
+            if cursor.current == "*" {
+                _ = cursor.advance()
+            }
+            if let argNodes = parseStyleArgument(&cursor, depth: depth + 1) {
+                return mergeAdjacentText(applyTextStyle(argNodes, style: .upright))
+            }
+            cursor.index = saved
+            return [.text("\\operatorname", style: .upright)]
+        }
+
+        // 6. `\text{...}` / `\mathrm{...}` / `\mathbf{...}` / `\mathsf` / `\mathtt` / `\bm` 等样式命令（支持带花括号与无花括号单 token）
+        if let baseStyle = textShellCommands[name] {
+            let saved = cursor.index
+            if let argNodes = parseStyleArgument(&cursor, depth: depth + 1) {
+                let resolvedStyle: AILaTeXNode.TextStyle
+                if name == "textrm" && containsCJK(argNodes) {
+                    resolvedStyle = .prose
+                } else {
+                    resolvedStyle = baseStyle
+                }
+                return mergeAdjacentText(applyTextStyle(argNodes, style: resolvedStyle))
+            }
+            cursor.index = saved
+            return [.text("\\\(name)", style: .upright)]
+        }
+
+        // 6.5 否定组合修饰 `\not`（如 `\not\in` -> `∉`、`\not=` -> `≠`、`\not\subset` -> `⊄`、`\not\mid` -> `∤`）
+        if name == "not" {
+            let saved = cursor.index
+            cursor.skipSpaces()
+            if let nextNodes = parseAtom(&cursor, depth: depth + 1), !nextNodes.isEmpty {
+                let plain = renderPlain(nextNodes)
+                if let negated = negatedSymbolMap[plain] {
+                    return [.text(negated, style: .upright)]
+                }
+                if plain.count == 1 {
+                    return [.text(plain + "\u{0338}", style: .upright)]
+                }
+                return [.text("¬", style: .upright)] + nextNodes
+            }
+            cursor.index = saved
+            return [.text("\\not", style: .upright)]
         }
 
         // 7. 重音修饰 `\hat{x}`, `\vec{v}`, `\bar{x}` 等
@@ -725,6 +868,301 @@ enum AILaTeXFormatter {
 
         // 12. 未知命令：安全降级，原样保留
         return [.text("\\\(name)", style: .upright)]
+    }
+
+    /// 统一解析样式命令参数：
+    /// - 带花括号 `{...}`：先校验闭合（未闭合安全降级返回 nil），再递归解析内部命令/上下标/符号；
+    /// - 无花括号单 token：跳过空白后读取单个原子（单字符如 `R`/`x` 或单个命令如 `\theta`）。
+    private static func parseStyleArgument(_ cursor: inout Cursor, depth: Int) -> [AILaTeXNode]? {
+        let saved = cursor.index
+        cursor.skipSpaces()
+        guard let ch = cursor.current else {
+            cursor.index = saved
+            return nil
+        }
+
+        if ch == "{" {
+            guard hasMatchingBrace(in: cursor.scalars, from: cursor.index) else {
+                cursor.index = saved
+                return nil
+            }
+            _ = cursor.advance()
+            return parseSequence(&cursor, stopAt: "}", depth: depth)
+        }
+
+        if ch == "}" || ch == "^" || ch == "_" || ch == "&" {
+            cursor.index = saved
+            return nil
+        }
+
+        guard let atom = parseAtom(&cursor, depth: depth), !atom.isEmpty else {
+            cursor.index = saved
+            return nil
+        }
+        return atom
+    }
+
+    private static func applyTextStyle(
+        _ nodes: [AILaTeXNode],
+        style: AILaTeXNode.TextStyle
+    ) -> [AILaTeXNode] {
+        nodes.map { node in
+            switch node {
+            case .text(let value, _):
+                return .text(value, style: style)
+            case .script(let base, let sup, let sub):
+                return .script(
+                    base: applyTextStyle(base, style: style),
+                    sup: sup.map { applyTextStyle($0, style: style) },
+                    sub: sub.map { applyTextStyle($0, style: style) }
+                )
+            case .fraction(let num, let den):
+                return .fraction(
+                    numerator: applyTextStyle(num, style: style),
+                    denominator: applyTextStyle(den, style: style)
+                )
+            case .sqrt(let idx, let rad):
+                return .sqrt(
+                    index: idx.map { applyTextStyle($0, style: style) },
+                    radicand: applyTextStyle(rad, style: style)
+                )
+            case .bigOperator(let symbol, let lower, let upper):
+                return .bigOperator(
+                    symbol: symbol,
+                    lower: lower.map { applyTextStyle($0, style: style) },
+                    upper: upper.map { applyTextStyle($0, style: style) }
+                )
+            case .matrix(let delimiter, let rows):
+                return .matrix(
+                    delimiter: delimiter,
+                    rows: rows.map { row in row.map { applyTextStyle($0, style: style) } }
+                )
+            case .lineBreak:
+                return .lineBreak
+            }
+        }
+    }
+
+    private static func applyCharacterMap(
+        _ nodes: [AILaTeXNode],
+        map: [Character: Character],
+        style: AILaTeXNode.TextStyle
+    ) -> [AILaTeXNode] {
+        nodes.map { node in
+            switch node {
+            case .text(let value, _):
+                let mapped = String(value.map { map[$0] ?? $0 })
+                return .text(mapped, style: style)
+            case .script(let base, let sup, let sub):
+                return .script(
+                    base: applyCharacterMap(base, map: map, style: style),
+                    sup: sup,
+                    sub: sub
+                )
+            case .fraction(let num, let den):
+                return .fraction(
+                    numerator: applyCharacterMap(num, map: map, style: style),
+                    denominator: applyCharacterMap(den, map: map, style: style)
+                )
+            case .sqrt(let idx, let rad):
+                return .sqrt(
+                    index: idx,
+                    radicand: applyCharacterMap(rad, map: map, style: style)
+                )
+            case .bigOperator, .matrix, .lineBreak:
+                return node
+            }
+        }
+    }
+
+    private static func containsCJK(_ nodes: [AILaTeXNode]) -> Bool {
+        for node in nodes {
+            switch node {
+            case .text(let value, _):
+                for scalar in value.unicodeScalars {
+                    let v = scalar.value
+                    if (0x4E00...0x9FFF).contains(v)
+                        || (0x3400...0x4DBF).contains(v)
+                        || (0x3000...0x303F).contains(v)
+                        || (0xFF00...0xFFEF).contains(v) {
+                        return true
+                    }
+                }
+            case .script(let base, let sup, let sub):
+                if containsCJK(base) || (sup.map(containsCJK) ?? false) || (sub.map(containsCJK) ?? false) {
+                    return true
+                }
+            default:
+                continue
+            }
+        }
+        return false
+    }
+
+    private static func consumeEnvironmentBody(_ cursor: inout Cursor, envName: String) -> String {
+        let start = cursor.index
+        let beginMarker = Array("\\begin{\(envName)}")
+        let endMarker = Array("\\end{\(envName)}")
+        var nesting = 1
+
+        while cursor.index < cursor.scalars.count {
+            if matchesLiteral(cursor.scalars, at: cursor.index, literal: beginMarker) {
+                nesting += 1
+                cursor.index += beginMarker.count
+                continue
+            }
+            if matchesLiteral(cursor.scalars, at: cursor.index, literal: endMarker) {
+                nesting -= 1
+                if nesting == 0 {
+                    let body = String(cursor.scalars[start..<cursor.index])
+                    cursor.index += endMarker.count
+                    return body
+                }
+                cursor.index += endMarker.count
+                continue
+            }
+            cursor.index += 1
+        }
+
+        // 流式未闭合环境安全降级：解析已有内容至末尾，绝不死循环
+        return String(cursor.scalars[start..<cursor.scalars.count])
+    }
+
+    private static func matchesLiteral(_ scalars: [Character], at index: Int, literal: [Character]) -> Bool {
+        guard index + literal.count <= scalars.count else { return false }
+        for offset in 0..<literal.count {
+            if scalars[index + offset] != literal[offset] {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func parseMatrixRows(_ body: String, depth: Int) -> [[[AILaTeXNode]]] {
+        let rawRows = splitTopLevelMatrixRows(body)
+        var parsedRows: [[[AILaTeXNode]]] = []
+        for rawRow in rawRows {
+            let trimmedRow = rawRow.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedRow.isEmpty { continue }
+            let rawCells = splitTopLevelMatrixCells(trimmedRow)
+            let parsedCells = rawCells.map { rawCell -> [AILaTeXNode] in
+                var cellCursor = Cursor(rawCell.trimmingCharacters(in: .whitespacesAndNewlines))
+                return parseSequence(&cellCursor, stopAt: nil, depth: depth + 1)
+            }
+            parsedRows.append(parsedCells)
+        }
+        return parsedRows.isEmpty ? [[[]]] : parsedRows
+    }
+
+    private static func splitTopLevelMatrixRows(_ body: String) -> [String] {
+        let chars = Array(body)
+        var rows: [String] = []
+        var current = ""
+        var braceDepth = 0
+        var envDepth = 0
+        var i = 0
+
+        let beginPrefix = Array("\\begin{")
+        let endPrefix = Array("\\end{")
+
+        while i < chars.count {
+            if matchesLiteral(chars, at: i, literal: beginPrefix) {
+                envDepth += 1
+                current.append(contentsOf: beginPrefix)
+                i += beginPrefix.count
+                continue
+            }
+            if matchesLiteral(chars, at: i, literal: endPrefix) {
+                envDepth = max(0, envDepth - 1)
+                current.append(contentsOf: endPrefix)
+                i += endPrefix.count
+                continue
+            }
+
+            let ch = chars[i]
+            if ch == "\\" && i + 1 < chars.count {
+                let next = chars[i + 1]
+                if next == "\\" && braceDepth == 0 && envDepth == 0 {
+                    rows.append(current)
+                    current = ""
+                    i += 2
+                    // 忽略可选行距如 `\\[4pt]`
+                    if i < chars.count && chars[i] == "[" {
+                        var scan = i + 1
+                        while scan < chars.count && chars[scan] != "]" {
+                            scan += 1
+                        }
+                        if scan < chars.count && chars[scan] == "]" {
+                            i = scan + 1
+                        }
+                    }
+                    continue
+                }
+                current.append(ch)
+                current.append(next)
+                i += 2
+                continue
+            }
+
+            if ch == "{" { braceDepth += 1 }
+            else if ch == "}" { braceDepth = max(0, braceDepth - 1) }
+
+            current.append(ch)
+            i += 1
+        }
+
+        if !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rows.isEmpty {
+            rows.append(current)
+        }
+        return rows
+    }
+
+    private static func splitTopLevelMatrixCells(_ row: String) -> [String] {
+        let chars = Array(row)
+        var cells: [String] = []
+        var current = ""
+        var braceDepth = 0
+        var envDepth = 0
+        var i = 0
+
+        let beginPrefix = Array("\\begin{")
+        let endPrefix = Array("\\end{")
+
+        while i < chars.count {
+            if matchesLiteral(chars, at: i, literal: beginPrefix) {
+                envDepth += 1
+                current.append(contentsOf: beginPrefix)
+                i += beginPrefix.count
+                continue
+            }
+            if matchesLiteral(chars, at: i, literal: endPrefix) {
+                envDepth = max(0, envDepth - 1)
+                current.append(contentsOf: endPrefix)
+                i += endPrefix.count
+                continue
+            }
+
+            let ch = chars[i]
+            if ch == "\\" && i + 1 < chars.count {
+                current.append(ch)
+                current.append(chars[i + 1])
+                i += 2
+                continue
+            }
+            if ch == "{" { braceDepth += 1 }
+            else if ch == "}" { braceDepth = max(0, braceDepth - 1) }
+            else if ch == "&" && braceDepth == 0 && envDepth == 0 {
+                cells.append(current)
+                current = ""
+                i += 1
+                continue
+            }
+
+            current.append(ch)
+            i += 1
+        }
+        cells.append(current)
+        return cells
     }
 
     private static func mergeAdjacentText(_ nodes: [AILaTeXNode]) -> [AILaTeXNode] {
@@ -784,6 +1222,20 @@ enum AILaTeXFormatter {
                     let upText = renderPlain(upper).trimmingCharacters(in: .whitespaces)
                     output += formatScriptPlain(upText, map: superscriptMap, fallbackPrefix: "^")
                 }
+            case .matrix(let delimiter, let rows):
+                let rowTexts = rows.map { row in
+                    row.map { renderPlain($0) }.joined(separator: ", ")
+                }
+                let joined = rowTexts.joined(separator: "; ")
+                switch delimiter {
+                case .none: output += joined
+                case .parentheses: output += "(\(joined))"
+                case .brackets: output += "[\(joined)]"
+                case .braces: output += "{\(joined)}"
+                case .pipes: output += "|\(joined)|"
+                case .doublePipes: output += "‖\(joined)‖"
+                case .cases: output += "{ \(joined)"
+                }
             }
         }
         return output
@@ -827,22 +1279,312 @@ enum AILaTeXFormatter {
         return trimmed.contains(where: { binaryChars.contains($0) })
     }
 
-    // MARK: SwiftUI AttributedString 渲染（含真实 baselineOffset + 缩小字号）
+    // MARK: TeX Math Atom 分类与间距规则
+
+    enum MathAtomKind: Equatable {
+        case ordinary
+        case operatorName
+        case relation
+        case binaryOp
+        case unaryOp
+        case open
+        case close
+        case punctuation
+        case space
+        case structural
+    }
+
+    struct MathLayoutAtom {
+        let kind: MathAtomKind
+        let node: AILaTeXNode
+    }
+
+    private static let relationChars: Set<Character> = [
+        "=", "<", ">", "≤", "≥", "≠", "≈", "≡", "∼", "≃", "≅", "∝",
+        "≪", "≫", "≐", "≍", "∈", "∉", "∋", "∌", "⊂", "⊆", "⊃", "⊇",
+        "⊄", "⊅", "⊈", "⊉", "⊊", "⊋", "→", "⟶", "←", "⟵", "↔", "⟷",
+        "↦", "⇒", "⟹", "⇐", "⟸", "⇔", "⟺", "↪", "↠", "⊢", "⊨",
+        "∣", "∤", "∥", "∦", "⊥", "◁", "▷", "⊴", "⊵", "≔", "≜",
+        "≮", "≯", "≰", "≱", "≢", "≉", "≁", "≄", "≇"
+    ]
+
+    private static let signOperators: Set<Character> = ["+", "−", "-", "±", "∓"]
+
+    private static let binaryOperatorChars: Set<Character> = [
+        "+", "−", "-", "±", "∓", "×", "·", "÷", "∗", "⋆", "∘",
+        "⊕", "⊗", "⊙", "∪", "∩", "∖", "∧", "∨", "⋉", "⋊"
+    ]
+
+    private static let openDelimiterChars: Set<Character> = ["(", "[", "{", "⟨", "⌊", "⌈"]
+    private static let closeDelimiterChars: Set<Character> = [")", "]", "}", "⟩", "⌋", "⌉"]
+    private static let punctuationChars: Set<Character> = [",", ";"]
+
+    /// 将 AST 序列拆分为细粒度 TeX Math Atom，规范化一元负号、集合竖线与冗余空格，供行内与块级公式共享。
+    static func layoutAtoms(from nodes: [AILaTeXNode]) -> [MathLayoutAtom] {
+        enum RawKind {
+            case ordinary
+            case operatorName
+            case relation
+            case pipe
+            case binaryCandidate
+            case open
+            case close
+            case punctuation
+            case singleSpace
+            case wideSpace
+            case structural
+        }
+
+        var raw: [(kind: RawKind, node: AILaTeXNode)] = []
+
+        for node in nodes {
+            switch node {
+            case .text(let value, let style):
+                if style == .prose {
+                    raw.append((.ordinary, node))
+                    continue
+                }
+                let chars = Array(value)
+                var i = 0
+                while i < chars.count {
+                    let ch = chars[i]
+                    if ch == " " || ch == "\u{00A0}" || ch == "\u{202F}" {
+                        var j = i
+                        while j < chars.count && (chars[j] == " " || chars[j] == "\u{00A0}" || chars[j] == "\u{202F}") {
+                            j += 1
+                        }
+                        let piece = String(chars[i..<j])
+                        raw.append((piece.count > 1 ? .wideSpace : .singleSpace, .text(piece, style: style)))
+                        i = j
+                    } else if relationChars.contains(ch) {
+                        raw.append((.relation, .text(String(ch), style: style)))
+                        i += 1
+                    } else if ch == "|" {
+                        raw.append((.pipe, .text("|", style: style)))
+                        i += 1
+                    } else if binaryOperatorChars.contains(ch) {
+                        raw.append((.binaryCandidate, .text(String(ch), style: style)))
+                        i += 1
+                    } else if openDelimiterChars.contains(ch) {
+                        raw.append((.open, .text(String(ch), style: style)))
+                        i += 1
+                    } else if closeDelimiterChars.contains(ch) {
+                        raw.append((.close, .text(String(ch), style: style)))
+                        i += 1
+                    } else if punctuationChars.contains(ch) {
+                        raw.append((.punctuation, .text(String(ch), style: style)))
+                        i += 1
+                    } else if style == .upright && ch.isLetter && ch.isASCII {
+                        var j = i
+                        while j < chars.count && chars[j].isLetter && chars[j].isASCII {
+                            j += 1
+                        }
+                        let word = String(chars[i..<j])
+                        let kind: RawKind = uprightFunctions.contains(word) ? .operatorName : .ordinary
+                        raw.append((kind, .text(word, style: style)))
+                        i = j
+                    } else {
+                        var j = i + 1
+                        while j < chars.count {
+                            let next = chars[j]
+                            if next == " " || next == "\u{00A0}" || next == "\u{202F}"
+                                || relationChars.contains(next)
+                                || next == "|"
+                                || binaryOperatorChars.contains(next)
+                                || openDelimiterChars.contains(next)
+                                || closeDelimiterChars.contains(next)
+                                || punctuationChars.contains(next)
+                                || (style == .upright && next.isLetter && next.isASCII) {
+                                break
+                            }
+                            j += 1
+                        }
+                        raw.append((.ordinary, .text(String(chars[i..<j]), style: style)))
+                        i = j
+                    }
+                }
+            default:
+                raw.append((.structural, node))
+            }
+        }
+
+        // 第二遍：解析竖线 `|`（集合条件分隔 vs 绝对值）与一元/二元符号，并归并由 TeX 规则自动接管的冗余单空格
+        func prevNonSpaceKind(before index: Int) -> RawKind? {
+            var k = index - 1
+            while k >= 0 {
+                if raw[k].kind != .singleSpace && raw[k].kind != .wideSpace {
+                    return raw[k].kind
+                }
+                k -= 1
+            }
+            return nil
+        }
+
+        func nextNonSpaceKind(after index: Int) -> RawKind? {
+            var k = index + 1
+            while k < raw.count {
+                if raw[k].kind != .singleSpace && raw[k].kind != .wideSpace {
+                    return raw[k].kind
+                }
+                k += 1
+            }
+            return nil
+        }
+
+        var resolved: [MathLayoutAtom] = []
+        for idx in 0..<raw.count {
+            let item = raw[idx]
+            switch item.kind {
+            case .ordinary:
+                resolved.append(MathLayoutAtom(kind: .ordinary, node: item.node))
+            case .operatorName:
+                resolved.append(MathLayoutAtom(kind: .operatorName, node: item.node))
+            case .relation:
+                resolved.append(MathLayoutAtom(kind: .relation, node: item.node))
+            case .open:
+                resolved.append(MathLayoutAtom(kind: .open, node: item.node))
+            case .close:
+                resolved.append(MathLayoutAtom(kind: .close, node: item.node))
+            case .punctuation:
+                resolved.append(MathLayoutAtom(kind: .punctuation, node: item.node))
+            case .structural:
+                resolved.append(MathLayoutAtom(kind: .structural, node: item.node))
+            case .wideSpace:
+                resolved.append(MathLayoutAtom(kind: .space, node: item.node))
+            case .singleSpace:
+                let prev = prevNonSpaceKind(before: idx)
+                let next = nextNonSpaceKind(after: idx)
+                // 关系符、二元运算符、算子名、标点、竖线、开闭括号侧由 TeX 间距规则统一控制，避免双空格
+                let absorbedByPrev: Bool = {
+                    guard let prev else { return true }
+                    switch prev {
+                    case .relation, .binaryCandidate, .operatorName, .punctuation, .open, .pipe: return true
+                    default: return false
+                    }
+                }()
+                let absorbedByNext: Bool = {
+                    guard let next else { return true }
+                    switch next {
+                    case .relation, .binaryCandidate, .punctuation, .close, .pipe: return true
+                    default: return false
+                    }
+                }()
+                if !absorbedByPrev && !absorbedByNext {
+                    resolved.append(MathLayoutAtom(kind: .space, node: item.node))
+                }
+            case .pipe:
+                let prev = prevNonSpaceKind(before: idx)
+                let next = nextNonSpaceKind(after: idx)
+                let hasLeftOperand: Bool = {
+                    guard let prev else { return false }
+                    switch prev {
+                    case .ordinary, .close, .operatorName, .structural: return true
+                    default: return false
+                    }
+                }()
+                let hasRightOperand: Bool = {
+                    guard let next else { return false }
+                    switch next {
+                    case .ordinary, .open, .operatorName, .structural, .binaryCandidate: return true
+                    default: return false
+                    }
+                }()
+                let flankedBySpaces = (idx > 0 && raw[idx - 1].kind == .singleSpace)
+                    && (idx + 1 < raw.count && raw[idx + 1].kind == .singleSpace)
+                if (hasLeftOperand && hasRightOperand) || flankedBySpaces {
+                    resolved.append(MathLayoutAtom(kind: .relation, node: item.node))
+                } else {
+                    resolved.append(MathLayoutAtom(kind: .ordinary, node: item.node))
+                }
+            case .binaryCandidate:
+                let ch: Character? = {
+                    if case .text(let s, _) = item.node { return s.first }
+                    return nil
+                }()
+                let prev = prevNonSpaceKind(before: idx)
+                let canBeBinary: Bool = {
+                    guard let prev else { return false }
+                    switch prev {
+                    case .ordinary, .close, .operatorName, .structural: return true
+                    default: return false
+                    }
+                }()
+                if !canBeBinary, let ch, signOperators.contains(ch) {
+                    resolved.append(MathLayoutAtom(kind: .unaryOp, node: item.node))
+                } else {
+                    resolved.append(MathLayoutAtom(kind: .binaryOp, node: item.node))
+                }
+            }
+        }
+
+        return resolved
+    }
+
+    // MARK: SwiftUI AttributedString 渲染（含真实 baselineOffset + TeX 间距 + 行内防拆断）
+
+    private static let nonBreakingSpace = "\u{00A0}"
+    private static let narrowNoBreakSpace = "\u{202F}"
+    private static let wordJoiner = "\u{2060}"
 
     private static func renderAttributed(
         _ nodes: [AILaTeXNode],
         fontSize: CGFloat,
         foregroundColor: Color?,
-        scriptDepth: Int
+        scriptDepth: Int,
+        isShortFormula: Bool
     ) -> AttributedString {
         var result = AttributedString()
         let scriptScale: CGFloat = scriptDepth == 0 ? 0.72 : 0.80
         let childSize = max(9, fontSize * scriptScale)
+        let atoms = layoutAtoms(from: nodes)
+        let compactScript = scriptDepth > 0
+        var parenDepth = 0
 
-        for node in nodes {
-            switch node {
+        for index in 0..<atoms.count {
+            let atom = atoms[index]
+            let prevKind: MathAtomKind? = index > 0 ? atoms[index - 1].kind : nil
+
+            // 前置间距（根据前一个与当前 Atom 类型决定）
+            if let prevKind {
+                let isTopLevel = (scriptDepth == 0 && parenDepth == 0)
+                let allowBreakAfterPrev = !isShortFormula && isTopLevel && (prevKind == .relation || prevKind == .punctuation)
+
+                if !compactScript {
+                    if prevKind == .relation {
+                        let space = allowBreakAfterPrev ? " " : nonBreakingSpace
+                        result.append(styledPiece(space, style: .upright, size: fontSize, color: foregroundColor))
+                    } else if atom.kind == .relation {
+                        result.append(styledPiece(nonBreakingSpace, style: .upright, size: fontSize, color: foregroundColor))
+                    } else if prevKind == .binaryOp || atom.kind == .binaryOp {
+                        result.append(styledPiece(narrowNoBreakSpace, style: .upright, size: fontSize, color: foregroundColor))
+                    } else if prevKind == .punctuation && atom.kind != .close {
+                        let space = allowBreakAfterPrev ? " " : narrowNoBreakSpace
+                        result.append(styledPiece(space, style: .upright, size: fontSize, color: foregroundColor))
+                    } else if prevKind == .operatorName && (atom.kind == .ordinary || atom.kind == .structural || atom.kind == .operatorName) {
+                        result.append(styledPiece(narrowNoBreakSpace, style: .upright, size: fontSize, color: foregroundColor))
+                    } else if isShortFormula && prevKind != .space && atom.kind != .space {
+                        result.append(styledPiece(wordJoiner, style: .upright, size: fontSize, color: foregroundColor))
+                    }
+                } else if isShortFormula && prevKind != .space && atom.kind != .space {
+                    result.append(styledPiece(wordJoiner, style: .upright, size: fontSize, color: foregroundColor))
+                }
+            }
+
+            if atom.kind == .open {
+                parenDepth += 1
+            } else if atom.kind == .close {
+                parenDepth = max(0, parenDepth - 1)
+            }
+
+            switch atom.node {
             case .text(let value, let style):
-                var segment = AttributedString(value)
+                let displayValue: String
+                if isShortFormula || scriptDepth > 0 || parenDepth > 0 {
+                    displayValue = value.replacingOccurrences(of: " ", with: nonBreakingSpace)
+                } else {
+                    displayValue = value
+                }
+                var segment = AttributedString(displayValue)
                 segment.font = fontForMathStyle(style, size: fontSize)
                 if let foregroundColor {
                     segment.foregroundColor = foregroundColor
@@ -858,25 +1600,34 @@ enum AILaTeXFormatter {
                         base,
                         fontSize: fontSize,
                         foregroundColor: foregroundColor,
-                        scriptDepth: scriptDepth
+                        scriptDepth: scriptDepth,
+                        isShortFormula: isShortFormula
                     )
                 )
                 if let sub, !sub.isEmpty {
+                    if isShortFormula {
+                        result.append(styledPiece(wordJoiner, style: .upright, size: childSize, color: foregroundColor))
+                    }
                     var subAttr = renderAttributed(
                         sub,
                         fontSize: childSize,
                         foregroundColor: foregroundColor,
-                        scriptDepth: scriptDepth + 1
+                        scriptDepth: scriptDepth + 1,
+                        isShortFormula: true
                     )
                     subAttr.baselineOffset = -fontSize * 0.22
                     result.append(subAttr)
                 }
                 if let sup, !sup.isEmpty {
+                    if isShortFormula {
+                        result.append(styledPiece(wordJoiner, style: .upright, size: childSize, color: foregroundColor))
+                    }
                     var supAttr = renderAttributed(
                         sup,
                         fontSize: childSize,
                         foregroundColor: foregroundColor,
-                        scriptDepth: scriptDepth + 1
+                        scriptDepth: scriptDepth + 1,
+                        isShortFormula: true
                     )
                     supAttr.baselineOffset = fontSize * 0.34
                     result.append(supAttr)
@@ -892,17 +1643,30 @@ enum AILaTeXFormatter {
                     result.append(styledPiece("(", style: .upright, size: fontSize, color: foregroundColor))
                 }
                 result.append(
-                    renderAttributed(num, fontSize: fontSize, foregroundColor: foregroundColor, scriptDepth: scriptDepth)
+                    renderAttributed(
+                        num,
+                        fontSize: fontSize,
+                        foregroundColor: foregroundColor,
+                        scriptDepth: scriptDepth,
+                        isShortFormula: isShortFormula
+                    )
                 )
                 if wrapNum {
                     result.append(styledPiece(")", style: .upright, size: fontSize, color: foregroundColor))
                 }
-                result.append(styledPiece(" / ", style: .upright, size: fontSize, color: foregroundColor))
+                let slash = "\(narrowNoBreakSpace)/\(narrowNoBreakSpace)"
+                result.append(styledPiece(slash, style: .upright, size: fontSize, color: foregroundColor))
                 if wrapDen {
                     result.append(styledPiece("(", style: .upright, size: fontSize, color: foregroundColor))
                 }
                 result.append(
-                    renderAttributed(den, fontSize: fontSize, foregroundColor: foregroundColor, scriptDepth: scriptDepth)
+                    renderAttributed(
+                        den,
+                        fontSize: fontSize,
+                        foregroundColor: foregroundColor,
+                        scriptDepth: scriptDepth,
+                        isShortFormula: isShortFormula
+                    )
                 )
                 if wrapDen {
                     result.append(styledPiece(")", style: .upright, size: fontSize, color: foregroundColor))
@@ -914,14 +1678,21 @@ enum AILaTeXFormatter {
                         index,
                         fontSize: childSize,
                         foregroundColor: foregroundColor,
-                        scriptDepth: scriptDepth + 1
+                        scriptDepth: scriptDepth + 1,
+                        isShortFormula: true
                     )
                     idxAttr.baselineOffset = fontSize * 0.32
                     result.append(idxAttr)
                 }
                 result.append(styledPiece("√(", style: .upright, size: fontSize, color: foregroundColor))
                 result.append(
-                    renderAttributed(radicand, fontSize: fontSize, foregroundColor: foregroundColor, scriptDepth: scriptDepth)
+                    renderAttributed(
+                        radicand,
+                        fontSize: fontSize,
+                        foregroundColor: foregroundColor,
+                        scriptDepth: scriptDepth,
+                        isShortFormula: true
+                    )
                 )
                 result.append(styledPiece(")", style: .upright, size: fontSize, color: foregroundColor))
 
@@ -932,7 +1703,8 @@ enum AILaTeXFormatter {
                         lower,
                         fontSize: childSize,
                         foregroundColor: foregroundColor,
-                        scriptDepth: scriptDepth + 1
+                        scriptDepth: scriptDepth + 1,
+                        isShortFormula: true
                     )
                     lowAttr.baselineOffset = -fontSize * 0.24
                     result.append(lowAttr)
@@ -942,10 +1714,50 @@ enum AILaTeXFormatter {
                         upper,
                         fontSize: childSize,
                         foregroundColor: foregroundColor,
-                        scriptDepth: scriptDepth + 1
+                        scriptDepth: scriptDepth + 1,
+                        isShortFormula: true
                     )
                     upAttr.baselineOffset = fontSize * 0.34
                     result.append(upAttr)
+                }
+
+            case .matrix(let delimiter, let rows):
+                let (openText, closeText): (String, String) = {
+                    switch delimiter {
+                    case .none: return ("", "")
+                    case .parentheses: return ("(", ")")
+                    case .brackets: return ("[", "]")
+                    case .braces: return ("{", "}")
+                    case .pipes: return ("|", "|")
+                    case .doublePipes: return ("‖", "‖")
+                    case .cases: return ("{\(nonBreakingSpace)", "")
+                    }
+                }()
+                if !openText.isEmpty {
+                    result.append(styledPiece(openText, style: .upright, size: fontSize, color: foregroundColor))
+                }
+                for (rIdx, row) in rows.enumerated() {
+                    if rIdx > 0 {
+                        let sep = isShortFormula ? ";\(narrowNoBreakSpace)" : "; "
+                        result.append(styledPiece(sep, style: .upright, size: fontSize, color: foregroundColor))
+                    }
+                    for (cIdx, cell) in row.enumerated() {
+                        if cIdx > 0 {
+                            result.append(styledPiece(",\(narrowNoBreakSpace)", style: .upright, size: fontSize, color: foregroundColor))
+                        }
+                        result.append(
+                            renderAttributed(
+                                cell,
+                                fontSize: fontSize,
+                                foregroundColor: foregroundColor,
+                                scriptDepth: scriptDepth,
+                                isShortFormula: true
+                            )
+                        )
+                    }
+                }
+                if !closeText.isEmpty {
+                    result.append(styledPiece(closeText, style: .upright, size: fontSize, color: foregroundColor))
                 }
             }
         }
@@ -972,6 +1784,12 @@ enum AILaTeXFormatter {
             return .system(size: size, weight: .regular, design: .serif)
         case .bold:
             return .system(size: size, weight: .semibold, design: .serif)
+        case .sansSerif:
+            return .system(size: size, weight: .regular, design: .default)
+        case .monospaced:
+            return .system(size: max(10, size - 0.5), weight: .regular, design: .monospaced)
+        case .prose:
+            return .system(size: size, weight: .regular, design: .default)
         }
     }
 }
@@ -2339,23 +3157,25 @@ private struct AIMathBlockCardView: View {
     var body: some View {
         let nodes = AILaTeXFormatter.parse(latex)
         let lines = splitMathLines(nodes)
+        let accessibilitySummary = AILaTeXFormatter.renderPlain(nodes)
 
-        let mathContent = VStack(alignment: .center, spacing: 8) {
+        let mathStack = VStack(alignment: .center, spacing: 8) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, lineNodes in
                 AIMathSequenceView(nodes: lineNodes, fontSize: baseFontSize)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 22)
-        .padding(.bottom, 16)
+        .padding(.vertical, 16)
 
         ZStack(alignment: .topTrailing) {
             ViewThatFits(in: .horizontal) {
-                mathContent
+                mathStack
+                    .padding(.horizontal, 36)
                     .frame(maxWidth: .infinity, alignment: .center)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    mathContent
+                    mathStack
+                        .padding(.leading, 16)
+                        .padding(.trailing, 44)
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity)
@@ -2388,27 +3208,27 @@ private struct AIMathBlockCardView: View {
                     in: Capsule()
                 )
                 .overlay {
-                    Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                    Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
                 }
             }
             .buttonStyle(.plain)
-            .padding(6)
+            .padding(8)
             .accessibilityLabel(didCopy ? "已复制 LaTeX 公式" : "复制 LaTeX 公式")
         }
         .frame(minWidth: 0, maxWidth: .infinity)
         .background(
             colorScheme == .dark
                 ? Color.white.opacity(0.055)
-                : Color.accentColor.opacity(0.045),
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                : Color.primary.opacity(0.032),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("数学公式：\(AILaTeXFormatter.format(latex))")
+        .accessibilityLabel("数学公式：\(accessibilitySummary)")
     }
 
     private func splitMathLines(_ nodes: [AILaTeXNode]) -> [[AILaTeXNode]] {
@@ -2425,18 +3245,54 @@ private struct AIMathBlockCardView: View {
     }
 }
 
-/// 递归渲染块级公式节点：真实上下分数线、根号顶横线、上下限大型算符与上下标。
+/// 递归渲染块级公式节点：真实上下分数线、根号顶横线、上下限大型算符、原生矩阵/分段函数与 TeX 间距。
 private struct AIMathSequenceView: View {
     let nodes: [AILaTeXNode]
     let fontSize: CGFloat
+    var isScript: Bool = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 1.5) {
-            ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
-                nodeView(node)
+        let atoms = AILaTeXFormatter.layoutAtoms(from: nodes)
+        HStack(alignment: .center, spacing: 0) {
+            ForEach(Array(atoms.enumerated()), id: \.offset) { index, atom in
+                let leading = leadingSpacing(for: index, in: atoms)
+                nodeView(atom.node)
+                    .padding(.leading, leading)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func leadingSpacing(for index: Int, in atoms: [AILaTeXFormatter.MathLayoutAtom]) -> CGFloat {
+        guard index > 0 else { return 0 }
+        let prev = atoms[index - 1].kind
+        let curr = atoms[index].kind
+
+        if prev == .space || curr == .space {
+            return 0
+        }
+        if isScript {
+            if prev == .relation || curr == .relation { return 1.5 }
+            if prev == .binaryOp || curr == .binaryOp { return 1.0 }
+            if prev == .punctuation && curr != .close { return 1.5 }
+            return 0.5
+        }
+        if prev == .relation || curr == .relation {
+            return 5.0
+        }
+        if prev == .binaryOp || curr == .binaryOp {
+            return 3.5
+        }
+        if prev == .punctuation && curr != .close {
+            return 3.5
+        }
+        if prev == .operatorName && (curr == .ordinary || curr == .structural || curr == .operatorName) {
+            return 2.5
+        }
+        if prev == .open || curr == .close || prev == .unaryOp {
+            return 0.5
+        }
+        return 1.0
     }
 
     @ViewBuilder
@@ -2454,15 +3310,15 @@ private struct AIMathSequenceView: View {
             let scriptSize = max(10, fontSize * 0.68)
             HStack(alignment: .center, spacing: 0.5) {
                 if !base.isEmpty {
-                    AnyView(AIMathSequenceView(nodes: base, fontSize: fontSize))
+                    AnyView(AIMathSequenceView(nodes: base, fontSize: fontSize, isScript: isScript))
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     if let sup, !sup.isEmpty {
-                        AnyView(AIMathSequenceView(nodes: sup, fontSize: scriptSize))
+                        AnyView(AIMathSequenceView(nodes: sup, fontSize: scriptSize, isScript: true))
                             .offset(y: sub == nil ? -fontSize * 0.24 : -fontSize * 0.12)
                     }
                     if let sub, !sub.isEmpty {
-                        AnyView(AIMathSequenceView(nodes: sub, fontSize: scriptSize))
+                        AnyView(AIMathSequenceView(nodes: sub, fontSize: scriptSize, isScript: true))
                             .offset(y: sup == nil ? fontSize * 0.24 : fontSize * 0.12)
                     }
                 }
@@ -2471,12 +3327,12 @@ private struct AIMathSequenceView: View {
         case .fraction(let numerator, let denominator):
             let fracSize = max(11.5, fontSize * 0.86)
             VStack(spacing: 2.5) {
-                AnyView(AIMathSequenceView(nodes: numerator, fontSize: fracSize))
+                AnyView(AIMathSequenceView(nodes: numerator, fontSize: fracSize, isScript: isScript))
                     .padding(.horizontal, 4)
                 Rectangle()
                     .fill(Color.primary.opacity(0.85))
                     .frame(height: 1.1)
-                AnyView(AIMathSequenceView(nodes: denominator, fontSize: fracSize))
+                AnyView(AIMathSequenceView(nodes: denominator, fontSize: fracSize, isScript: isScript))
                     .padding(.horizontal, 4)
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -2485,13 +3341,13 @@ private struct AIMathSequenceView: View {
         case .sqrt(let index, let radicand):
             HStack(alignment: .center, spacing: 1) {
                 if let index, !index.isEmpty {
-                    AnyView(AIMathSequenceView(nodes: index, fontSize: max(9, fontSize * 0.58)))
+                    AnyView(AIMathSequenceView(nodes: index, fontSize: max(9, fontSize * 0.58), isScript: true))
                         .offset(y: -fontSize * 0.34)
                 }
                 Text("√")
                     .font(.system(size: fontSize * 1.12, weight: .regular, design: .serif))
                     .foregroundStyle(.primary)
-                AnyView(AIMathSequenceView(nodes: radicand, fontSize: fontSize))
+                AnyView(AIMathSequenceView(nodes: radicand, fontSize: fontSize, isScript: isScript))
                     .padding(.top, 2.5)
                     .padding(.horizontal, 3)
                     .overlay(alignment: .top) {
@@ -2505,16 +3361,146 @@ private struct AIMathSequenceView: View {
             let limitSize = max(9.5, fontSize * 0.64)
             VStack(spacing: 0.5) {
                 if let upper, !upper.isEmpty {
-                    AnyView(AIMathSequenceView(nodes: upper, fontSize: limitSize))
+                    AnyView(AIMathSequenceView(nodes: upper, fontSize: limitSize, isScript: true))
                 }
                 Text(symbol)
                     .font(.system(size: fontSize * 1.38, weight: .regular, design: .serif))
                     .foregroundStyle(.primary)
                 if let lower, !lower.isEmpty {
-                    AnyView(AIMathSequenceView(nodes: lower, fontSize: limitSize))
+                    AnyView(AIMathSequenceView(nodes: lower, fontSize: limitSize, isScript: true))
                 }
             }
             .padding(.horizontal, 2)
+
+        case .matrix(let delimiter, let rows):
+            let cellSize = max(12, fontSize * 0.92)
+            let pair = AIMathStretchDelimiter.pair(for: delimiter)
+            HStack(alignment: .center, spacing: 4) {
+                if let left = pair.left {
+                    AIMathStretchDelimiter(kind: left)
+                        .stroke(Color.primary.opacity(0.85), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+                        .frame(width: left.width)
+                }
+                Grid(
+                    alignment: delimiter == .cases ? .leading : .center,
+                    horizontalSpacing: delimiter == .cases ? 14 : 12,
+                    verticalSpacing: 6
+                ) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                AnyView(AIMathSequenceView(nodes: cell, fontSize: cellSize, isScript: isScript))
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+                if let right = pair.right {
+                    AIMathStretchDelimiter(kind: right)
+                        .stroke(Color.primary.opacity(0.85), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+                        .frame(width: right.width)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: true)
+            .padding(.horizontal, 2)
         }
+    }
+}
+
+/// 自适应高度的原生 SwiftUI 矩阵/分段函数伸缩括号绘制器。
+private struct AIMathStretchDelimiter: Shape {
+    enum Kind {
+        case leftParen, rightParen
+        case leftBracket, rightBracket
+        case leftBrace, rightBrace
+        case pipe, doublePipe
+
+        var width: CGFloat {
+            switch self {
+            case .leftParen, .rightParen: return 7
+            case .leftBracket, .rightBracket: return 6
+            case .leftBrace, .rightBrace: return 8
+            case .pipe: return 4
+            case .doublePipe: return 7
+            }
+        }
+    }
+
+    let kind: Kind
+
+    static func pair(for delimiter: AILaTeXNode.MatrixDelimiter) -> (left: Kind?, right: Kind?) {
+        switch delimiter {
+        case .none: return (nil, nil)
+        case .parentheses: return (.leftParen, .rightParen)
+        case .brackets: return (.leftBracket, .rightBracket)
+        case .braces: return (.leftBrace, .rightBrace)
+        case .pipes: return (.pipe, .pipe)
+        case .doublePipes: return (.doublePipe, .doublePipe)
+        case .cases: return (.leftBrace, nil)
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        let padY: CGFloat = 1.5
+        let top = rect.minY + padY
+        let bottom = rect.maxY - padY
+        let midY = rect.midY
+
+        switch kind {
+        case .leftParen:
+            path.move(to: CGPoint(x: rect.maxX - 1, y: top))
+            path.addQuadCurve(
+                to: CGPoint(x: rect.maxX - 1, y: bottom),
+                control: CGPoint(x: rect.minX - w * 0.25, y: midY)
+            )
+        case .rightParen:
+            path.move(to: CGPoint(x: rect.minX + 1, y: top))
+            path.addQuadCurve(
+                to: CGPoint(x: rect.minX + 1, y: bottom),
+                control: CGPoint(x: rect.maxX + w * 0.25, y: midY)
+            )
+        case .leftBracket:
+            path.move(to: CGPoint(x: rect.maxX - 1, y: top))
+            path.addLine(to: CGPoint(x: rect.minX + 1.5, y: top))
+            path.addLine(to: CGPoint(x: rect.minX + 1.5, y: bottom))
+            path.addLine(to: CGPoint(x: rect.maxX - 1, y: bottom))
+        case .rightBracket:
+            path.move(to: CGPoint(x: rect.minX + 1, y: top))
+            path.addLine(to: CGPoint(x: rect.maxX - 1.5, y: top))
+            path.addLine(to: CGPoint(x: rect.maxX - 1.5, y: bottom))
+            path.addLine(to: CGPoint(x: rect.minX + 1, y: bottom))
+        case .leftBrace:
+            let midX = rect.midX + 0.5
+            let curve = min(6, max(3, h * 0.14))
+            path.move(to: CGPoint(x: rect.maxX - 1, y: top))
+            path.addQuadCurve(to: CGPoint(x: midX, y: top + curve), control: CGPoint(x: midX, y: top))
+            path.addLine(to: CGPoint(x: midX, y: midY - curve))
+            path.addQuadCurve(to: CGPoint(x: rect.minX + 1, y: midY), control: CGPoint(x: midX, y: midY))
+            path.addQuadCurve(to: CGPoint(x: midX, y: midY + curve), control: CGPoint(x: midX, y: midY))
+            path.addLine(to: CGPoint(x: midX, y: bottom - curve))
+            path.addQuadCurve(to: CGPoint(x: rect.maxX - 1, y: bottom), control: CGPoint(x: midX, y: bottom))
+        case .rightBrace:
+            let midX = rect.midX - 0.5
+            let curve = min(6, max(3, h * 0.14))
+            path.move(to: CGPoint(x: rect.minX + 1, y: top))
+            path.addQuadCurve(to: CGPoint(x: midX, y: top + curve), control: CGPoint(x: midX, y: top))
+            path.addLine(to: CGPoint(x: midX, y: midY - curve))
+            path.addQuadCurve(to: CGPoint(x: rect.maxX - 1, y: midY), control: CGPoint(x: midX, y: midY))
+            path.addQuadCurve(to: CGPoint(x: midX, y: midY + curve), control: CGPoint(x: midX, y: midY))
+            path.addLine(to: CGPoint(x: midX, y: bottom - curve))
+            path.addQuadCurve(to: CGPoint(x: rect.minX + 1, y: bottom), control: CGPoint(x: midX, y: bottom))
+        case .pipe:
+            path.move(to: CGPoint(x: rect.midX, y: top))
+            path.addLine(to: CGPoint(x: rect.midX, y: bottom))
+        case .doublePipe:
+            path.move(to: CGPoint(x: rect.midX - 1.5, y: top))
+            path.addLine(to: CGPoint(x: rect.midX - 1.5, y: bottom))
+            path.move(to: CGPoint(x: rect.midX + 1.5, y: top))
+            path.addLine(to: CGPoint(x: rect.midX + 1.5, y: bottom))
+        }
+        return path
     }
 }
