@@ -122,8 +122,11 @@ final class ScrollDirectionUITests: XCTestCase {
         viewport.swipeRight()
         waitForPageIndicator("第 2 页，共 3 页", in: app)
 
-        // 编辑器设置：切回纵向连续滚动。
-        app.buttons["editor.settings"].tap()
+        // 编辑器更多菜单 → 书写与翻页设置：切回纵向连续滚动。
+        app.buttons["editor.more"].tap()
+        let settingsInMore = app.buttons["editor.more.settings"]
+        XCTAssertTrue(settingsInMore.waitForExistence(timeout: 5), "更多菜单中应有书写与翻页设置入口")
+        settingsInMore.tap()
         let verticalInSheet = app.buttons["纵向连续滚动"].firstMatch
         if !verticalInSheet.exists {
             app.collectionViews.firstMatch.swipeUp()

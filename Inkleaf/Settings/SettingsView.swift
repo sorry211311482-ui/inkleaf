@@ -69,6 +69,14 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.scrollDirection")
+
+                    Picker("横向页面适配", selection: $settings.pageFitMode) {
+                        ForEach(PageFitMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.pageFitMode")
                 }
 
                 Section("AI 助手") {

@@ -11,12 +11,17 @@ struct EditorMoreMenuView: View {
     let pageNumber: Int
     let pageCount: Int
     let settings: AppSettings
+    var sourceURL: URL? = nil
+    var onOpenSourceURL: ((URL) -> Void)? = nil
 
     var onToggleBookmark: () -> Void
     var onDuplicatePage: () -> Void
     var onRotatePage: (Bool) -> Void
     var onAddToOutline: () -> Void
     var onScrollDirectionChange: (ScrollDirection) -> Void
+    var onPageFitModeChange: ((PageFitMode) -> Void)? = nil
+    var onResetZoom: (() -> Void)? = nil
+    var onFocus: (() -> Void)? = nil
     var onOpenSettings: () -> Void
     var onChangeTemplate: (PaperTemplate) -> Void
     var onJumpToPageNumber: (Int) -> Void
@@ -27,6 +32,7 @@ struct EditorMoreMenuView: View {
 
     @State private var showsTemplates = false
     @State private var showsScrollDirections = false
+    @State private var showsPageFitModes = false
     @State private var goToPageDraft = ""
     @Bindable private var layoutSettings = EditorLayoutSettings.shared
 
@@ -83,6 +89,17 @@ struct EditorMoreMenuView: View {
 
     private var quickActions: some View {
         group {
+            if let sourceURL {
+                menuRow(
+                    title: "打开原网页",
+                    icon: "safari",
+                    identifier: "editor.more.openSourceURL",
+                    trailing: sourceURL.host() ?? sourceURL.absoluteString,
+                    trailingChevron: true,
+                    action: { onOpenSourceURL?(sourceURL) }
+                )
+                divider
+            }
             menuRow(title: isBookmarked ? "移除书签" : "添加到书签",
                     icon: isBookmarked ? "bookmark.fill" : "bookmark",
                     identifier: "editor.more.bookmark",
@@ -112,10 +129,43 @@ struct EditorMoreMenuView: View {
                     }
                 }
             }
+            if settings.scrollDirection == .horizontal {
+                divider
+                menuRow(title: "页面适配", icon: "arrow.left.and.right.square",
+                        identifier: "editor.more.pageFitMode",
+                        trailing: settings.pageFitMode.title,
+                        trailingChevron: true,
+                        action: { withAnimation { showsPageFitModes.toggle() } })
+                if showsPageFitModes {
+                    ForEach(PageFitMode.allCases) { mode in
+                        optionRow(title: mode.title,
+                                  icon: mode == .fitWidth ? "rectangle.arrowtriangle.2.outward" : "rectangle.compress.vertical",
+                                  isSelected: mode == settings.pageFitMode,
+                                  identifier: "editor.more.pageFitMode.\(mode.rawValue)") {
+                            if let onPageFitModeChange {
+                                onPageFitModeChange(mode)
+                            } else {
+                                settings.pageFitMode = mode
+                            }
+                            withAnimation { showsPageFitModes = false }
+                        }
+                    }
+                }
+            }
+            if let onResetZoom {
+                divider
+                menuRow(title: "重置缩放", icon: "arrow.up.left.and.down.right.magnifyingglass",
+                        identifier: "editor.more.resetZoom", action: onResetZoom)
+            }
             divider
             pullToAddRow
             divider
             undoPositionRow
+            if let onFocus {
+                divider
+                menuRow(title: "全屏专注模式", icon: "arrow.up.left.and.arrow.down.right",
+                        identifier: "editor.more.focus", action: onFocus)
+            }
             divider
             menuRow(title: "书写与翻页设置", icon: "slider.horizontal.3",
                     identifier: "editor.more.settings", action: onOpenSettings)

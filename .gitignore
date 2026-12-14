@@ -11,3 +11,6 @@ xcuserdata/
 *.dSYM
 # macOS
 .DS_Store
+
+# Local build secrets
+/Config/LocalSecrets.xcconfig

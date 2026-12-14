@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 # Inkleaf 一键脚本（在 Mac 上运行）
-# 用法：./init.sh [run|build|test|open|generate]   默认 run
+# 用法：./init.sh [run|build|test|open|generate|index|index-check]   默认 run
 # 可选：SIM_UDID=<模拟器UDID> ./init.sh run
 set -eo pipefail
 cd "$(dirname "$0")"
 
 CMD="${1:-run}"
+case "$CMD" in
+  index)
+    python3 scripts/generate_codebase_index.py
+    exit $? ;;
+  index-check)
+    python3 scripts/generate_codebase_index.py --check
+    exit $? ;;
+esac
+
 PROJECT="Inkleaf.xcodeproj"
 SCHEME="Inkleaf"
 DERIVED="build/DerivedData"

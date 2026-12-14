@@ -12,8 +12,12 @@ final class CanvasTouchObserver: UIGestureRecognizer {
     var previewInkColor: UIColor = .label
     var previewLineWidth: CGFloat = 3
     var holdStraightenEnabled = false
+    /// 减少滞后（铅笔 / 荧光笔）：放大停顿判定容差，减少自然微颤触发的重复清空，
+    /// 让笔迹更快稳定下来，降低跟手延迟的观感。
+    var reduceLagEnabled = false
 
     private var activeTouch: UITouch?
+    var isTrackingTouch: Bool { activeTouch != nil }
     private var lastWindowPoint: CGPoint = .zero
     private var lastMotion: TimeInterval = 0
     private var holdAnchorInPage: CGPoint = .zero
@@ -91,15 +95,15 @@ final class CanvasTouchObserver: UIGestureRecognizer {
         guard let touch = activeTouch, touches.contains(touch) else { return }
         trackMotion(of: touch)
         cancelHoldTimer()
-        let held = hasSnappedLine || (touch.timestamp - lastMotion >= Self.holdDuration)
+        let held = holdStraightenEnabled && (hasSnappedLine || touch.timestamp - lastMotion >= Self.holdDuration)
         if onLassoTrace != nil {
             onLassoTrace?(trace)
             finish(straightLine: nil, held: false)
         } else {
             let line: (CGPoint, CGPoint)?
-            if hasSnappedLine {
+            if held && hasSnappedLine {
                 line = (startInPage, snappedEndInPage)
-            } else if held && holdStraightenEnabled && StraightInkStroke.isLinearCandidate(trace) {
+            } else if held && StraightInkStroke.isLinearCandidate(trace) {
                 line = (startInPage, StraightInkStroke.snappedEndpoint(from: startInPage, to: currentInPage))
             } else {
                 line = nil
@@ -141,8 +145,10 @@ final class CanvasTouchObserver: UIGestureRecognizer {
             trace.append(pagePt)
         }
 
-        // 允许 Apple Pencil 握持时约 6.5pt 以内的自然生理微颤，超过才重置停顿计时。
-        if hypot(pagePt.x - holdAnchorInPage.x, pagePt.y - holdAnchorInPage.y) >= 6.5 {
+        // 允许 Apple Pencil 握持时的自然生理微颤；开启减少滞后时放宽容差，
+        // 避免抖动不断重置停顿计时，从而更快触发对齐/降延迟。
+        let jitterTolerance: CGFloat = reduceLagEnabled ? 8.5 : 6.5
+        if hypot(pagePt.x - holdAnchorInPage.x, pagePt.y - holdAnchorInPage.y) >= jitterTolerance {
             holdAnchorInPage = pagePt
             lastMotion = touch.timestamp
             lastWindowPoint = windowPt
@@ -174,7 +180,6 @@ final class CanvasTouchObserver: UIGestureRecognizer {
         haptic.impactOccurred()
 
         if let page = view?.superview {
-            view?.alpha = 0.28
             snappedPreview.fillColor = nil
             snappedPreview.strokeColor = previewInkColor.cgColor
             snappedPreview.lineWidth = max(1.5, previewLineWidth)
@@ -193,9 +198,6 @@ final class CanvasTouchObserver: UIGestureRecognizer {
 
     private func restorePreviewLayers() {
         snappedPreview.removeFromSuperlayer()
-        if let view, view.alpha < 1 {
-            view.alpha = 1
-        }
     }
 
     private func finish(straightLine: (start: CGPoint, end: CGPoint)?, held: Bool) {

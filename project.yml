@@ -19,9 +19,14 @@ targets:
   Inkleaf:
     type: application
     platform: iOS
+    configFiles:
+      Debug: Config/BuildConfig.xcconfig
+      Release: Config/BuildConfig.xcconfig
     info:
-      path: Inkleaf/Resources/Info.plist
+      # XcodeGen regenerates this file. Keep the generated plist out of version control.
+      path: build/Inkleaf-Info.plist
       properties:
+        InkleafGeminiAPIKey: "$(INKLEAF_GEMINI_API_KEY)"
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSAppTransportSecurity:
@@ -37,6 +42,8 @@ targets:
           UIImageName: LaunchLogo
     sources:
       - path: Inkleaf
+        excludes:
+          - Resources/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.inkleaf

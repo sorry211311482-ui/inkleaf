@@ -45,6 +45,7 @@ enum AIModuleBootstrap {
 
         let keychain = InMemoryAIKeychainStore()
         if arguments.contains("-seedMockAIKey") {
+            keychain.saveAPIKey("AIza-mock-gemini-key", for: .gemini)
             keychain.saveAPIKey("sk-mock-openrouter-key", for: .openRouter)
         }
 
@@ -60,7 +61,9 @@ enum AIModuleBootstrap {
             keychain: keychain,
             configurationStore: AIConfigurationStore(defaults: defaults),
             client: AIStreamingClient(session: mockSession),
-            conversationStore: AIConversationStore()
+            conversationStore: AIConversationStore(),
+            usageStore: AIUsageStore(defaults: defaults),
+            localGeminiAPIKeyProvider: { nil }
         )
     }
 }
@@ -85,6 +88,13 @@ private struct EditorAISidebarHostView: View {
                     name: notebookName,
                     isReadOnlyDocument: isDocumentReadOnly
                 )
+                controller.bindPageActions(callbacks)
+            }
+            .onChange(of: callbacks.currentPageIDProvider()) { _, _ in
+                controller.cancelPagePreparation()
+            }
+            .onDisappear {
+                controller.unbindPageActions(notebookID: notebookID)
             }
     }
 }
@@ -97,6 +107,24 @@ private final class MockAIServiceURLProtocol: URLProtocol {
     override func startLoading() {
         guard let url = request.url else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+
+        if request.httpMethod?.uppercased() == "GET", url.path.hasSuffix("/models") {
+            let isOpenAI = (url.host ?? "").contains("openai.com")
+            let rawJSON = isOpenAI
+                ? #"{"data":[{"id":"gpt-6.2-sol"},{"id":"gpt-6.2-astra"},{"id":"gpt-6.1-terra"},{"id":"gpt-5.5"},{"id":"text-embedding-3-small"}]}"#
+                : #"{"data":[{"id":"models/gemini-4-hydrogen"},{"id":"models/gemini-4-neon"},{"id":"models/gemini-4-carbon"},{"id":"models/gemini-3.8-flash"},{"id":"models/text-embedding-004"}]}"#
+            let payload = Data(rawJSON.utf8)
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: payload)
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
 

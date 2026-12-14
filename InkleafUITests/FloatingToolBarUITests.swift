@@ -14,7 +14,7 @@ final class FloatingToolBarUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-resetLibrary", "-settings.fingerDrawing", "YES"]
+        app.launchArguments = ["-resetLibrary", "-resetSettings", "-settings.fingerDrawing", "YES"]
         app.launch()
         return app
     }
@@ -160,7 +160,10 @@ final class FloatingToolBarUITests: XCTestCase {
         openEditor(named: "FloatingFocus", in: app)
         assertTopToolbar(app)
 
-        app.buttons["editor.focus"].tap()
+        app.buttons["editor.more"].tap()
+        let focusButton = app.buttons["editor.more.focus"]
+        XCTAssertTrue(focusButton.waitForExistence(timeout: 5), "更多菜单中应提供全屏专注模式入口")
+        focusButton.tap()
         let exit = app.buttons["editor.focus.exit"]
         XCTAssertTrue(exit.waitForExistence(timeout: 5), "全屏后应有退出按钮")
         XCTAssertFalse(app.buttons["tool.pen"].exists, "全屏应隐藏主悬浮胶囊")
@@ -185,12 +188,14 @@ final class FloatingToolBarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.quickWidth.medium"].exists, "应有中笔粗快捷按钮")
         XCTAssertTrue(app.buttons["tool.quickWidth.thick"].exists, "应有粗笔粗快捷按钮")
 
-        app.buttons["tool.pen"].tap()
+        if !app.buttons["tool.pen"].isSelected {
+            app.buttons["tool.pen"].tap()
+        }
         // 统一成黑色，避免上一个用例残留的红色影响像素统计。
         app.buttons["tool.quickColor.black"].tap()
         app.buttons["tool.quickWidth.thin"].tap()
-        XCTAssertEqual(app.buttons["tool.width"].value as? String, "2 pt",
-                       "细笔粗应立即把当前笔种更新为 2 pt")
+        XCTAssertEqual(app.buttons["tool.width"].value as? String, "1.8 pt",
+                       "细笔粗应立即把当前笔种更新为 1.8 pt")
         Thread.sleep(forTimeInterval: 0.9)
         drawLine(app, y: 0.32)
         Thread.sleep(forTimeInterval: 0.6)
@@ -201,8 +206,8 @@ final class FloatingToolBarUITests: XCTestCase {
         app.buttons["tool.quickWidth.thick"].tap()
         XCTAssertTrue(app.buttons["tool.quickWidth.thick"].isSelected,
                       "粗笔粗应有选中高亮")
-        XCTAssertEqual(app.buttons["tool.width"].value as? String, "9 pt",
-                       "粗笔粗应立即把当前笔种更新为 9 pt")
+        XCTAssertEqual(app.buttons["tool.width"].value as? String, "5.2 pt",
+                       "粗笔粗应立即把当前笔种更新为 5.2 pt")
         Thread.sleep(forTimeInterval: 0.9)
         drawLine(app, y: 0.44)
         Thread.sleep(forTimeInterval: 0.6)

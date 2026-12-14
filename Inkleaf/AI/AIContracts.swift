@@ -20,11 +20,11 @@ enum AIAPIFormat: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// 预设大模型服务商；优先内置低成本与一站式多模型渠道。
+/// 预设大模型服务商；默认优先内置 Google Gemini（支持官方免费额度），同时兼容一站式与自建渠道。
 enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
+    case gemini
     case openRouter
     case deepSeek
-    case gemini
     case openAI
     case anthropic
     case custom
@@ -94,42 +94,44 @@ enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .openRouter:
             return [
-                "google/gemini-2.5-flash",
-                "openai/gpt-4o-mini",
-                "deepseek/deepseek-chat-v3-0324",
-                "anthropic/claude-3.5-haiku",
-                "openai/gpt-4.1-mini",
-                "anthropic/claude-sonnet-4"
+                "google/gemini-4-neon",
+                "openai/gpt-6.2-astra",
+                "anthropic/claude-opus-5.5",
+                "deepseek/deepseek-v4-flash",
+                "google/gemini-3.8-flash",
+                "openai/gpt-6-luna"
             ]
         case .deepSeek:
             return [
-                "deepseek-chat",
-                "deepseek-reasoner"
+                "deepseek-flash",
+                "deepseek-v4-pro"
             ]
         case .gemini:
             return [
-                "gemini-2.5-flash",
-                "gemini-2.5-pro",
-                "gemini-2.0-flash"
+                "gemini-4-hydrogen",
+                "gemini-4-neon",
+                "gemini-4-carbon",
+                "gemini-3.8-flash"
             ]
         case .openAI:
             return [
-                "gpt-4o-mini",
-                "gpt-4.1-mini",
-                "gpt-4o",
-                "o4-mini"
+                "gpt-6.2-sol",
+                "gpt-6.2-astra",
+                "gpt-6.1-terra",
+                "gpt-5.5"
             ]
         case .anthropic:
             return [
-                "claude-3-5-haiku-latest",
-                "claude-sonnet-4-20250514",
-                "claude-3-7-sonnet-latest"
+                "claude-sonnet-5-5",
+                "claude-opus-5-5",
+                "claude-fable-5-2",
+                "claude-haiku-5-5"
             ]
         case .custom:
             return [
-                "qwen2.5:7b",
-                "llama3.2",
-                "deepseek-r1:8b"
+                "qwen3:8b",
+                "deepseek-r1:8b",
+                "llama3.3"
             ]
         }
     }
@@ -143,6 +145,58 @@ enum AIProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .anthropic: return "Claude 官方 Messages API，精读长文出色"
         case .custom: return "兼容任意 OpenAI 协议中转或本地 Ollama"
         }
+    }
+
+    /// 官方 API Key 获取页面地址（用于设置页直达引导）。
+    var apiKeyURL: URL? {
+        switch self {
+        case .gemini: return URL(string: "https://aistudio.google.com/apikey")
+        case .openRouter: return URL(string: "https://openrouter.ai/keys")
+        case .deepSeek: return URL(string: "https://platform.deepseek.com/api_keys")
+        case .openAI: return URL(string: "https://platform.openai.com/api-keys")
+        case .anthropic: return URL(string: "https://console.anthropic.com/settings/keys")
+        case .custom: return nil
+        }
+    }
+
+    /// API Key 获取门户展示名称。
+    var apiKeyPortalTitle: String {
+        switch self {
+        case .gemini: return "Google AI Studio"
+        case .openRouter: return "OpenRouter Keys"
+        case .deepSeek: return "DeepSeek 开放平台"
+        case .openAI: return "OpenAI API Keys"
+        case .anthropic: return "Anthropic Console"
+        case .custom: return "自定义服务端"
+        }
+    }
+}
+
+/// 当前生效 API Key 的来源，供设置页区分钥匙串手填与本机编译注入配置。
+enum AIAPIKeySource: String, Equatable, Sendable {
+    case none
+    case keychain
+    case localBuildConfig
+}
+
+/// 本机估算的 AI 调用次数与 Token 用量摘要（纯客户端统计，非服务商官方账单）。
+struct AIUsageSummary: Codable, Equatable, Sendable {
+    var requestsToday: Int
+    var requestsThisWeek: Int
+    var estimatedInputTokensWeek: Int
+    var estimatedOutputTokensWeek: Int
+    var lastUpdatedAt: Date?
+
+    static let empty = AIUsageSummary(
+        requestsToday: 0,
+        requestsThisWeek: 0,
+        estimatedInputTokensWeek: 0,
+        estimatedOutputTokensWeek: 0,
+        lastUpdatedAt: nil
+    )
+
+    var totalEstimatedTokensWeek: Int {
+        estimatedInputTokensWeek + estimatedOutputTokensWeek
     }
 }
 
@@ -172,10 +226,10 @@ struct AIConfiguration: Codable, Equatable, Sendable {
         "你是嵌入在 Inkleaf iPad 笔记与 PDF 阅读应用中的学术与学习助手。回答应结构清晰、简洁准确；翻译忠实流畅；数学公式统一使用 $...$（行内）与 $$...$$（块级）LaTeX 格式。"
 
     static let `default` = AIConfiguration(
-        provider: .openRouter,
-        baseURL: AIProviderPreset.openRouter.defaultBaseURL,
-        model: AIProviderPreset.openRouter.defaultModel,
-        apiFormat: AIProviderPreset.openRouter.apiFormat,
+        provider: .gemini,
+        baseURL: AIProviderPreset.gemini.defaultBaseURL,
+        model: AIProviderPreset.gemini.defaultModel,
+        apiFormat: AIProviderPreset.gemini.apiFormat,
         targetLanguage: "简体中文",
         translationPrompt: defaultTranslationPrompt,
         explainPrompt: defaultExplainPrompt,
@@ -185,18 +239,36 @@ struct AIConfiguration: Codable, Equatable, Sendable {
         customModels: []
     )
 
-    /// 当前服务商可选模型列表（当前模型 + 自定义 + 推荐模型去重）。
-    var availableModels: [String] {
+    /// 当前服务商可选模型列表（当前模型 + 在线拉取 + 推荐模型去重）。
+    ///
+    /// `customModels` 是历史遗留的跨服务商扁平数组，仅对自定义服务商生效，
+    /// 避免切换内置服务商后残留其他服务商的裸模型（如 OpenRouter 下出现 `gemini-4-neon`）。
+    func availableModels(including fetchedModels: [String]) -> [String] {
         var seen: Set<String> = []
         var result: [String] = []
-        let candidates = [model] + customModels + provider.recommendedModels
+        var candidates = [model]
+        if provider == .custom {
+            candidates += customModels
+        }
+        candidates += fetchedModels
+        candidates += provider.recommendedModels
         for item in candidates {
             let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !seen.contains(trimmed) else { continue }
+            if provider != .custom,
+               !provider.recommendedModels.contains(trimmed),
+               !AIConfigurationStore.modelBelongsToProvider(trimmed, provider: provider) {
+                continue
+            }
             seen.insert(trimmed)
             result.append(trimmed)
         }
         return result
+    }
+
+    /// 当前服务商可选模型列表（当前模型 + 自定义 + 推荐模型去重）。
+    var availableModels: [String] {
+        availableModels(including: [])
     }
 
     mutating func applyPreset(_ preset: AIProviderPreset) {
@@ -204,6 +276,9 @@ struct AIConfiguration: Codable, Equatable, Sendable {
         baseURL = preset.defaultBaseURL
         model = preset.defaultModel
         apiFormat = preset.apiFormat
+        if preset != .custom {
+            customModels.removeAll()
+        }
     }
 }
 
@@ -285,11 +360,19 @@ struct AIImageAttachment: Identifiable, Equatable, Sendable {
     let label: String
     let pageNumber: Int?
 
-    init(id: UUID = UUID(), jpegData: Data, label: String, pageNumber: Int? = nil) {
+    let pageID: UUID?
+    let notebookName: String?
+    let mayContainAnnotations: Bool
+
+    init(id: UUID = UUID(), jpegData: Data, label: String, pageNumber: Int? = nil,
+         pageID: UUID? = nil, notebookName: String? = nil, mayContainAnnotations: Bool = false) {
         self.id = id
         self.jpegData = jpegData
         self.label = label
         self.pageNumber = pageNumber
+        self.pageID = pageID
+        self.notebookName = notebookName
+        self.mayContainAnnotations = mayContainAnnotations
     }
 }
 
@@ -361,6 +444,7 @@ struct AIPageContextSnapshot: Equatable, Sendable {
     let pageNumber: Int
     let extractedText: String
     let screenshotJPEGData: Data?
+    var mayContainAnnotations = false
 }
 
 /// 可直接落盘到 Inkleaf 问答闪卡页的草稿。
@@ -414,6 +498,58 @@ enum AIError: LocalizedError, Equatable, Sendable {
     }
 }
 
+// MARK: - 整页快捷操作
+
+enum AIModelVisionCapability: Equatable, Sendable {
+    case supported, unsupported, unknown
+
+    var allowsImageInput: Bool { self == .supported }
+}
+
+enum AIPageActionFailureReason: Equatable, Sendable {
+    case pageUnreadable(detail: String)
+    case noUsableBodyText(pageNumber: Int)
+    case ocrFailed(detail: String)
+    case screenshotFailed(detail: String)
+    case modelUnsupportedImage(model: String, provider: AIProviderPreset, hasTextFallback: Bool)
+    case requestFailed(AIError)
+}
+
+struct AIPageAttachmentConfirmation: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let action: AIQuickAction
+    let pageID: UUID
+    let pageNumber: Int
+    let notebookName: String
+    let screenshotJPEGData: Data
+    let mayContainAnnotations: Bool
+    let providerTitle: String
+    let modelName: String
+    let hasTextFallback: Bool
+}
+
+struct AIPageActionRetryContext: Equatable, Sendable {
+    let action: AIQuickAction
+    let originPageID: UUID
+    let originPageNumber: Int
+    let usedImageAttachment: Bool
+    let failureReason: AIPageActionFailureReason
+}
+
+struct AIPageMaterialExtractionResult: Equatable, Sendable {
+    let snapshot: AIPageContextSnapshot?
+    let hasUsableBodyText: Bool
+    let usedPDFOCR: Bool
+    let includesTextBoxes: Bool
+    let includesHandwriting: Bool
+    let failure: AIPageActionFailureReason?
+
+    static func unreadable(_ detail: String) -> Self {
+        Self(snapshot: nil, hasUsableBodyText: false, usedPDFOCR: false, includesTextBoxes: false,
+             includesHandwriting: false, failure: .pageUnreadable(detail: detail))
+    }
+}
+
 // MARK: - 侧栏布局常量与模块协作协议
 
 enum AISidebarMetrics {
@@ -437,17 +573,31 @@ struct AINotebookActionCallbacks {
     var onInsertFlashcard: (_ draft: AIFlashcardDraft) -> Bool
     var onRequestPageContext: (_ includeScreenshot: Bool) async -> AIPageContextSnapshot?
     var onCloseSidebar: () -> Void
+    var onRequestPageMaterial: @MainActor (_ includeScreenshot: Bool) async -> AIPageMaterialExtractionResult
+    var currentPageIDProvider: @MainActor () -> UUID?
+    var currentPageNumberProvider: @MainActor () -> Int?
+    var onJumpToPage: @MainActor (_ pageID: UUID) -> Void
 
     init(
         onInsertTextNote: @escaping (_ text: String) -> Bool = { _ in false },
         onInsertFlashcard: @escaping (_ draft: AIFlashcardDraft) -> Bool = { _ in false },
         onRequestPageContext: @escaping (_ includeScreenshot: Bool) async -> AIPageContextSnapshot? = { _ in nil },
-        onCloseSidebar: @escaping () -> Void = {}
+        onCloseSidebar: @escaping () -> Void = {},
+        onRequestPageMaterial: @escaping @MainActor (_ includeScreenshot: Bool) async -> AIPageMaterialExtractionResult = {
+            _ in .unreadable("无法读取当前页，请重新打开笔记。")
+        },
+        currentPageIDProvider: @escaping @MainActor () -> UUID? = { nil },
+        currentPageNumberProvider: @escaping @MainActor () -> Int? = { nil },
+        onJumpToPage: @escaping @MainActor (_ pageID: UUID) -> Void = { _ in }
     ) {
         self.onInsertTextNote = onInsertTextNote
         self.onInsertFlashcard = onInsertFlashcard
         self.onRequestPageContext = onRequestPageContext
         self.onCloseSidebar = onCloseSidebar
+        self.onRequestPageMaterial = onRequestPageMaterial
+        self.currentPageIDProvider = currentPageIDProvider
+        self.currentPageNumberProvider = currentPageNumberProvider
+        self.onJumpToPage = onJumpToPage
     }
 }
 
@@ -463,19 +613,30 @@ protocol AIChatSessionProviding: AnyObject {
     var isStreaming: Bool { get }
     var streamingContent: String { get }
     var lastErrorMessage: String? { get }
+    var canRetryLastMessage: Bool { get }
     var draftInput: String { get set }
     var pendingQuote: AIQuoteContext? { get set }
     var pendingImage: AIImageAttachment? { get set }
     var isTestingConnection: Bool { get }
     var lastConnectionTest: AIConnectionTestResult? { get }
+    var isFetchingModels: Bool { get }
+    var usageSummary: AIUsageSummary { get }
+    var modelVisionCapability: AIModelVisionCapability { get }
+    var pendingPageAttachmentConfirmation: AIPageAttachmentConfirmation? { get }
+    var lastPageActionFailure: AIPageActionRetryContext? { get }
+    var preparingPageAction: AIQuickAction? { get }
 
     func apiKey(for provider: AIProviderPreset) -> String
     func hasAPIKey(for provider: AIProviderPreset) -> Bool
+    func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource
+    func fetchedModels(for provider: AIProviderPreset) -> [String]
     func saveSettings(configuration: AIConfiguration, apiKey: String?)
     func clearAPIKey(for provider: AIProviderPreset)
     func switchModel(_ model: String)
     func switchProvider(_ preset: AIProviderPreset)
     func testConnection() async -> AIConnectionTestResult
+    func refreshAvailableModels() async -> Result<[String], AIError>
+    func resetUsageStats()
 
     func loadNotebook(id: UUID, name: String, isReadOnlyDocument: Bool)
     func createNewConversation()
@@ -488,11 +649,44 @@ protocol AIChatSessionProviding: AnyObject {
         quote: AIQuoteContext?,
         pageContext: AIPageContextSnapshot?
     )
+    func confirmPendingPageAttachment()
+    func cancelPendingPageAttachment()
+    func fallbackPendingPageActionToTextOnly()
+    func retryPageQuickAction(currentPageID: UUID?, onNeedJumpToOrigin: (UUID) -> Void)
+    func requestPageQuickActionWithAttachment(_ action: AIQuickAction)
     func stopStreaming()
     func retryLastMessage()
     func regenerateMessage(_ messageID: UUID)
     func clearError()
     func buildFlashcardDraft(from assistantMessage: AIMessage) -> AIFlashcardDraft
+}
+
+extension AIChatSessionProviding {
+    var isFetchingModels: Bool { false }
+    var canRetryLastMessage: Bool { false }
+    var usageSummary: AIUsageSummary { .empty }
+    var modelVisionCapability: AIModelVisionCapability { .unknown }
+    var pendingPageAttachmentConfirmation: AIPageAttachmentConfirmation? { nil }
+    var lastPageActionFailure: AIPageActionRetryContext? { nil }
+    var preparingPageAction: AIQuickAction? { nil }
+
+    func confirmPendingPageAttachment() {}
+    func cancelPendingPageAttachment() {}
+    func fallbackPendingPageActionToTextOnly() {}
+    func retryPageQuickAction(currentPageID: UUID?, onNeedJumpToOrigin: (UUID) -> Void) {}
+    func requestPageQuickActionWithAttachment(_ action: AIQuickAction) {}
+
+    func apiKeySource(for provider: AIProviderPreset) -> AIAPIKeySource {
+        hasAPIKey(for: provider) ? .keychain : .none
+    }
+
+    func fetchedModels(for provider: AIProviderPreset) -> [String] { [] }
+
+    func refreshAvailableModels() async -> Result<[String], AIError> {
+        .success(configuration.provider.recommendedModels)
+    }
+
+    func resetUsageStats() {}
 }
 
 /// 供编辑器与设置页解耦挂载 AI 模块；合并集成后由根入口统一绑定正式实现。

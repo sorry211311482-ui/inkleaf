@@ -116,22 +116,28 @@ struct NotebookDocument: Codable {
     var lastOpenedPageID: UUID?
     /// 加了书签的页面 ID，按添加顺序保存。
     var bookmarks: [UUID]
+    /// 网页导入来源 URL（普通笔记本为 nil）。
+    var sourceURL: URL?
+    /// 网页导入时间（普通笔记本为 nil）。
+    var importedAt: Date?
 
     init(id: UUID, name: String, pages: [Page], lastOpenedPageID: UUID? = nil,
-         bookmarks: [UUID] = []) {
+         bookmarks: [UUID] = [], sourceURL: URL? = nil, importedAt: Date? = nil) {
         self.version = Self.currentVersion
         self.id = id
         self.name = name
         self.pages = pages
         self.lastOpenedPageID = lastOpenedPageID
         self.bookmarks = bookmarks
+        self.sourceURL = sourceURL
+        self.importedAt = importedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, id, name, pages, lastOpenedPageID, bookmarks
+        case version, id, name, pages, lastOpenedPageID, bookmarks, sourceURL, importedAt
     }
 
-    /// 兼容早期没有 lastOpenedPageID / bookmarks 的数据。
+    /// 兼容早期没有 lastOpenedPageID / bookmarks / 网页来源元数据的数据。
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
@@ -140,6 +146,8 @@ struct NotebookDocument: Codable {
         pages = try container.decode([Page].self, forKey: .pages)
         lastOpenedPageID = try container.decodeIfPresent(UUID.self, forKey: .lastOpenedPageID)
         bookmarks = try container.decodeIfPresent([UUID].self, forKey: .bookmarks) ?? []
+        sourceURL = try container.decodeIfPresent(URL.self, forKey: .sourceURL)
+        importedAt = try container.decodeIfPresent(Date.self, forKey: .importedAt)
     }
 }
 
@@ -229,19 +237,31 @@ struct NotebookStore {
         pagesDirectory.appendingPathComponent("\(pageID.uuidString).drawing")
     }
 
-    func loadDrawing(pageID: UUID) -> PKDrawing {
-        let url = drawingURL(pageID: pageID)
-        guard let data = try? Data(contentsOf: url),
-              let drawing = try? PKDrawing(data: data)
-        else {
-            return PKDrawing()
-        }
-        return drawing
+    func hasDrawingFile(pageID: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: drawingURL(pageID: pageID).path)
     }
 
-    func saveDrawing(_ drawing: PKDrawing, pageID: UUID) throws {
+    /// A missing file means a new blank page. I/O and decoding errors must reach editable callers.
+    func readDrawing(pageID: UUID) throws -> (drawing: PKDrawing, byteCount: Int) {
+        let data: Data
+        do {
+            data = try Data(contentsOf: drawingURL(pageID: pageID))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return (PKDrawing(), 0)
+        }
+        return (try PKDrawing(data: data), data.count)
+    }
+
+    func loadDrawing(pageID: UUID) -> PKDrawing {
+        (try? readDrawing(pageID: pageID).drawing) ?? PKDrawing()
+    }
+
+    @discardableResult
+    func saveDrawing(_ drawing: PKDrawing, pageID: UUID) throws -> Int {
         try FileManager.default.createDirectory(at: pagesDirectory, withIntermediateDirectories: true)
-        try drawing.dataRepresentation().write(to: drawingURL(pageID: pageID), options: .atomic)
+        let data = drawing.dataRepresentation()
+        try data.write(to: drawingURL(pageID: pageID), options: .atomic)
+        return data.count
     }
 
     private var assetsDirectory: URL { directory.appendingPathComponent("assets", isDirectory: true) }

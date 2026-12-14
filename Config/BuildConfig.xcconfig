@@ -1,0 +1,3 @@
+// Optional gitignored local secrets for personal Xcode builds.
+// Copy Config/LocalSecrets.xcconfig.example to Config/LocalSecrets.xcconfig.
+#include? "LocalSecrets.xcconfig"

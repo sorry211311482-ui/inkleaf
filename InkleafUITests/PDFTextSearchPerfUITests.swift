@@ -43,12 +43,11 @@ final class PDFTextSearchPerfUITests: XCTestCase {
 
     /// 在 PDF 页面上拖动选字；返回是否出现复制操作条。
     ///
-    /// PDFPageRenderer 与选择层使用同一个 `getDrawingTransform`：当页面比 PDF 原始
-    /// 尺寸大时按原尺寸居中，因此这里按内容边距把 PDF 坐标换算成页面内坐标。
+    /// PDFPageRenderer 与选择层共用满幅等比变换：页面大于 PDF 原始尺寸时同样等比放大铺满。
     @discardableResult
     private func selectPDFText(in app: XCUIApplication, page: XCUIElement) -> Bool {
         let frame = page.frame
-        let scale = min(1, min(frame.width / 595, frame.height / 842))
+        let scale = min(frame.width / 595, frame.height / 842)
         let marginX = (frame.width - 595 * scale) / 2
         let marginY = (frame.height - 842 * scale) / 2
         func coordinate(pdfX: CGFloat, pdfTopY: CGFloat) -> XCUICoordinate {
@@ -193,7 +192,7 @@ final class PDFTextSearchPerfUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.0)
         let page = pdfPage(3, in: app)
         let frame = page.frame
-        let contentScale = min(1, min(frame.width / 595, frame.height / 842))
+        let contentScale = min(frame.width / 595, frame.height / 842)
         let marginX = (frame.width - 595 * contentScale) / 2
         let marginY = (frame.height - 842 * contentScale) / 2
         let highlightRegion = CGRect(

@@ -9,9 +9,11 @@
 ## 快速开始（Mac）
 
 ```bash
-./init.sh          # 生成工程、编译，并在 iPad 模拟器中启动
-./init.sh test     # 运行单元测试和 UI 测试
-./init.sh open     # 用 Xcode 打开；真机运行前在 Signing & Capabilities 里选择你的 Team
+./init.sh              # 生成工程、编译，并在 iPad 模拟器中启动
+./init.sh test         # 运行单元测试和 UI 测试
+./init.sh open         # 用 Xcode 打开；真机运行前在 Signing & Capabilities 里选择你的 Team
+./init.sh index        # 生成/刷新轻量代码库索引（docs/CODEBASE_INDEX.md）
+./init.sh index-check  # 检查索引是否相对当前 Git 代码基线过期
 ```
 
 没装 XcodeGen 时，脚本会通过 Homebrew 自动安装。
@@ -26,6 +28,8 @@
 | `claude-progress.txt` | 每次会话的进度日志与交接说明 |
 | `init.sh` | 一键生成、编译、测试、运行 |
 | `ARCHITECTURE.md` | 架构与数据格式约定 |
+| `AGENTS.md` / `CLAUDE.md` | 新会话与分支 Agent 启动入口（指向代码库索引与刷新命令） |
+| `docs/CODEBASE_INDEX.md` | 轻量代码库索引（模块入口、关键符号实时行号、测试映射与定向命令） |
 
 每次会话只做一个功能，做完就提交。
 

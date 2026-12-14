@@ -23,12 +23,39 @@ import ImageIO
 import AVFoundation
 import UniformTypeIdentifiers
 
+/// 单指手势归属策略：`requiresTwoFingerPan` 为 true 时，`UIScrollView` 只响应双指
+/// 拖动/捏合，把单指留给选区、手柄或画布元素。
+///
+/// 这里是纯函数，方便单元测试覆盖「阅读模式 + `A|`」「画笔模式 + 活跃选区」
+/// 与「普通阅读无选区」等关键组合。
+enum PDFTextPointerPolicy {
+    static func requiresTwoFingerPan(isReadOnlyMode: Bool,
+                                     hasOverlayTool: Bool,
+                                     toolMode: DrawingToolState.Mode,
+                                     hasActivePDFTextSelection: Bool,
+                                     hasTextSelection: Bool = false,
+                                     hasSelectedImage: Bool = false,
+                                     hasMixedSelection: Bool = false) -> Bool {
+        // 活跃的 PDF 文字选区（含起止手柄拖动）始终优先，保证 UIScrollView 绝不抢手势。
+        if hasActivePDFTextSelection { return true }
+        // 顶部页工具（激光笔 / 胶带）需要单指绘制。
+        if hasOverlayTool { return true }
+        // 关键修复：阅读模式下的 `A|`（tool.pdfText）也必须让单指拖动用于选字，
+        // 不能被 `isReadOnlyMode` 提前短路。
+        if toolMode == .pdfText { return true }
+        guard !isReadOnlyMode else { return false }
+        return toolMode == .transform || toolMode == .shape
+            || hasTextSelection || hasSelectedImage || hasMixedSelection
+    }
+}
+
 /// 编辑器：垂直滚动浏览所有页面，顶部工具栏选择工具。
 struct EditorView: View {
     let notebook: Notebook
     private let initialSearchPageID: UUID?
     var onBackToLibrary: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(OpenNotebookTabs.self) private var openTabs
     @Environment(LibraryModel.self) private var library
@@ -46,6 +73,8 @@ struct EditorView: View {
     @State private var findMatches: [FindMatch] = []
     @State private var findIndex = 0
     @State private var findHighlight: FindMatch?
+    @State private var findTask: Task<Void, Never>?
+    @State private var activePDFText: PDFPageTextDocument?
     @State private var searchIndexCoordinator = NotebookSearchIndexCoordinator()
     @State private var paletteRequest = 0
     @State private var penPopoverRequest = 0
@@ -75,6 +104,9 @@ struct EditorView: View {
     @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
     @State private var isReadOnlyMode = false
+    /// 当前是否有活跃的 PDF 文字选区（直接拖选或长按划选）。
+    /// 有选区时单指手势留给选区/手柄，视口滚动改为双指，清除后立即恢复单指滚动。
+    @State private var hasActivePDFTextSelection = false
     @State private var overlayTool: PageOverlayTool?
     @State private var laserStyle: LaserStyle = .trail
     @State private var laserHue: LaserHue = .red
@@ -322,6 +354,8 @@ struct EditorView: View {
                                 }
                             )
                             .frame(width: panelWidth)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .clipped()
                             .transition(.move(edge: .leading))
                         }
 
@@ -350,6 +384,8 @@ struct EditorView: View {
                                 onClose: { closeFind() }
                             )
                             .frame(width: panelWidth)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .clipped()
                             .transition(.move(edge: .leading))
                         }
 
@@ -368,7 +404,8 @@ struct EditorView: View {
                             .background(Color(uiColor: .systemBackground))
                         } else {
                             pagesScrollView
-                                .safeAreaInset(edge: .top, spacing: 0) {
+                                .ignoresSafeArea(.container, edges: .bottom)
+                                .overlay(alignment: .top) {
                                     if !isFocusMode && !isReadOnlyMode { editorToolOptions }
                                 }
                                 .overlay(alignment: .bottom) {
@@ -600,6 +637,7 @@ struct EditorView: View {
             clearPageSelection()
         }
         .onChange(of: tools.mode) { _, mode in
+            hasActivePDFTextSelection = false
             if mode != .lasso { clearPageSelection() }
             if mode != .image { imageSelection = nil }
             if mode != .text {
@@ -608,6 +646,8 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            findTask?.cancel()
+            findTask = nil
             guard !model.loadFailed else { return }
             saveReadingPosition()
             imageDrop = nil
@@ -633,9 +673,15 @@ struct EditorView: View {
             }
             scheduleSearchIndexUpdate(delayNanoseconds: 400_000_000)
         }
-        .onChange(of: model.pages) { _, _ in
+        .onChange(of: model.contentRevision) { _, _ in
             // 笔迹 / 文本框 / PDF 页或页面顺序变化：防抖后增量更新相关页。
             scheduleSearchIndexUpdate(delayNanoseconds: 1_500_000_000)
+        }
+        .onChange(of: settings.scrollDirection) { _, _ in
+            prefetchNeighborPDFPages()
+        }
+        .onChange(of: settings.pageFitMode) { _, _ in
+            prefetchNeighborPDFPages()
         }
         .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
         .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
@@ -681,14 +727,41 @@ struct EditorView: View {
     // MARK: 查找
 
     private func updateFind(preferredPageID: UUID? = nil, navigate: Bool = true) {
-        let previous = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
-        let visiblePageID = scrollPageID ?? model.currentPageID
-        let textMatches = FindIndexer.matches(
-            query: findQuery,
-            pages: model.pages,
-            pdfURL: model.pdfURL(assetID:),
-            pageWidth: currentFindPageWidth
+        findTask?.cancel()
+        findTask = nil
+        let query = findQuery
+        let width = currentFindPageWidth
+        let notebookID = model.notebookID
+        let pages = model.pages
+        let immediate = FindIndexer.matches(
+            query: query, pages: pages, pdfURL: model.pdfURL(assetID:), pageWidth: width
         )
+        applyFindMatches(immediate, preferredPageID: preferredPageID, navigate: navigate)
+        guard showingFind, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              pages.contains(where: { $0.pdfSource != nil }) else { return }
+
+        // 输入、布局变化或关闭搜索时只取消当前读者，不打断同页选区或 AI 共用的 OCR。
+        let needsFirstMatch = navigate && findMatches.isEmpty
+        findTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(220))
+                let matches = try await FindIndexer.resolveMatches(
+                    query: query, pages: pages, pdfURL: model.pdfURL(assetID:), pageWidth: width
+                )
+                guard !Task.isCancelled, showingFind, model.notebookID == notebookID,
+                      findQuery == query, currentFindPageWidth == width else { return }
+                applyFindMatches(matches, preferredPageID: needsFirstMatch ? preferredPageID : nil,
+                                 navigate: needsFirstMatch)
+                findTask = nil
+            } catch {
+                // 查询已取消，保留下一次查询的结果。
+            }
+        }
+    }
+
+    private func applyFindMatches(_ textMatches: [FindMatch], preferredPageID: UUID?, navigate: Bool) {
+        let previous = findMatches.indices.contains(findIndex) ? findMatches[findIndex] : nil
+        let visiblePageID = currentPageID
         let handwriting = findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? []
             : FindIndexer.handwritingMatches(
@@ -745,6 +818,8 @@ struct EditorView: View {
 
     /// 收起搜索边栏时同时清空命中与橙色高亮，避免画布留下旧标记。
     private func closeFind() {
+        findTask?.cancel()
+        findTask = nil
         showingFind = false
         findQuery = ""
         findMatches = []
@@ -767,12 +842,20 @@ struct EditorView: View {
     }
 
     private func renderedWidth(for page: Page) -> CGFloat {
-        guard viewportSize.width > 1 else { return 600 }
+        renderedWidth(for: page, in: viewportSize)
+    }
+
+    private var activeTopFloatingInset: CGFloat {
+        (!isFocusMode && !isReadOnlyMode) ? EditorCanvasMetrics.floatingToolbarInset : 0
+    }
+
+    private func renderedWidth(for page: Page, in size: CGSize) -> CGFloat {
+        guard size.width > 1 else { return 600 }
         switch settings.scrollDirection {
         case .vertical:
-            return max(1, viewportSize.width - 40)
+            return max(1, size.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
         case .horizontal:
-            return horizontalPageWidth(for: page, in: viewportSize)
+            return horizontalPageWidth(for: page, in: size)
         }
     }
 
@@ -838,6 +921,14 @@ struct EditorView: View {
         return index + 1
     }
 
+    // MARK: - #157 sourceURL Wiring Hook
+    private var resolvedSourceURL: URL? {
+        if let sourceURL = model.document.sourceURL ?? notebook.sourceURL {
+            return sourceURL
+        }
+        return WebImportSourceURLHook.testSourceURLOverride()
+    }
+
     @ViewBuilder
     private var moreMenuContent: some View {
         if let pageID = currentMorePageID, let index = model.index(of: pageID) {
@@ -847,6 +938,12 @@ struct EditorView: View {
                 pageNumber: index + 1,
                 pageCount: model.pages.count,
                 settings: settings,
+                sourceURL: resolvedSourceURL,
+                onOpenSourceURL: { url in
+                    closeMoreMenuThen {
+                        openURL(url)
+                    }
+                },
                 onToggleBookmark: { model.toggleBookmark(pageID) },
                 onDuplicatePage: {
                     guard !isReadOnlyMode else { return }
@@ -868,6 +965,20 @@ struct EditorView: View {
                     }
                 },
                 onScrollDirectionChange: { settings.scrollDirection = $0 },
+                onPageFitModeChange: {
+                    settings.pageFitMode = $0
+                    resetCurrentZoom()
+                },
+                onResetZoom: {
+                    showingMoreMenu = false
+                    resetCurrentZoom()
+                },
+                onFocus: {
+                    closeMoreMenuThen {
+                        closeFind()
+                        withAnimation { isFocusMode = true }
+                    }
+                },
                 onOpenSettings: {
                     closeMoreMenuThen { showingSettings = true }
                 },
@@ -1087,10 +1198,12 @@ struct EditorView: View {
     private func selectOverlayTool(_ tool: PageOverlayTool?) {
         guard tool != overlayTool else { return }
         clearEditingIntermediates()
+        hasActivePDFTextSelection = false
         overlayTool = tool
     }
 
     private func toggleReadOnlyMode() {
+        hasActivePDFTextSelection = false
         if !isReadOnlyMode {
             clearEditingIntermediates()
             selectOverlayTool(nil)
@@ -1140,45 +1253,50 @@ struct EditorView: View {
     private func aiSidebarDocked(width: CGFloat) -> some View {
         HStack(spacing: 0) {
             aiSidebarResizeHandle
+                .zIndex(1)
             aiSidebarContent
                 .frame(width: width)
+                .clipped()
         }
         .frame(maxHeight: .infinity)
-        .background(Color(uiColor: .systemBackground))
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(.black.opacity(0.16))
-                .frame(width: 0.5)
-                .allowsHitTesting(false)
-        }
+        .background(
+            Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.094, green: 0.102, blue: 0.118, alpha: 1)
+                    : UIColor(red: 0.976, green: 0.978, blue: 0.984, alpha: 1)
+            })
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("editor.aiSidebar.docked")
     }
 
     @MainActor
     private var aiSidebarResizeHandle: some View {
-        Rectangle()
-            .fill(Color.primary.opacity(0.06))
-            .frame(width: 8)
-            .overlay {
-                Capsule()
-                    .fill(Color.primary.opacity(0.22))
-                    .frame(width: 2, height: 34)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        if aiResizeStartWidth == nil { aiResizeStartWidth = clampedAISidebarWidth }
-                        let proposed = (aiResizeStartWidth ?? clampedAISidebarWidth) - value.translation.width
-                        storedAISidebarWidth = Double(
-                            min(max(proposed, AISidebarMetrics.minWidth), AISidebarMetrics.maxWidth)
-                        )
-                    }
-                    .onEnded { _ in aiResizeStartWidth = nil }
-            )
-            .accessibilityLabel("调整 AI 侧边栏宽度")
-            .accessibilityIdentifier("editor.aiSidebar.resizeHandle")
+        ZStack(alignment: .leading) {
+            Color.clear
+            Rectangle()
+                .fill(Color.primary.opacity(0.10))
+                .frame(width: 0.5)
+            Capsule()
+                .fill(Color.primary.opacity(0.16))
+                .frame(width: 2, height: 24)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(width: 8)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { value in
+                    if aiResizeStartWidth == nil { aiResizeStartWidth = clampedAISidebarWidth }
+                    let proposed = (aiResizeStartWidth ?? clampedAISidebarWidth) - value.translation.width
+                    storedAISidebarWidth = Double(
+                        min(max(proposed, AISidebarMetrics.minWidth), AISidebarMetrics.maxWidth)
+                    )
+                }
+                .onEnded { _ in aiResizeStartWidth = nil }
+        )
+        .accessibilityLabel("调整 AI 侧边栏宽度")
+        .accessibilityIdentifier("editor.aiSidebar.resizeHandle")
     }
 
     @MainActor
@@ -1196,6 +1314,7 @@ struct EditorView: View {
 
             aiSidebarContent
                 .frame(width: min(width, max(1, containerWidth - 24)))
+                .clipped()
                 .frame(maxHeight: .infinity)
                 .background(Color(uiColor: .systemBackground))
                 .overlay(alignment: .leading) {
@@ -1232,6 +1351,18 @@ struct EditorView: View {
             },
             onCloseSidebar: {
                 withAnimation(.easeInOut(duration: 0.22)) { showingAISidebar = false }
+            },
+            onRequestPageMaterial: { includeScreenshot in
+                await requestAIPageMaterial(includeScreenshot: includeScreenshot)
+            },
+            currentPageIDProvider: { currentPageID },
+            currentPageNumberProvider: { currentPageID.flatMap(model.index(of:)).map { $0 + 1 } },
+            onJumpToPage: { pageID in
+                guard model.index(of: pageID) != nil else {
+                    showAIToast("原页面已移除")
+                    return
+                }
+                withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
             }
         )
     }
@@ -1285,10 +1416,17 @@ struct EditorView: View {
 
     @MainActor
     private func requestAIPageContext(includeScreenshot: Bool) async -> AIPageContextSnapshot? {
-        guard let pageID = currentPageID, let page = currentPage else { return nil }
+        await requestAIPageMaterial(includeScreenshot: includeScreenshot).snapshot
+    }
+
+    @MainActor
+    private func requestAIPageMaterial(includeScreenshot: Bool) async -> AIPageMaterialExtractionResult {
+        guard let pageID = currentPageID, let page = currentPage else {
+            return .unreadable("当前页不存在，请重新选择页面。")
+        }
         let width = renderedWidth(for: page)
         let pageSize = CGSize(width: width, height: page.height(forWidth: width))
-        return await AINotebookBridge.extractPageContext(
+        return await AINotebookBridge.extractPageMaterial(
             model: model,
             pageID: pageID,
             notebookName: notebook.name,
@@ -1332,49 +1470,63 @@ struct EditorView: View {
 
     @ViewBuilder
     private var editorToolOptions: some View {
-        switch overlayTool {
-        case .laser:
-            PageToolCapsules(controller: controller) {
-                LaserToolOptions(style: $laserStyle, hue: $laserHue)
-            }
-        case .tape:
-            PageToolCapsules(controller: controller) {
-                TapeToolOptions(thickness: $tapeThickness, hue: $tapeHue)
-            }
-        case nil:
-            if showsTextPreset {
+        Group {
+            switch overlayTool {
+            case .laser:
                 PageToolCapsules(controller: controller) {
-                    TextPresetBarView(preset: Binding(
-                        get: { textPreset },
-                        set: { if let data = try? JSONEncoder().encode($0) { storedTextPreset = data } }
-                    ), paper: currentPage?.paperFormat.color ?? .white)
+                    LaserToolOptions(style: $laserStyle, hue: $laserHue)
                 }
-            } else {
-                FloatingToolBar(
-                    tools: tools, controller: controller, settings: settings,
-                    showPaletteRequest: paletteRequest,
-                    showPenPopoverRequest: penPopoverRequest,
-                    onShapeFill: canFillSelection ? fillSelectedShapes : nil,
-                    onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
-                    onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
-                    textFormatting: textDraft == nil ? nil : textFormatting,
-                    onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
-                    onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
-                    onInsertPhoto: choosePhoto,
-                    onInsertCamera: chooseCamera,
-                    onClearPage: clearCurrentPageInk
-                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case .tape:
+                PageToolCapsules(controller: controller) {
+                    TapeToolOptions(thickness: $tapeThickness, hue: $tapeHue)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case nil:
+                if showsTextPreset {
+                    PageToolCapsules(controller: controller) {
+                        TextPresetBarView(preset: Binding(
+                            get: { textPreset },
+                            set: { if let data = try? JSONEncoder().encode($0) { storedTextPreset = data } }
+                        ), paper: currentPage?.paperFormat.color ?? .white)
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
+                    FloatingToolBar(
+                        tools: tools, controller: controller, settings: settings,
+                        showPaletteRequest: paletteRequest,
+                        showPenPopoverRequest: penPopoverRequest,
+                        onShapeFill: canFillSelection ? fillSelectedShapes : nil,
+                        onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
+                        onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                        textFormatting: textDraft == nil ? nil : textFormatting,
+                        onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
+                        onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
+                        onInsertPhoto: choosePhoto,
+                        onInsertCamera: chooseCamera,
+                        onClearPage: clearCurrentPageInk,
+                        onOpenAIWritingAssist: { openAISidebar() }
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
             }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: tools.mode)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: overlayTool)
     }
 
     /// 单指手势用于画布元素（如套索选区拖拽、几何形状、胶带、激光笔、PDF 选字、已选中文本/图片）时，
     /// 页面平移改为要求双指，同时始终保留双指捏合缩放与双指滚动（对齐 GoodNotes 全工具模式体验）。
     private var singleFingerOverlayActive: Bool {
-        guard !isReadOnlyMode else { return false }
-        return overlayTool != nil || tools.mode == .transform || tools.mode == .shape
-            || tools.mode == .pdfText || textSelection != nil
-            || selectedImage != nil || activeMixedSelection != nil
+        PDFTextPointerPolicy.requiresTwoFingerPan(
+            isReadOnlyMode: isReadOnlyMode,
+            hasOverlayTool: overlayTool != nil,
+            toolMode: tools.mode,
+            hasActivePDFTextSelection: hasActivePDFTextSelection,
+            hasTextSelection: textSelection != nil,
+            hasSelectedImage: selectedImage != nil,
+            hasMixedSelection: activeMixedSelection != nil
+        )
     }
 
     private func lastHorizontalPaperSize(in size: CGSize) -> CGSize? {
@@ -1391,12 +1543,14 @@ struct EditorView: View {
         frames.reserveCapacity(model.pages.count)
         switch settings.scrollDirection {
         case .vertical:
-            let paperWidth = max(1, size.width - 40)
-            var y: CGFloat = 16
+            let paperWidth = max(1, size.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
+            var y: CGFloat = activeTopFloatingInset > 0
+                ? activeTopFloatingInset
+                : EditorCanvasMetrics.verticalOuterPadding
             for page in model.pages {
                 let height = page.height(forWidth: paperWidth)
                 frames[page.id] = CGRect(x: 0, y: y, width: size.width, height: height)
-                y += height + 18
+                y += height + EditorCanvasMetrics.verticalPageSpacing
             }
         case .horizontal:
             for (index, page) in model.pages.enumerated() {
@@ -1437,10 +1591,18 @@ struct EditorView: View {
             .onAppear { updateViewportSize(geometry.size) }
             .onChange(of: geometry.size) { _, size in updateViewportSize(size) }
         }
+        .task(id: activePDFTextKey) {
+            await resolveActivePDFText()
+        }
+        .onChange(of: currentFindPageWidth) { _, _ in
+            if showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
+        }
         .onChange(of: scrollPageID) { _, pageID in
+            hasActivePDFTextSelection = false
             if let pageID { model.setCurrentPage(pageID) }
             if pageID != restoreRequest?.position.pageID { restoreRequest = nil }
             model.pinActivePages(activePageIDs)
+            prefetchNeighborPDFPages(around: pageID)
             if pageID != shapeSelection?.pageID { shapeSelection = nil }
             if pageID != mixedSelection?.pageID { mixedSelection = nil }
             if pageID != textSelection?.pageID { textSelection = nil }
@@ -1448,20 +1610,52 @@ struct EditorView: View {
         }
     }
 
-    /// 记录视口尺寸；从书架带着搜索词进入时，等布局完成后再按准确页宽重算高亮。
+    /// 记录视口尺寸；从书架带着搜索词进入时，等布局完成后再按准确页宽重算高亮，并预渲染邻近 PDF 页。
     private func updateViewportSize(_ size: CGSize) {
         guard size.width > 1, size.height > 1, size != viewportSize else { return }
         viewportSize = size
-        if showingFind, !findQuery.isEmpty { updateFind(navigate: false) }
+        prefetchNeighborPDFPages(in: size)
+    }
+
+    /// 后台预渲染当前页及 ±2 邻页的屏幕适配高清位图，保证滑动切页直接命中内存缓存。
+    private func prefetchNeighborPDFPages(around pageID: UUID? = nil, in size: CGSize? = nil) {
+        let targetSize = size ?? viewportSize
+        guard targetSize.width > 1, targetSize.height > 1, !model.pages.isEmpty else { return }
+        let centerIndex = (pageID ?? scrollPageID ?? model.currentPageID).flatMap(model.index(of:)) ?? 0
+        let displayScale = UIScreen.main.scale
+        let offsets = [0, 1, -1, 2, -2]
+        var requests: [PDFPageRenderRequest] = []
+        requests.reserveCapacity(offsets.count)
+        for offset in offsets {
+            let idx = centerIndex + offset
+            guard model.pages.indices.contains(idx) else { continue }
+            let page = model.pages[idx]
+            guard let source = page.pdfSource else { continue }
+            let width = renderedWidth(for: page, in: targetSize)
+            let pageSize = CGSize(width: width, height: page.height(forWidth: width))
+            requests.append(PDFPageRenderRequest(
+                url: model.pdfURL(assetID: source.assetID),
+                pageIndex: source.pageIndex,
+                size: pageSize,
+                scale: displayScale,
+                extraRotation: page.rotationDegrees
+            ))
+        }
+        guard !requests.isEmpty else { return }
+        PDFDocumentCache.shared.prefetchPages(requests)
     }
 
     @ViewBuilder
     private func pagesContent(in size: CGSize) -> some View {
         switch settings.scrollDirection {
         case .vertical:
-            LazyVStack(spacing: 18) {
+            let verticalWidth = max(1, size.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
+            let topPad = activeTopFloatingInset > 0
+                ? activeTopFloatingInset
+                : EditorCanvasMetrics.verticalOuterPadding
+            LazyVStack(spacing: EditorCanvasMetrics.verticalPageSpacing) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
-                    pageView(page: page, index: index, width: max(1, size.width - 40))
+                    pageView(page: page, index: index, width: verticalWidth)
                         .reportEditorPageFrame(page.id)
                 }
 
@@ -1474,13 +1668,15 @@ struct EditorView: View {
                             .padding(.vertical, 22)
                             .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, EditorCanvasMetrics.verticalHorizontalMargin)
                     .accessibilityIdentifier("editor.addPageInline")
                 }
             }
-            .padding(.vertical, 16)
+            .padding(.top, topPad)
+            .padding(.bottom, EditorCanvasMetrics.verticalOuterPadding)
         case .horizontal:
             let activePageID = scrollPageID ?? model.currentPageID
+            let floatingInset = activeTopFloatingInset
             LazyHStack(spacing: 0) {
                 ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
                     let isBoard = page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard
@@ -1491,14 +1687,16 @@ struct EditorView: View {
                         isCurrentPage: activePageID == page.id,
                         paperSize: paperSize,
                         isWhiteboard: isBoard,
+                        topFloatingInset: floatingInset,
                         requiresTwoFingerPan: singleFingerOverlayActive,
                         fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                         canvasViewport: canvasViewport,
                         positionBridge: positionBridge,
                         restoreRequest: restoreRequest?.position.pageID == page.id ? restoreRequest : nil,
                         onRestoreCompleted: completeRestoreRequest,
+                        pagingZoom: zoom,
                         onZoomChanged: { scale in
-                            if (scrollPageID ?? model.currentPageID) == page.id {
+                            if (scrollPageID ?? model.currentPageID) == page.id, zoom != scale {
                                 zoom = scale
                             }
                         }
@@ -1512,15 +1710,40 @@ struct EditorView: View {
         }
     }
 
-    /// 横向翻页时按宽高比把整页放进槽位，四周留出边距；无限白板提供宽幅自由二维画布。
-    private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
-        if page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard {
+    /// 横向翻页页面宽度计算：
+    /// - `fitWidth`（默认）：铺满 iPad 视口宽度（左右仅留 6pt GoodNotes 级窄边框），消除竖屏与横屏下文献四周的大片空边；
+    /// - `fitPage`：整页缩放至完全可见（四边仅留 4pt 窄边框），方便一屏总览；
+    /// - 无限白板继续提供宽幅自由二维画布。
+    static func horizontalPageWidth(
+        for page: Page,
+        in size: CGSize,
+        isWhiteboard: Bool = false,
+        fitMode: PageFitMode = .fitWidth,
+        topFloatingInset: CGFloat = 0
+    ) -> CGFloat {
+        if isWhiteboard || page.paperFormat.size == .whiteboard {
             return max(2200, size.width * 2.2)
         }
-        let maximumWidth = max(1, size.width - 40)
-        let maximumHeight = max(1, size.height - 40)
-        let aspectRatio = page.effectiveAspectRatio
-        return max(1, min(maximumWidth, maximumHeight * aspectRatio))
+        switch fitMode {
+        case .fitWidth:
+            return max(1, size.width - EditorCanvasMetrics.horizontalFitWidthMargin * 2)
+        case .fitPage:
+            let margin = EditorCanvasMetrics.horizontalFitPageMargin * 2
+            let maximumWidth = max(1, size.width - margin)
+            let maximumHeight = max(1, size.height - max(0, topFloatingInset) - margin)
+            let aspectRatio = page.effectiveAspectRatio
+            return max(1, min(maximumWidth, maximumHeight * aspectRatio))
+        }
+    }
+
+    private func horizontalPageWidth(for page: Page, in size: CGSize) -> CGFloat {
+        Self.horizontalPageWidth(
+            for: page,
+            in: size,
+            isWhiteboard: page.paperFormat.size == .whiteboard || notebook.kind == .whiteboard,
+            fitMode: settings.pageFitMode,
+            topFloatingInset: activeTopFloatingInset
+        )
     }
 
     private var currentPageIndex: Int {
@@ -1610,6 +1833,18 @@ struct EditorView: View {
             if case .text = $0 { return true }
             return false
         }
+        // 活跃页的 PDF 内链只提取一次：命中 LRU 缓存，既用于链接覆盖层，也让长按划词组避开链接矩形。
+        let pdfLinks: [PDFLinkTarget] = {
+            guard isActive, page.pdfSource != nil else { return [] }
+            return PDFLinkExtractor.links(
+                for: page,
+                in: model.pages,
+                pageSize: pageSize,
+                extraRotation: page.rotationDegrees,
+                mappingRevision: (notebookID: model.notebookID, revision: model.structureRevision),
+                pdfURL: { model.pdfURL(assetID: $0) }
+            )
+        }()
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(page.paperFormat.color.surface)
@@ -1622,10 +1857,11 @@ struct EditorView: View {
             if let source = page.pdfSource {
                 let pdfURL = model.pdfURL(assetID: source.assetID)
                 if isActive {
-                    // 活跃页：CATiledLayer 矢量背景；缩放到 400% 时按新倍率重绘。
+                    // 活跃页：100% 命中高清位图底图零闪白，放大 >1.05x 时叠加 CATiledLayer 矢量瓦片。
                     PDFPageView(url: pdfURL, pageIndex: source.pageIndex, zoom: renderingZoom,
                                 reportOpenTiming: isActive && source.pageIndex == 0,
-                                extraRotation: page.rotationDegrees)
+                                extraRotation: page.rotationDegrees,
+                                pageSize: pageSize)
                         .frame(width: pageSize.width, height: pageSize.height)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .accessibilityIdentifier("editor.pdf.page.\(index + 1)")
@@ -1684,9 +1920,6 @@ struct EditorView: View {
                     controller: controller,
                     onPencilTap: handlePencilTap,
                     onPencilSqueeze: { point in handlePencilSqueeze(at: point) },
-                    hoverPreviewWidth: tools.mode == .eraser
-                        ? tools.eraserWidth
-                        : tools.settings(for: tools.kind).width,
                     onRecognizedShape: tools.mode == .ink ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
@@ -1696,39 +1929,33 @@ struct EditorView: View {
                     } : nil,
                     highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
                     eraserWidth: tools.eraserWidth,
-                    activeStrokeStyle: (tools.mode == .ink && (tools.kind == .ballpoint || tools.kind == .pen))
+                    activeStrokeStyle: (tools.mode == .ink && tools.kind.isWritingFamily)
                         ? settings.penStyleSlots[min(max(0, settings.activePenWidthSlot), settings.penStyleSlots.count - 1)]
-                        : .solid
+                        : .solid,
+                    penParameters: tools.penParameters(for: tools.kind)
                 ) { drawing in
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .allowsHitTesting(isEditingCanvas)
-                .onAppear { model.ensureDrawingLoaded(page.id) }
+                // `A|` 划词模式下关闭画布命中测试，避免 PKCanvasView 拦截或干扰
+                // Apple Pencil / 手指在 PDF 文字上的划选；其余编辑模式保持原行为。
+                .allowsHitTesting(isEditingCanvas && tools.mode != .pdfText)
+                .onAppear { model.ensureDrawingLoadedAsync(page.id) }
                 .onDisappear {
-                    model.capturePreview(for: page.id, pageSize: pageSize)
+                    model.capturePreviewAsync(for: page.id, pageSize: pageSize)
                 }
 
                 // PDF 自带的内部 / 外部链接覆盖在页面之上；空白区域不参与命中，
                 // 因此不影响书写与滚动。
-                if page.pdfSource != nil {
-                    let links = PDFLinkExtractor.links(
-                        for: page,
-                        in: model.pages,
+                if !pdfLinks.isEmpty {
+                    PDFLinkOverlayView(
+                        links: pdfLinks,
                         pageSize: pageSize,
-                        extraRotation: page.rotationDegrees,
-                        pdfURL: { model.pdfURL(assetID: $0) }
+                        isEnabled: pdfLinkClicksEnabled,
+                        onJumpToPage: { target in
+                            performPDFJump(to: target)
+                        }
                     )
-                    if !links.isEmpty {
-                        PDFLinkOverlayView(
-                            links: links,
-                            pageSize: pageSize,
-                            isEnabled: pdfLinkClicksEnabled,
-                            onJumpToPage: { target in
-                                performPDFJump(to: target)
-                            }
-                        )
-                    }
                 }
             }
 
@@ -1755,17 +1982,9 @@ struct EditorView: View {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
 
-            // 阅读模式下也允许用户主动开启 PDF 划词；是否落笔仍由 isEditingCanvas 控制。
-            if isActive, tools.mode == .pdfText, overlayTool == nil, let source = page.pdfSource,
-               let pdfPage = PDFDocumentCache.shared.page(
-                   at: model.pdfURL(assetID: source.assetID),
-                   index: source.pageIndex
-               ) {
-                PDFTextSelectionView(page: pdfPage, pageSize: pageSize,
-                                     extraRotation: page.rotationDegrees,
-                                     onAIAction: handlePDFTextAIAction)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
+            // `A|` 模式：直接拖选；画笔/阅读模式：常驻手指长按划选（Pencil 书写与翻页滚动零干扰）。
+            pdfTextSelectionLayer(on: page, isActive: isActive, pageSize: pageSize,
+                                  renderingZoom: renderingZoom, pdfLinks: pdfLinks)
 
             if let findHighlight, findHighlight.kind == .precise,
                findHighlight.pageID == page.id,
@@ -1804,6 +2023,76 @@ struct EditorView: View {
             return receiveImageDrop(providers, on: page.id, at: location, pageBounds: bounds)
         }
         .frame(maxWidth: settings.scrollDirection == .vertical ? .infinity : nil)
+    }
+
+    private var activePDFTextKey: PDFPageTextCacheKey? {
+        guard let source = currentPage?.pdfSource else { return nil }
+        return PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID), pageIndex: source.pageIndex)
+    }
+
+    /// SwiftUI 在翻页、更换笔记本和关闭时取消旧任务。只有当前页主动解析，邻页仅使用缓存。
+    @MainActor
+    private func resolveActivePDFText() async {
+        let provider = PDFPageOCRService.shared
+        let key = activePDFTextKey
+        activePDFText = key.flatMap { provider.cachedDocument(for: $0.fingerprint.url, pageIndex: $0.pageIndex) }
+        guard let key, activePDFText == nil else { return }
+        guard let resolved = try? await provider.resolveDocument(for: key.fingerprint.url, pageIndex: key.pageIndex),
+              !Task.isCancelled, activePDFTextKey == key, resolved.cacheKey == key else { return }
+        activePDFText = resolved
+    }
+
+    /// PDF 文字选择层：`A|` 模式直接拖选；画笔/阅读模式常驻手指长按划选。
+    @ViewBuilder
+    private func pdfTextSelectionLayer(on page: Page, isActive: Bool, pageSize: CGSize,
+                                       renderingZoom: CGFloat,
+                                       pdfLinks: [PDFLinkTarget]) -> some View {
+        if isActive, overlayTool == nil, let source = page.pdfSource,
+           let pdfPage = PDFDocumentCache.shared.page(
+               at: model.pdfURL(assetID: source.assetID),
+               index: source.pageIndex
+           ) {
+            let visibleRegion = canvasViewport.visibleRegion(for: page.id)
+            let url = model.pdfURL(assetID: source.assetID)
+            let key = PDFPageOCRService.cacheKey(for: url, pageIndex: source.pageIndex)
+            let document = activePDFText?.cacheKey == key ? activePDFText
+                : PDFPageOCRService.shared.cachedDocument(for: url, pageIndex: source.pageIndex)
+            let direct = tools.mode == .pdfText
+            if direct || pdfPassiveTextSelectionEnabled(on: page) {
+                PDFTextSelectionView(
+                    page: pdfPage,
+                    pageSize: pageSize,
+                    extraRotation: page.rotationDegrees,
+                    interactionMode: direct ? .directDrag : .longPressToSelect,
+                    viewportZoom: renderingZoom,
+                    visibleRegion: visibleRegion,
+                    interactiveExclusionRects: direct ? [] : pdfLinks.map(\.rect),
+                    onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
+                    onAIAction: handlePDFTextAIAction,
+                    pageTextDocument: document,
+                    selectionEngine: DefaultPDFUnifiedSelectionEngine()
+                )
+                .id(key)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+
+    /// 画笔 / 阅读模式下是否启用「手指长按划选」：Pencil 落笔、链接单击与单指翻页都不受影响。
+    private func pdfPassiveTextSelectionEnabled(on page: Page) -> Bool {
+        guard overlayTool == nil, page.pdfSource != nil else { return false }
+        guard tools.mode != .pdfText else { return false }
+        guard isReadOnlyMode || tools.mode == .ink else { return false }
+        // 文本框编辑、套索、图片选区进行中时不抢手势。
+        if textDraft != nil || textSelection != nil || mixedSelection != nil
+            || imageSelection != nil || selectedImage != nil {
+            return false
+        }
+        // 开启手指绘图时，单指属于画布；仅阅读模式（画布不落笔）仍可长按划选。
+        if isEditingCanvas && settings.fingerDrawingEnabled {
+            return false
+        }
+        return true
     }
 
     private func pageOverlay(on page: Page, elements: [PageElement], isActive: Bool) -> some View {
@@ -2307,23 +2596,30 @@ struct EditorView: View {
 
     private func performPDFJump(to targetPageID: UUID) {
         guard model.index(of: targetPageID) != nil else { return }
-        let verticalSamePageWillScroll = positionBridge.verticalTopJumpWillMove(
+        let origin = captureCurrentReadingPosition()
+        let samePageWillScroll = positionBridge.pageStartJumpWillMove(
             scrollDirection: settings.scrollDirection,
             to: targetPageID
         )
-        if let origin = captureCurrentReadingPosition(),
+        if let origin,
            PDFJumpHistory.shouldRecordOrigin(
                origin,
                targetPageID: targetPageID,
-               verticalSamePageWillScroll: verticalSamePageWillScroll
+               samePageWillScroll: samePageWillScroll
            ) {
             openTabs.pushJumpOrigin(origin, for: notebook.id)
         }
         scrollPageID = targetPageID
         restoreRequest = ViewportRestoreRequest(
-            position: NotebookReadingPosition(pageID: targetPageID),
-            alignTopInVertical: true
+            position: NotebookReadingPosition(pageID: targetPageID, zoomScale: origin?.zoomScale ?? zoom,
+                                              minimum: NotebookReadingPosition.absoluteMinimumZoom),
+            alignToPageStart: true
         )
+    }
+
+    private func resetCurrentZoom() {
+        guard let pageID = currentPageID else { return }
+        restoreRequest = ViewportRestoreRequest(position: NotebookReadingPosition(pageID: pageID), alignToPageStart: true)
     }
 
     private func jumpBackFromPDF() {
@@ -2700,11 +2996,16 @@ struct ToolBar: View {
 struct ColorPalette: View {
     let selected: Color
     var recentColors: [RecentInkColor] = []
+    var embedded: Bool = false
     let onPick: (Color) -> Void
+
+    private var gridColumns: [GridItem] {
+        Array(repeating: GridItem(embedded ? .flexible() : .fixed(34), spacing: 10), count: 6)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 6), spacing: 10) {
+            LazyVGrid(columns: gridColumns, spacing: 10) {
                 ForEach(InkPalette.presets, id: \.name) { preset in
                     Button {
                         onPick(preset.color)
@@ -2712,7 +3013,7 @@ struct ColorPalette: View {
                         Circle()
                             .fill(preset.color)
                             .frame(width: 30, height: 30)
-                            .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                            .overlay(Circle().strokeBorder(.secondary.opacity(0.45), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(preset.name)
@@ -2724,7 +3025,7 @@ struct ColorPalette: View {
                 Text("最近使用")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 6), spacing: 10) {
+                LazyVGrid(columns: gridColumns, spacing: 10) {
                     ForEach(recentColors) { entry in
                         Button {
                             onPick(entry.color)
@@ -2732,7 +3033,7 @@ struct ColorPalette: View {
                             Circle()
                                 .fill(entry.color)
                                 .frame(width: 30, height: 30)
-                                .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                                .overlay(Circle().strokeBorder(.secondary.opacity(0.45), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("color.recent.\(entry.id.uuidString)")
@@ -2746,8 +3047,8 @@ struct ColorPalette: View {
             ), supportsOpacity: false)
                 .accessibilityIdentifier("color.custom")
         }
-        .padding(18)
-        .frame(width: 300)
+        .padding(embedded ? 0 : 18)
+        .frame(width: embedded ? nil : 300)
     }
 }
 
@@ -2819,6 +3120,14 @@ struct WritingSettingsSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.scrollDirection")
+
+                    Picker("横向页面适配", selection: $settings.pageFitMode) {
+                        ForEach(PageFitMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.pageFitMode")
                 }
             }
             .navigationTitle("书写设置")

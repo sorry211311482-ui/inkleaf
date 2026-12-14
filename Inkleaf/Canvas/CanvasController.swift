@@ -111,6 +111,23 @@ enum ScrollDirection: String, CaseIterable, Identifiable {
     }
 }
 
+/// 横向翻页模式下的页面铺排方式：
+/// - `fitWidth`：铺满视口宽度（仅留 GoodNotes 级窄边框），纸张更高时页内纵向顺滑滚动、左右滑动翻页；
+/// - `fitPage`：整页缩放至完全可见，适合一屏总览。
+enum PageFitMode: String, CaseIterable, Identifiable {
+    case fitWidth
+    case fitPage
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fitWidth: return "适应宽度"
+        case .fitPage: return "适应整页"
+        }
+    }
+}
+
 /// 最近使用的自定义颜色。
 struct RecentInkColor: Codable, Identifiable, Equatable {
     let id: UUID
@@ -191,9 +208,9 @@ enum EraserSize: String, CaseIterable, Identifiable {
 
     var width: CGFloat {
         switch self {
-        case .small: return 12
-        case .medium: return 20
-        case .large: return 36
+        case .small: return 16
+        case .medium: return 36
+        case .large: return 72
         }
     }
 }
@@ -208,6 +225,7 @@ final class AppSettings {
         static let pencilDoubleTap = "settings.pencilDoubleTap"
         static let pencilSqueeze = "settings.pencilSqueeze"
         static let scrollDirection = "settings.scrollDirection"
+        static let pageFitMode = "settings.pageFitMode"
         static let favoritePens = "settings.favoritePens"
         static let appearance = "settings.appearance"
         static let eraserSize = "settings.eraserSize"
@@ -241,6 +259,11 @@ final class AppSettings {
         didSet { defaults.set(scrollDirection.rawValue, forKey: Key.scrollDirection) }
     }
 
+    /// 横向翻页时的页面铺排方式（默认适应宽度，最大化 iPad 文献阅读与书写视野）。
+    var pageFitMode: PageFitMode {
+        didSet { defaults.set(pageFitMode.rawValue, forKey: Key.pageFitMode) }
+    }
+
     /// 橡皮擦大小。
     var eraserSize: EraserSize {
         didSet { defaults.set(eraserSize.rawValue, forKey: Key.eraserSize) }
@@ -263,6 +286,15 @@ final class AppSettings {
         ("荧光蓝", Color(red: 110/255, green: 200/255, blue: 1)),
         ("荧光橙", Color(red: 1, green: 180/255, blue: 84/255))
     ]
+
+    /// 标准型铅笔默认五色：深黑、炭灰、浅灰、暖黄、石青。
+    static let pencilPalette: [(String, Color)] = [
+        ("深黑", Color(white: 0.12)),
+        ("炭灰", Color(white: 0.34)),
+        ("浅灰", Color(white: 0.62)),
+        ("暖黄", Color(red: 0.98, green: 0.82, blue: 0.36)),
+        ("石青", Color(red: 0.34, green: 0.55, blue: 0.62))
+    ]
     var penWidthSlots: [CGFloat] {
         didSet { saveSlots(penWidthSlots, key: "penWidthSlots") }
     }
@@ -279,6 +311,43 @@ final class AppSettings {
     var markerColorSlots: [RecentInkColor] {
         didSet { saveSlots(markerColorSlots, key: "markerColorSlots") }
     }
+    /// 标准型铅笔独立的三档粗细槽位，与书写笔族 / 荧光笔完全隔离。
+    var pencilWidthSlots: [CGFloat] {
+        didSet { saveSlots(pencilWidthSlots, key: "pencilWidthSlots") }
+    }
+    /// 标准型铅笔独立的五色预设槽位（深黑、炭灰、浅灰、暖黄、石青）。
+    var pencilColorSlots: [RecentInkColor] {
+        didSet { saveSlots(pencilColorSlots, key: "pencilColorSlots") }
+    }
+    /// 圆珠笔「工具盘捷径（实验功能）」开关。
+    var toolbarShortcutExperimentalEnabled: Bool {
+        didSet {
+            defaults.set(toolbarShortcutExperimentalEnabled,
+                         forKey: "settings.toolbarShortcutExperimentalEnabled")
+        }
+    }
+    /// 写作辅助：拼写与书写辅助开关（Feature #151）。
+    var writingAssistSpellCheckEnabled: Bool {
+        didSet {
+            defaults.set(writingAssistSpellCheckEnabled,
+                         forKey: "settings.writingAssistSpellCheck")
+        }
+    }
+    /// 数学助手：手写数学识别与公式辅助开关（Feature #151）。
+    var mathAssistEnabled: Bool {
+        didSet {
+            defaults.set(mathAssistEnabled,
+                         forKey: "settings.mathAssistEnabled")
+        }
+    }
+    /// 临时断开 Apple Pencil 并切换至手指书写模式（Feature #151）。
+    var applePencilDisconnected: Bool {
+        didSet {
+            defaults.set(applePencilDisconnected,
+                         forKey: "settings.applePencilDisconnected")
+        }
+    }
+    @ObservationIgnored private var fingerDrawingBeforeDisconnect: Bool?
     var shapeAutoFill: Bool {
         didSet { defaults.set(shapeAutoFill, forKey: "settings.shapeAutoFill") }
     }
@@ -334,20 +403,33 @@ final class AppSettings {
                   saved.count == fallback.count else { return fallback }
             return saved
         }
-        penWidthSlots = slots("penWidthSlots", fallback: [2, 5, 9])
+        func widthSlots(_ key: String, kind: PenKind) -> [CGFloat] {
+            slots(key, fallback: PenWidthSpec.presets(for: kind)).map { PenWidthSpec.clamped($0, for: kind) }
+        }
+        penWidthSlots = widthSlots("penWidthSlots", kind: DrawingToolState.storedWritingPen(in: defaults))
         penStyleSlots = slots("penStyleSlots", fallback: [.solid, .solid, .solid])
-        markerWidthSlots = slots("markerWidthSlots", fallback: [12, 20, 32])
+        markerWidthSlots = widthSlots("markerWidthSlots", kind: .marker)
         let penColors: [Color] = [.black, .blue, .red, .green, .orange]
         penColorSlots = slots("penColorSlots", fallback: penColors.compactMap { RecentInkColor(color: $0) })
         markerColorSlots = slots("markerColorSlots", fallback: Self.markerPalette.compactMap { RecentInkColor(color: $0.1) })
+        pencilWidthSlots = widthSlots("pencilWidthSlots", kind: .pencil)
+        pencilColorSlots = slots("pencilColorSlots", fallback: Self.pencilPalette.compactMap { RecentInkColor(color: $0.1) })
+        toolbarShortcutExperimentalEnabled =
+            defaults.object(forKey: "settings.toolbarShortcutExperimentalEnabled") as? Bool ?? false
+        writingAssistSpellCheckEnabled =
+            defaults.object(forKey: "settings.writingAssistSpellCheck") as? Bool ?? true
+        mathAssistEnabled =
+            defaults.object(forKey: "settings.mathAssistEnabled") as? Bool ?? false
+        applePencilDisconnected =
+            defaults.object(forKey: "settings.applePencilDisconnected") as? Bool ?? false
         shapeAutoFill = defaults.object(forKey: "settings.shapeAutoFill") as? Bool ?? false
         lassoFilterHandwriting = defaults.object(forKey: "settings.lassoFilterHandwriting") as? Bool ?? true
         lassoFilterText = defaults.object(forKey: "settings.lassoFilterText") as? Bool ?? true
         lassoFilterImages = defaults.object(forKey: "settings.lassoFilterImages") as? Bool ?? true
         highlighterStraightLine = defaults.object(forKey: "settings.highlighterStraightLineManual") as? Bool ?? false
         eraserAutoDeselect = defaults.bool(forKey: "settings.eraserAutoDeselect")
-        favoritePens = defaults.data(forKey: Key.favoritePens)
-            .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []
+        favoritePens = (defaults.data(forKey: Key.favoritePens)
+            .flatMap { try? JSONDecoder().decode([FavoritePen].self, from: $0) } ?? []).map { $0.clampedWidth() }
         if defaults.object(forKey: Key.fingerDrawing) == nil {
             fingerDrawingEnabled = RuntimeEnvironment.isSimulator
         } else {
@@ -361,6 +443,8 @@ final class AppSettings {
         appearance = AppAppearance(rawValue: appearanceRaw) ?? .system
         let scrollDirectionRaw = defaults.string(forKey: Key.scrollDirection) ?? ""
         scrollDirection = ScrollDirection(rawValue: scrollDirectionRaw) ?? .horizontal
+        let pageFitModeRaw = defaults.string(forKey: Key.pageFitMode) ?? ""
+        pageFitMode = PageFitMode(rawValue: pageFitModeRaw) ?? .fitWidth
         let eraserRaw = defaults.string(forKey: Key.eraserSize) ?? ""
         eraserSize = EraserSize(rawValue: eraserRaw) ?? .medium
         let modeRaw = defaults.string(forKey: Key.eraserMode) ?? ""
@@ -384,12 +468,46 @@ final class AppSettings {
         }
     }
 
+    func matchingFavoritePen(for pen: FavoritePen) -> FavoritePen? {
+        favoritePens.first { $0.hasSameSettings(as: pen) }
+    }
+
+    func isFavoritePen(_ pen: FavoritePen) -> Bool {
+        matchingFavoritePen(for: pen) != nil
+    }
+
+    @discardableResult
+    func toggleFavoritePen(_ pen: FavoritePen) -> Bool {
+        if isFavoritePen(pen) {
+            // Older versions could persist near-identical pens as separate favorites.
+            favoritePens.removeAll { $0.hasSameSettings(as: pen) }
+            return false
+        }
+        favoritePens.append(pen)
+        return true
+    }
+
     func addFavoritePen(_ pen: FavoritePen) {
-        guard !favoritePens.contains(where: { $0.hasSameSettings(as: pen) }) else { return }
+        guard !isFavoritePen(pen) else { return }
         favoritePens.append(pen)
     }
 
     func removeFavoritePen(_ id: UUID) {
         favoritePens.removeAll { $0.id == id }
+    }
+
+    /// 切换 Apple Pencil 连接状态：断开时自动启用手指书写，重连时恢复断开前的手指书写偏好。
+    func toggleApplePencilConnection() {
+        if applePencilDisconnected {
+            applePencilDisconnected = false
+            if let previous = fingerDrawingBeforeDisconnect {
+                fingerDrawingEnabled = previous
+                fingerDrawingBeforeDisconnect = nil
+            }
+        } else {
+            fingerDrawingBeforeDisconnect = fingerDrawingEnabled
+            applePencilDisconnected = true
+            fingerDrawingEnabled = true
+        }
     }
 }

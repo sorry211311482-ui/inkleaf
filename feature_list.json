@@ -1656,5 +1656,463 @@
     ],
     "passes": true,
     "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：AINotebookBridgeTests 6/6 通过（覆盖 PDF/文本框/截图提取、防重叠文本批注插入与 Undo、损坏笔记拒绝写入及闪卡页 45% 分界上下半区落位）；AISidebarUITests 端到端验证点击「插为批注」和「生成闪卡」后页数由 3 增至 4 并自动跳至新闪卡页。"
+  },
+  {
+    "id": 140,
+    "category": "手写",
+    "description": "消除 Apple Pencil 落笔与书写时的透明圆圈，对齐 GoodNotes 笔尖交互",
+    "steps": [
+      "选择圆珠笔 / 钢笔 / 铅笔 / 荧光笔等普通画笔，用 Apple Pencil 悬停与落笔书写时，笔尖不再出现空心灰边半透明圆圈",
+      "切换到橡皮擦工具时，仅在悬停或主动擦除时显示橡皮擦预览圈；落笔切换或抬笔/切回画笔后立即隐藏不残留",
+      "通过单元测试验证 PencilHoverPreviewPolicy 在各类笔种、橡皮擦、悬停与落笔状态下的显隐策略"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PencilHoverAndTouchTests 3/3 与全量 InkleafTests 267/267 通过；generic/platform=iOS 真机编译 0 错误 0 新增警告。物理 Apple Pencil 硬件悬停与落笔观感待真机最终确认。"
+  },
+  {
+    "id": 141,
+    "category": "PDF 与 AI",
+    "description": "修复真机高缩放与阅读/画笔模式下的 PDF 拖选文字（手指长按直选 + A| 拖选 + 起止手柄 + 视口内 AI 悬浮条）",
+    "steps": [
+      "在画笔或阅读模式下浏览 PDF（含 200%–300% 放大），手指长按任意文字可直接选词并顺滑拖选整句/整段，松手后保留蓝色高亮与可拖拽起止手柄，并弹出「翻译 / 解释 / 问 AI / 复制」悬浮条；不干扰 Apple Pencil 书写、普通单指翻页平移与 PDF 内链点击",
+      "切换到顶栏「PDF 文字选择（A|）」工具时，编辑模式与阅读模式下均暂停单指滚动抢手势并禁掉底层笔迹拦截，手指和 Apple Pencil 均可直接拖选文字",
+      "高倍率缩放（如 277%）下悬浮操作条按缩放反比保持清晰尺寸并钳制在当前可视视口内，点击「翻译 / 解释 / 问 AI」直接将选中句子送入右侧 AI 侧边栏"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PDFTextSelectionInteractionTests 16/16 通过；修复直拖刷新清空 directDragStart、长按坐标映射及 PDFTextSelectionGestureView.hitTest 遮挡悬浮操作条问题后，PDFTextSearchPerfUITests/testPDFTextSelectionAndCopy 与 AISidebarUITests 3/3 全部通过并经模拟器实拍截图核验高亮、手柄与操作条完整可见。实体 iPad 手指长按与 Apple Pencil 并发手感待真机复核。"
+  },
+  {
+    "id": 142,
+    "category": "界面",
+    "description": "移除顶栏第一行右上角冗余暗淡图标，仿照 GoodNotes 打造纯洁均布的多标签栏",
+    "steps": [
+      "核对编辑器顶栏第一行（Row 1）右上角不再显示暗淡拥挤的兼容小图标、页码和缩放百分比条",
+      "Row 1 仿照 GoodNotes 仅保留左侧返回书架按钮与占满剩余宽度的宽敞均布笔记本标签页（带细分隔线、激活标签无缝衔接第二行皇家蓝与 ⌄/× 操作）"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：GoodNotesThreeTierBarUITests 5/5 通过（显式断言 Row 1 原红框冗余按钮不再存在、更多菜单中提供全屏专注模式入口），并经模拟器深色模式截图人工审图核验 Row 1 右上角彻底净化。"
+  },
+  {
+    "id": 143,
+    "category": "界面",
+    "description": "优化三层工具栏视觉协调度与 AI 侧边栏深色模式对比度（对齐 GoodNotes 质感）",
+    "steps": [
+      "优化 Row 2 主工具栏高度、图标笔触与均衡间距，激活态升级为清爽高级的冰白高光胶囊，AI 按钮与右侧操作区视觉统一协调",
+      "重构 Row 3 悬浮二级属性条与左侧撤销/重做胶囊为等高精炼磨砂胶囊（统一圆角、轻盈留白与清晰色点选中环），打开 AI 侧边栏时仍舒展居中不显拥挤",
+      "修复 AI 侧边栏深色模式下顶部模型下拉按钮与用户引用卡片对比度偏低问题，并修正快捷芯片条左侧裁切问题"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：AIMarkdownMathTests 17/17、GoodNotesThreeTierBarUITests 5/5、AISidebarUITests 3/3 全部通过；深色外观模拟器实拍截图人工核验 Row 2 冰白选中态、Row 3 烟熏磨砂胶囊及 AI 侧栏模型下拉/引用卡片高对比度与快捷芯片左侧零裁切。"
+  },
+  {
+    "id": 144,
+    "category": "PDF 阅读与排版",
+    "description": "修复 PDF 放大渲染 1:1 封顶造成的纸内假白边，并收紧横向翻页视口边距对齐 GoodNotes 满幅比例",
+    "steps": [
+      "替换 CGPDFPage.getDrawingTransform 的 1:1 缩放上限，统一由 PDFPageRenderer.drawingTransform 驱动页面绘制、链接热区、文字选区与导出，使 A4/Letter/B5 PDF 在大于原始点尺寸的画布上无损等比铺满纸面",
+      "收紧横向翻页视口上下左右外边距并让画布延伸至底部安全区边缘，使单页 PDF 面积与视觉留白比例对齐 GoodNotes",
+      "通过单元测试覆盖 0°/90°/180°/270° 旋转、非零 cropBox、2x 放大满幅绘制/链接/选区坐标一致性以及横向翻页紧凑尺寸"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PDFRenderingAndPerformanceTests 覆盖 16 种原生×额外旋转、非零 cropBox、A4 放大边缘像素满幅采样、链接/选区变换一致性与横向紧凑边距全部通过；PDFInsertAndLinksTests 6/6 与模拟器实拍截图核验 PDF 紧贴视口边距无假白边。"
+  },
+  {
+    "id": 145,
+    "category": "性能",
+    "description": "消除 PDF 导入后滑动切换页面的明显卡顿，实现预渲染底图缓存、链接缓存与无中断翻页",
+    "steps": [
+      "PDFDocumentCache 新增受控内存上限的屏幕适配高清页位图缓存与后台邻页（±2）预渲染；PDFPageView 在 100% 浏览时直接显示高清缓存位图（零闪白、避免 CATiledLayer 每页十余次瓦片重放），仅在放大 >1.05x 时叠加矢量瓦片层",
+      "为 PDFLinkExtractor 增加缓存并消除 O(注释×页数) 线性扫描，杜绝 SwiftUI body 在主线程反复解析 PDF 注释",
+      "解耦 EditorModel.currentPageID 与 @Observable document 写回、为无笔迹页跳过磁盘/重序列化开销、异步生成笔迹预览，并在横向单页滑动期间延迟非必要重树重建至减速结束，保持 120Hz 流畅翻页与 200 页内存预算"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：PDFRenderingAndPerformanceTests 9/9、PDFCoreTests 10/10 与全量 InkleafTests 267/267 通过；PDFTextSearchPerfUITests 3/3（200 页 PDF 三次冷开 0.29–0.32s、20 次快滑峰值内存 132.6 MB、活动画布 3 个）与 ScrollDirectionUITests 1/1（横向逐页滑动与切回纵向）全部通过。真机 120Hz ProMotion 实际滑动手感待实体 iPad 确认。"
+  },
+  {
+    "id": 146,
+    "category": "AI 助手",
+    "description": "内置极简 Google Gemini API Key 入口、安全本地编译注入与本机用量统计卡片",
+    "steps": [
+      "默认首选服务商调整为 Google Gemini（含 gemini-2.5-flash / gemini-2.5-pro / gemini-2.5-flash-lite 等预设），支持通过 .gitignore 忽略的本机编译配置（Config/LocalSecrets.xcconfig）安全注入个人 Gemini Key（公开仓库零泄露），且 App 内 Keychain 密钥始终优先覆盖",
+      "设置页顶部升级为极简 Gemini API Key 单行输入卡片 + Google AI Studio 一键获取链接 + 本机今日/本周调用次数与估算 Token 用量卡片，将其他服务商、Base URL、协议和提示词收纳进可折叠高级设置区",
+      "通过单元测试与端到端 UI 测试覆盖默认 Gemini 预设、本地编译注入与 Keychain 优先级、本机用量统计与重置、以及设置页/侧边栏深浅色视觉验收"
+    ],
+    "passes": true,
+    "verifiedOn": "iPadOS 27.2（iPad Pro 11-inch M5 模拟器）：generic/platform=iOS 构建 0 错误、AI 文件 0 警告；全量 InkleafTests 275/275 通过（含 AICoreEngineTests 20/20 覆盖默认 Gemini 预设、本地 BuildConfig 注入与占位清洗、Keychain 最高优先级覆盖、近 7 天本机用量统计与零密钥泄露，以及 AIMarkdownMathTests 19/19 覆盖 Token 格式化与三种 Key 来源深浅色渲染）；AISidebarUITests 3/3 通过，浅色与深色模式模拟器实拍截图核验顶部 Gemini API Key 卡片、Google AI Studio 链接、推荐模型胶囊无裁切、双行圆环用量卡片与空态侧边栏清晰易读。真实 Google AI Studio 线上密钥调用与真机实测待用户填入个人 Key 后验证。"
+  },
+  {
+    "id": 147,
+    "category": "交互与性能",
+    "description": "彻底修复真机双指缩放松手回弹（水平/纵向双模式 + 自由缩小下限 + 手势仲裁）",
+    "steps": [
+      "水平模式 HorizontalPageZoomContainer 与纵向模式 EditorViewport 均支持合理的缩小下限（如 min(0.5, fitPageScale)，不再在 fitPage 或横版/矮页上被锁死在 1.0），放大与缩小松手后稳定保持目标倍率与视口锚点",
+      "纵向模式重构 viewForZooming 容器结构，避免 UIHostingController.view 同时绑定 frameLayoutGuide/contentLayoutGuide Auto Layout 约束与 UIScrollView 缩放 transform，确保 onZoomChanged 刷新 SwiftUI 后不重置 zoomScale 或 contentOffset",
+      "强化外层 InkScrollView 与内层 PageZoomScrollView 的多指手势仲裁：内层处于缩放态（zoomScale > 1.01）或正在捏合（isZooming || isZoomBouncing）时外层翻页手势让权，防止真机双指异步落点/抬起误触翻页导致 resetZoomToFit()",
+      "将 scrollViewDidEndZooming 中的 onZoomChanged 回传改为异步派发，并避免在 isZooming 活跃帧内突变 contentInset 干扰 UIKit 缩放锚点；补充水平（fitWidth + fitPage + 横版页）与纵向双模式单元测试及模拟器 UI 回归测试"
+    ],
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：InkleafTests 300/300 通过（含 PDFReadingAndJumpHistoryTests 缩放/锚点单测），GhostPullAndNewPageUITests 5/5 通过。"
+  },
+  {
+    "id": 148,
+    "category": "书写引擎",
+    "description": "构建 5 种笔具高级参数模型、独立色板/笔宽槽位持久化与 PencilKit 笔触后处理引擎",
+    "steps": [
+      "新增 PenParameters 模型并在 DrawingToolState 中按笔种持久化：钢笔（笔尖 0–100%、压力灵敏度 0–100%、笔尖扁平度 0–100%、画笔稳定性 0–100%）、圆珠笔（画笔稳定性）、画笔（压力灵敏度、画笔稳定性）、标准型铅笔（减少滞后、绘制并对齐开关）、荧光笔（画笔稳定性、减少滞后、直线绘制开关）",
+      "AppSettings 新增铅笔专属 pencilWidthSlots（3 档）与 pencilColorSlots（5 色灰黑/石墨/彩色预设），与书写笔族和荧光笔完全解耦并独立持久化；新增「工具盘捷径（实验功能）」等设置项存储",
+      "PenKind 完整暴露「书写笔族」[.pen, .ballpoint, .brush] 与独立笔具 .pencil、.marker，记住上次选中的书写笔族子类型以便工具栏一键切换",
+      "实现 StrokePostProcessor 在落笔结束时对 PKStrokePath 执行可配置的稳定性平滑、压感灵敏度曲线重映射与笔尖收锋/扁平度尺寸调节，并将铅笔「绘制并对齐」开关接入 CanvasTouchObserver.holdStraightenEnabled；编写单元测试验证"
+    ],
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：PenParametersAndStrokeTests 15/15 与全量 InkleafTests 300/300 通过；前后端已完成 DrawingToolState / AppSettings / StrokePostProcessor / CanvasTouchObserver 真实接线。"
+  },
+  {
+    "id": 149,
+    "category": "界面",
+    "description": "重构顶部悬浮二级暗色磨砂胶囊条（动态笔宽图标与色板对齐 GoodNotes 5 图）",
+    "steps": [
+      "左侧保留独立暗色磨砂小胶囊（撤销 / 重做按钮），中央主胶囊采用更圆润精致的深炭灰磨砂背景与高光细描边",
+      "中央主胶囊左侧笔具区重构为「书写笔族入口（显示当前选中的钢笔/圆珠笔/画笔图标 + 选中态下拉小箭头 ⌄）」、「标准型铅笔」、「荧光笔」，再次点击当前选中笔具即锚定弹出对应笔具 Popover",
+      "分割线右侧动态切换 3 档笔宽预设与 5 色预设色板 + 虚线圆 + 自定义色按钮（书写笔线条图标、铅笔石墨颗粒条、荧光笔实心圆点），将直线绘制收敛至荧光笔 Popover 内",
+      "保持既有 accessibilityIdentifier 兼容或同步更新 UI 测试，确保 FloatingToolBarUITests 与 GoodNotesThreeTierBarUITests 全部通过"
+    ],
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：FloatingToolBarUITests 3/3、GoodNotesThreeTierBarUITests 5/5、PenSlotsAndEraserUITests 8/8 全部通过。"
+  },
+  {
+    "id": 150,
+    "category": "界面",
+    "description": "实现 5 种 GoodNotes 风格暗色圆角笔具 Popover 与实时 S 型笔迹预览曲线",
+    "steps": [
+      "新建 PenPreviewCurveView 实时绘制白色 S 型笔迹预览曲线（钢笔收锋、圆珠笔均匀、画笔压感变化、标准型铅笔石墨颗粒质感），拖动对应滑块时实时变化",
+      "钢笔 / 圆珠笔 / 画笔 Popover 采用带顶部指向三角的深色圆角卡片，含标题、S 型预览曲线、3 张笔型切换卡片、对应参数滑块组及底部「设置」分组卡片",
+      "标准型铅笔 Popover 展示标题「标准型铅笔」、石墨颗粒 S 型预览曲线及「设置」分组（减少滞后 Switch、绘制并对齐 >、断开 Apple Pencil）",
+      "荧光笔 Popover 展示标题「荧光笔」、画笔稳定性(%)滑块及「设置」分组（减少滞后 Switch、直线绘制 Switch、断开 Apple Pencil）",
+      "全部 5 种 Popover 在深浅色模式下均以高对比度暗色浮层呈现，补充 UI 测试并附截图验收"
+    ],
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：PenSlotsAndEraserUITests/testFiveGoodNotesPenPopoversAndDynamicSlots 通过，5 种笔具 Popover 与实时 S 型预览曲线均直连后端参数。"
+  },
+  {
+    "id": 151,
+    "category": "界面",
+    "description": "补齐笔具「设置」分组二级页面与 Apple Pencil 连接/快捷能力",
+    "steps": [
+      "点击「笔设置 >」「写作辅助 >」「数学助手 >」「绘制并对齐 >」可平滑推入/弹出对应二级设置面板并打通现有能力",
+      "圆珠笔底部「工具盘捷径（实验功能）」开关可真实切换持久化状态",
+      "铅笔与荧光笔底部「断开 Apple Pencil」点击后给出清晰反馈或切换手指书写模式/引导至蓝牙设置",
+      "单元测试与 UI 测试覆盖所有二级入口导航与开关持久化"
+    ],
+    "passes": true,
+    "verifiedOn": "iPad Air 11-inch (M4) 模拟器：PenParametersAndStrokeTests 新增 3 项 #151 单测与 PenSlotsAndEraserUITests/testPenSettingsSubsheetsAndApplePencilControls 通过，覆盖全部二级设置页、工具盘捷径持久化与断开 Apple Pencil 切换手指书写。"
+  },
+  {
+    "id": 152,
+    "category": "交互与性能",
+    "description": "消除横向单页与纵向长卷双指缩放时和松手时的视口抖动",
+    "steps": [
+      "缩放中连续计算居中留白，保持可滚动轴上的 UIKit 捏合锚点，松手不重复应用倍率或大幅重排视口",
+      "PencilKit 不在捏合开始时重置背板清晰度，PDF 不重复取消并调度同尺寸位图，SwiftUI 只接收去重后的最终倍率",
+      "单元测试覆盖居中边界连续性、缩放回调误差与无重复回写，以及 PencilKit 背板稳定性"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建成功。iPad Pro 13-inch (M5)、iPadOS 27.2 模拟器全量 InkleafTests 303/303、GhostPullAndNewPageUITests 6/6 通过；实体 iPad 的捏合手感仍需实机复核。"
+  },
+  {
+    "id": 153,
+    "category": "交互与性能",
+    "description": "水平翻页和纵向跨页导航保留当前缩放倍率",
+    "steps": [
+      "横向上一页和下一页在目标纸张允许范围内继承当前倍率，放大后在纸内移动，抵达边缘后向外再滑可翻页",
+      "纵向长卷滚动、页码跳转、PDF 内链和原生目录保持当前倍率，返回历史仍恢复原有倍率与锚点",
+      "显式使用更多菜单的重置缩放或页面适配选项才恢复到 100%，回归覆盖 1.6x、0.75x 和混合尺寸的下限钳制"
+    ],
+    "passes": true,
+    "verifiedOn": "iPad Pro 13-inch (M5)、iPadOS 27.2 模拟器。PDFReadingAndJumpHistoryTests 21/21 通过，覆盖切换顺序、不同纸张的缩放下限与纵向页顶跳转；GhostPullAndNewPageUITests 6/6 通过，覆盖缩小后双向滑页、放大后从纸面边缘翻页以及显式重置；横纵 PDF 内链、原生目录与返回历史两项定向 UI 用例均通过。"
+  },
+  {
+    "id": 154,
+    "category": "界面",
+    "description": "修复 AI 侧边栏整屏宽度穿透溢出与无法缩小",
+    "steps": [
+      "移除 EditorAISidebarView 消息列表的 containerRelativeFrame(.horizontal)，防止侧边栏内部容器撑破停靠宽度导致整屏溢出",
+      "在 EditorView 的停靠态与浮层态 aiSidebarContent 外层补齐 .clipped()，并为停靠态拖拽手柄设置 .zIndex(1) 保证缩窄手势不被遮挡",
+      "补充 AISidebarUITests 回归测试覆盖公式卡片边界约束、停靠拖拽加宽/缩窄与关闭按钮可点击性"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4)、iPadOS 27.2 模拟器运行 InkleafUITests/AISidebarUITests 5/5 全部通过。"
+  },
+  {
+    "id": 155,
+    "category": "网页导入",
+    "description": "建立网页导入共享契约、URL 追踪参数清理与隐式 WKWebView SPA 正文清洗抽取引擎",
+    "steps": [
+      "新增 WebImportContracts 定义版式模式（分页 A4 / 连续长卷）、留白档位（紧凑/标准/宽裕）、纸张底色（纯白/护眼米黄/暗色）、抽取结果模型与三路并行协议",
+      "实现 WebURLCleaner 规范化 URL、剥离 utm_* / fbclid / gclid 等追踪参数并校验 http/https 协议",
+      "实现隐式离屏 WKWebView 正文抽取引擎 WebContentExtractor：适配 Mintlify / Next.js 等 SPA 文档站，剔除导航/侧栏/页脚/广告，保留标题、正文、h1–h3 锚点、代码块、表格、图片与引用",
+      "补充 WebContentExtractorTests 覆盖 URL 清理、SPA/技术文档夹具清洗、空内容/超时/取消错误处理"
+    ],
+    "passes": true
+  },
+  {
+    "id": 156,
+    "category": "网页导入",
+    "description": "实现网页正文版式排版引擎与矢量 PDF（含可选中文本层及 H1–H3 目录大纲）生成",
+    "steps": [
+      "实现 WebArticleHTMLFormatter 根据分页 A4 / 连续长卷、三档留白、三种纸张底色生成打印级 HTML/CSS，内置代码块软换行与 break-inside: avoid 防截断规则",
+      "实现 WebPDFGenerator 分别通过 UIPrintPageRenderer（分页 A4）与 WKWebView.createPDF（连续长卷）输出保留可选中文本层的矢量 PDF",
+      "将正文 h1–h3 标题按层级与对应页码写入 PDFDocument.outlineRoot，实现与现有 PDFOutlineExtractor 无缝对接",
+      "补充 WebPDFGeneratorAndImportTests 校验矢量文本可提取、分页与长卷尺寸、防截断样式及 H1–H3 PDFOutline 层级准确性"
+    ],
+    "passes": true
+  },
+  {
+    "id": 157,
+    "category": "网页导入",
+    "description": "记录网页来源元数据（sourceURL / importedAt）并打通矢量 PDF 书库入库、全文搜索与 AI 侧边栏",
+    "steps": [
+      "在 NotebookDocument 与 Notebook 中向后兼容地新增 sourceURL 与 importedAt 可选字段，确保旧版数据无损解码",
+      "在 LibraryModel 新增 importWebPDF 入库方法并由 WebImportCoordinator 串联，复用 PDFImporter 与 NotebookTextIndexStore.buildTextOnlyAndSave",
+      "验证导入后的网页笔记立即可用于书架/编辑器全文检索、PDF 划词高亮及 AI 侧边栏全文上下文提取",
+      "补充单元测试覆盖向后兼容编解码、完整入库检索闭环及失败自动清理"
+    ],
+    "passes": true
+  },
+  {
+    "id": 158,
+    "category": "网页导入",
+    "description": "实现书库「从网页导入」入口、剪贴板链接一键提示、导入预览配置弹窗与编辑器「打开原网页」",
+    "steps": [
+      "在 LibraryNewMenuPopover 第三分组新增「从网页导入」入口，并在 LibraryView 顶部新增基于 detectPatterns 的静默剪贴板链接一键提示横幅",
+      "实现 WebImportSheetView 弹窗：支持粘贴 URL、实时矢量 PDF 预览与页数/目录统计、切换分页 A4 / 连续长卷、留白档位与纸张底色，一键导入并打开编辑器",
+      "在 EditorMoreMenuView 与 EditorView 中为带有 sourceURL 的文档挂载「打开原网页」菜单项，普通笔记不展示",
+      "补充 WebImportUITests 覆盖书库入口、剪贴板提示、版式切换预览、导入后目录与检索以及编辑器打开原网页全链路"
+    ],
+    "passes": true
+  },
+  {
+    "id": 159,
+    "category": "界面",
+    "description": "修复大纲/页面左侧栏空态漂移至屏幕正中 + 现代简洁 iPadOS 风格重设计",
+    "steps": [
+      "修复 EditorSidebarView 与 EditorView 挂载高度约束，确保左侧边栏在页面/大纲及空态下始终紧贴顶部工具栏下缘并撑满底部全高，绝不塌缩或居中漂移；空态内容在全高面板内部合理居中留白",
+      "按现代简洁 iPadOS 分层表面重设计 EditorSidebarView：采用细腻半透明材质/柔和层级底色与 0.5pt 高光分割线、紧凑精致的顶部标题行与关闭按钮、现代胶囊滑块式「页面 / 大纲」分段切换、以及干净的轻量单强调色/细线「将当前页添加到大纲」与「添加新页」按钮，深浅色模式层次清晰",
+      "在 EditorSidebarUITests 中补充大纲空态几何位置回归断言：验证侧栏顶部 minY 紧贴工具栏下缘、高度撑满编辑区可用高度，并截图验收"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4) iPadOS 27.2 模拟器：EditorModelTests 31/31、EditorSidebarUITests 3/3（含新增 testEmptyOutlineSidebarStaysDockedFullHeightBelowToolbar 几何断言 minY=110.0 与视口顶对齐、高度撑满）与 SidebarBatchAndPDFCoverUITests 2/2 全部通过，实拍空大纲侧栏截图目检无漂移无塌缩。"
+  },
+  {
+    "id": 160,
+    "category": "界面",
+    "description": "参考 GoodNotes 6 现代简洁风格重构书库「+ 新建」菜单与书库视觉精炼",
+    "steps": [
+      "重构 LibraryNewMenuPopover 为现代简洁 GoodNotes 6 磨砂浮层（宽 300–320pt、细腻 0.5pt 描边与柔和阴影）：上半区为 2×2 现代快捷创建网格（新建笔记本 / QuickNote / 无限白板 / 学习闪卡组，轻底卡 + 简洁单色/轻强调色 SF Symbol + 1 行标题），下半区为清爽单行分组列表（新建文件夹 / 扫描文稿 / 图像建本 / 从网页导入 / 导入文件），去除彩虹方块底色徽章与冗长副标题，100% 保留所有既有 accessibilityIdentifier",
+      "精炼书库视觉质感（LibrarySidebarView 与 LibraryView）：左侧分类栏采用轻盈柔和选中态胶囊与克制字重，顶部「+ 新建」胶囊按钮、显示排序按钮与搜索栏采用更现代简洁的圆角比例、细描边与留白，深浅色模式通透利落",
+      "在 GoodNotesLibraryUITests / CreationSuiteUITests 回归验证所有既有入口并截图验收展开状态的「+ 新建」Popover"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Air 11-inch (M4) iPadOS 27.2 模拟器：LibraryModelTests 41/41、GoodNotesLibraryUITests 4/4（含新增 2×2 网格与单行列表几何校验及全 9 项既有 accessibilityIdentifier 校验）与 SidebarBatchAndPDFCoverUITests 2/2 全部通过，实拍展开「+ 新建」Popover 截图目检通透简洁无裁切。"
+  },
+  {
+    "id": 161,
+    "category": "书写引擎",
+    "description": "重构橡皮擦三档大尺寸梯度（16/36/72pt）、优化大尺寸擦除光标表现，并修复收藏笔容差匹配与一键切换接口",
+    "steps": [
+      "将 EraserSize 三档擦除直径升级为 small=16pt（精细）、medium=36pt（常规默认）、large=72pt（大面积强力擦除），DrawingToolState / DrawingCanvas / Coordinator 统一使用 EraserSize.medium.width 消除硬编码 20pt，确保 PKEraserTool、HighlighterEraser 半径与悬停/拖拽光标实时同步",
+      "优化 PageDrawingView.eraserCursor 与悬停预览在大尺寸（72pt）下的半透明填充与清晰描边，避免擦除时遮挡下方笔迹",
+      "修复 FavoritePen.hasSameSettings(as:) 的浮点严格相等缺陷（引入宽度 0.01 与 RGBA 0.005 容差），并在 AppSettings 新增 isFavoritePen(_:) 与 toggleFavoritePen(_:) 实现收藏/取消收藏原子切换与持久化",
+      "更新 EditorModelTests 中 EraserSize.large.width 断言，并在 PenSlotsAndEraserTests 补充 16/36/72pt 橡皮宽度绑定、收藏笔色空间往返容差匹配及 toggleFavoritePen 增删持久化单元测试"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：InkleafTests 326/326 全量通过（含 PenSlotsAndEraserTests 橡皮 16/36/72pt 与收藏笔容差切换单测），PenSlotsAndEraserUITests 11/11 通过。"
+  },
+  {
+    "id": 162,
+    "category": "界面",
+    "description": "修复快捷颜色弹窗内容超框溢出（重置按钮裁切与首行黄色圆点凸出左边框）",
+    "steps": [
+      "为 EditorView 中的 ColorPalette 增加嵌入式布局支持（embedded 参数去掉嵌套 padding(18) 与硬编码 frame(width: 300)，改用 6 列 flexible GridItem），保持独立颜色 Popover 尺寸不变",
+      "调整 ToolSlotPopoverView 在 .color 模式下的卡片宽度（308–316pt）与对称内边距，居中/等分排布首行快捷色点与下方色板网格并补齐 .clipped()，彻底消除左上角按钮裁切与首行黄点溢出",
+      "在 PenSlotsAndEraserUITests 补充快捷颜色弹窗几何边界断言（校验顶部按钮与全部色点 frame 严格位于弹窗容器内），并截图目检验收"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserUITests.testQuickColorPopoverItemsStayInsideCardBounds 与全量 11/11 通过。"
+  },
+  {
+    "id": 163,
+    "category": "界面",
+    "description": "修复收藏五角星点亮后可再次点击取消，并实现主工具栏与悬浮二级胶囊（笔 ↔ 橡皮）丝滑弹簧切换动画",
+    "steps": [
+      "重构 FloatingToolBar.favoriteControls：实时反映当前笔具收藏态（star ↔ 高亮 star.fill），点击一键收藏与再次点击取消收藏，保留 tool.favorite.add 标识与右侧收藏笔列表；同步将 widthMenu 橡皮档位改为读取 EraserSize.allCases 并升级三档橡皮圆点比例与 pt 朗读值",
+      "在 GoodNotesTopChrome.primaryToolGroup 引入 @Namespace + matchedGeometryEffect 滑动选中胶囊，配合局部 spring 动画消除主工具切换跳变",
+      "在 FloatingToolBar.attributeCapsule、penKindButtons、quickWidthButtons、eraserSizeButtons 及 EditorView.editorToolOptions 引入局部作用域弹簧动画、matchedGeometryEffect 与平滑 opacity+scale 过渡，确保笔 ↔ 橡皮切换时胶囊宽度与内容丝滑形变且不干扰画布布局",
+      "补充 UI 测试验证收藏五角星点亮→取消→再收藏闭环、橡皮三档选择以及笔 ↔ 橡皮反复切换后全部既有 accessibilityIdentifier 正常"
+    ],
+    "passes": true,
+    "verifiedOn": "FloatingToolBar.swift 已接入 settings.isFavoritePen/toggleFavoritePen 真实后端接口；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserUITests.testFavoriteStarToggleAndRepeatedPenEraserSpringTransitions（含 16/36/72pt 橡皮档位校验）及全部 4 个 UI 回归套件 23/23 通过。"
+  },
+  {
+    "id": 164,
+    "category": "界面",
+    "description": "按现代简洁 iPadOS 18+ / GoodNotes 6 风格重设计编辑器主工具栏与悬浮二级工具栏（深浅色自适应）",
+    "steps": [
+      "重设计 GoodNotesTopChrome：去除深海军蓝+宝蓝复古底色与实心白方块选中态，改为与 #159/#160 一致的现代分层表面（浅色柔和灰标签带+纯净微磨砂主栏+0.5pt 细分割线，深色分层炭灰），配备克制单色图标与顺滑半透明强调色胶囊选中指示器，保持 tabBarHeight/mainBarHeight 与全部 accessibilityIdentifier 兼容",
+      "重设计 FloatingToolBar 与 PageToolCapsules（激光笔/胶带/文本预设）：去除强锁暗色厚重黑底，改为深浅色自适应现代磨砂双胶囊（轻柔描边与克制阴影），同步让 PenNibIllustration、PenWidthSlotGlyph 与 PencilGraphiteStrokeGlyph 随 colorScheme 自适应高对比描边",
+      "在 iPad 模拟器浅色与深色模式下回归 GoodNotesThreeTierBarUITests、FloatingToolBarUITests、PenSlotsAndEraserUITests、ChromeLaserTapeUITests，并截取笔具态/橡皮态/快捷颜色弹窗截图验收"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：GoodNotesThreeTierBarUITests 5/5、FloatingToolBarUITests 3/3、PenSlotsAndEraserUITests 11/11、ChromeLaserTapeUITests 4/4（共 23/23）与 InkleafTests 326/326 全部通过。"
+  },
+  {
+    "id": 165,
+    "category": "书写引擎",
+    "description": "修复橡皮擦悬停与落笔双圆圈重叠问题，统一单一轻透光标并与 16/36/72pt 精准对齐",
+    "steps": [
+      "消除 PencilKit 原生橡皮预览圆圈与自绘 eraserCursor 重叠现象，悬停与落笔擦除统一为页面坐标空间下的单一轻透圆环光标",
+      "使用与显示直径完全一致的扫描擦除半径（16/36/72pt）处理部分擦除与整笔擦除，避免原生位图橡皮最小宽度钳制与矢量橡皮尺寸失配，同时保留 PencilKit 墨迹渲染",
+      "在 PenSlotsAndEraserTests 中补充单一橡皮光标与 16/36/72pt 实际擦除半径精准对齐的单元测试并回归验证"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserTests 13/13 与 EditorModelTests 31/31 全部通过。"
+  },
+  {
+    "id": 166,
+    "category": "界面",
+    "description": "按现代简洁 GoodNotes 6 / iPadOS 18+ 风格重设计新建文件夹弹窗并放大美化书架文件夹卡片",
+    "steps": [
+      "按现代简洁 GoodNotes 6 / iPadOS 18+ 风格重设计 NewFolderSheet：对称柔和留白、放大居中实时文件夹预览卡片、现代圆角输入框、12 色现代调色盘与简洁符号选择器，深浅色模式层次清晰",
+      "放大美化书架文件夹卡片（LibraryView）：优化封面比例、层次折耳/阴影质感、图标排布与信息密度，与笔记本卡片比例和谐统一",
+      "在 GoodNotesLibraryUITests 中补充新建文件夹弹窗对称布局与放大书架文件夹卡片的端到端 UI 回归断言并验证通过"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：GoodNotesLibraryUITests 5/5（含新增 testNewFolderSheetSymmetryAndEnlargedShelfFolderCard）全部通过。"
+  },
+  {
+    "id": 167,
+    "category": "书写引擎",
+    "description": "彻底修复真机书写断墨与写完字/短笔画突然消失（保原生墨迹、修复短笔 0 像素退化、冷页加载屏障、主 actor 串行防抖保存与外层手势隔离 Pencil）",
+    "steps": [
+      "停止普通书写上调用全页 undo() 与整页强写 canvasView.drawing；修复 StrokePostProcessor 跳过极短笔触并修正降采样保留转折点，确保 PKDrawing.image 光栅化单点/短横/短回钩 100% 可见",
+      "为主动替换（荧光笔直线/虚线/停笔识形）施加统一输入空闲与页版本门控，严禁在下一笔输入期间回写",
+      "为冷页懒加载增加输入屏障并区分空页与读取失败，将 EditorModel 防抖保存与脏页清理收归主 actor 按页版本校验，移除高频 delegate 同步 dataRepresentation() 编码",
+      "外层 UIScrollView pan/pinch 排除 .pencil 且书写活跃期屏蔽两指误触撤销，补充光栅化可见性、冷页屏障与保存并发单元测试"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：InkleafTests 339/339（含 EditorModelTests、PenParametersAndStrokeTests、PenSlotsAndEraserTests 断墨/冷页屏障/保存并发单测）全部通过。"
+  },
+  {
+    "id": 168,
+    "category": "书写引擎",
+    "description": "根治橡皮擦 0.5s 延迟（极速纯几何裁剪替代每帧同步光栅化）并统一收紧笔宽上限 PenWidthSpec（告别 2.4mm 过大上限）",
+    "steps": [
+      "重写 PageEraser 为极速纯几何笔触/点裁剪与增量脏区更新，消除 touchesMoved 每帧同步 PKDrawing.literalImage 光栅化、CGPath.subtracting 与整页 dataRepresentation()，并解除 UIScrollView delaysContentTouches 对橡皮起始触摸的阻塞，实现 <16ms 即时跟手擦除并保持单一轻透圆圈",
+      "新增 PenWidthSpec 收紧各笔种粗细上限（钢笔/圆珠笔 0.5...8.0 pt 即最高 1.2mm，画笔 0.5...10.0 pt 即最高 1.5mm，铅笔 0.5...8.0 pt，荧光笔 6.0...28.0 pt），并对历史持久化槽位平滑 clamp",
+      "补充单元测试验证橡皮纯几何擦除正确性与性能、PenWidthSpec 范围与旧数据 clamp"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：InkleafTests 339/339、PenSlotsAndEraserUITests 12/12 与 FloatingToolBarUITests 3/3 全部通过；FloatingToolBar 与 ToolSlotPopoverView 已直连 PenWidthSpec 统一契约。"
+  },
+  {
+    "id": 169,
+    "category": "界面",
+    "description": "重设计悬浮工具栏右侧三档笔线粗细图标与钢笔/圆珠笔/画笔精致现代矢量图标",
+    "steps": [
+      "重设计 PenStrokeGlyphs 右侧三档笔线粗细图标为现代简洁的渐变粗细圆头水平线条，替换生硬斜杠/虚线，深浅色自适应高对比",
+      "重新绘制高精细度现代简约矢量图标：钢笔（精致开缝金属笔尖与肩线）、圆珠笔（利落圆锥滚珠头）、画笔（柔顺毛峰笔毫轮廓），统一应用于悬浮工具栏与笔具 Popover 三卡片",
+      "保持全部既有 accessibilityIdentifier 兼容并更新截图验收"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：PenSlotsAndEraserUITests 12/12（含 testPenVisuals169And170SliderCapsAndScreenshots）与 FloatingToolBarUITests 3/3 全部通过。"
+  },
+  {
+    "id": 170,
+    "category": "界面",
+    "description": "重设计高精度抗锯齿 S 型笔迹示例曲线（PenPreviewCurveView）并同步接入收紧后的笔宽上限滑杆",
+    "steps": [
+      "重写 PenPreviewCurveView，使用高密度抗锯齿三次贝塞尔变宽多边形带替代粗糙折线，细腻呈现收锋钢笔、均匀圆珠笔、弹性压感画笔与有机石墨颗粒铅笔，拖动滑块参数实时丝滑响应",
+      "同步工具栏与 Popover 笔宽滑杆上限与毫米显示为新 PenWidthSpec 范围（书写笔最高 1.2mm、画笔最高 1.5mm），告别 2.4mm 过大滑杆",
+      "运行相关 UI 测试并截取笔具悬浮条与各笔具 Popover 模拟器截图目检验收"
+    ],
+    "passes": true,
+    "verifiedOn": "generic/platform=iOS 构建 0 错误；iPad Pro 11-inch (M5) 模拟器：FloatingToolBar 与 ToolSlotPopoverView 接入 PenWidthSpec 后，PenSlotsAndEraserUITests 12/12（验证画笔 1.50 mm / 钢笔 1.20 mm 上限与跨笔种共享槽位 clamp 选中态）与 FloatingToolBarUITests 3/3 全部通过。"
+  },
+  {
+    "id": 171,
+    "category": "PDF",
+    "description": "当前页缺少可用正文时，自动在本机识别 PDF 底图中的中英文及字词位置",
+    "steps": [
+      "断网打开纯图片页、仅页码或页眉可选的扫描页，确认自动识别当前页中英文正文，无需整本预扫或上传",
+      "对照原生文字页和混合页，优先保留可读且能定位的原文，仅用 OCR 补齐图片正文或定位缺失区，按阅读顺序合并，重叠文字只出现一次",
+      "核对识别结果的来源、字词范围和页内坐标，确认中英文框与原文对齐，空白页返回无正文",
+      "返回同一页确认复用缓存，替换源文件后重新识别。识别中快速翻页、切换笔记或关闭，确认取消过期任务，迟到结果不串页",
+      "在扫描页加手写批注和文本框后重开，确认底图 OCR 不混入批注，手写识别独立，原 PDF、笔迹和文本框均保持原样"
+    ],
+    "passes": false
+  },
+  {
+    "id": 172,
+    "category": "PDF 与 AI",
+    "description": "扫描正文沿用 PDF 选字工具、划词操作和编辑器精确搜索",
+    "steps": [
+      "在 iPad 的「PDF 文字选择（A|）」中，分别用手指和 Apple Pencil 从扫描段落中间直接跨行拖选，松手核对逐行高亮，禁用轻点兜底验收",
+      "在阅读模式或关闭手指绘图的画笔模式下，手指长按选词再拖动，调整首尾手柄，确认能精确选中指定汉字或英文单词",
+      "复制后粘贴核对顺序和边界，点「翻译」「解释」核对仅引用选文，点「问 AI」仅预填选文，等待用户发送",
+      "在编辑器放大镜的「笔记」中搜索扫描正文独有词，点击结果跳到对应页并精确框词。适页、277% 放大及旋转 90° 后复查高亮、手柄和浮条",
+      "在原生文字页和混合页重复选字与搜索，确认结果不重复，内链、翻页、双指缩放和画笔书写正常"
+    ],
+    "passes": false
+  },
+  {
+    "id": 173,
+    "category": "AI 助手",
+    "description": "总结本页、翻译本页和生成本页闪卡复用本地 OCR，附图须确认，失败可重试原操作",
+    "steps": [
+      "从欢迎卡和「+」菜单分别触发三项操作，用模拟发送端检查原生页、扫描页和混合页。优先取原文，等待本页 OCR 补齐后仅发文字，保留文本框和手写来源，不单发页码或页眉",
+      "在无可用正文或需要识别公式时选择附图，预览页码、截图及可能包含的批注，明确接收服务和模型。仅确认后随本次操作发送，取消不传图",
+      "切换到不支持图片或能力未知的模型，确认阻止传图并提示切换模型，有正文时可选纯文本。已有待发截图、引用及旧对话均不得自动代替本页材料",
+      "分别模拟页面不可读、无正文、OCR 失败、截图失败、模型不支持图片和请求失败，核对提示能区分原因并给出对应处理入口",
+      "在空会话和有旧消息的会话中点「重试」，确认重新提取原页并执行原操作，不重发旧消息。已切页则提示返回原页，需附图时重新确认"
+    ],
+    "passes": false
+  },
+  {
+    "id": 174,
+    "category": "AI 助手",
+    "description": "升级 AI 侧边栏原生 LaTeX 公式解析与排版（支持无花括号样式命令、行内防拆断、TeX 运算符间距与现代块级公式卡片）",
+    "steps": [
+      "在 AI 侧边栏验证无花括号单参数与带花括号的样式命令（\\mathbb R / \\mathbb{R}、\\mathbf x、\\mathrm{SL}_n、\\mathcal G、\\mathfrak g、\\mathsf、\\mathtt、\\operatorname、\\boldsymbol / \\bm、\\text 等），确认无 LaTeX 命令裸露且支持花括号内嵌套上下标与符号",
+      "验证常用代数、微积分与逻辑算符（\\det、\\ker、\\dim、\\mid、\\middle|、\\bigl/\\bigr、\\in、\\notin、\\neq、\\leq、\\geq、\\subset、\\subseteq、\\forall、\\exists、\\to、\\mapsto、\\cdot、\\times、\\triangleleft、\\not\\in 等）正确转义，并在二元运算符、关系符与集合竖线 | / \\mid 两侧呈现舒适均衡的数学间距",
+      "在窄侧栏宽度下检查含多个行内公式的中英文段落（如 SL_n(\\mathbb R)、GL_n(\\mathbb R)、M_n(\\mathbb R)、b^{-1}），确认短行内公式作为整体换行不从中间拆断，长行内公式仅在顶层关系/逗号处自然折行",
+      "检查块级公式卡片的现代简洁排版：对称留白、细描边柔和分层底色（深浅色自适应）、\\text{...} 中文无衬线清晰混排、多行矩阵/分段函数（pmatrix/bmatrix/cases）对齐渲染，并保留「复制 LaTeX 公式」按钮与流式输出零卡顿",
+      "在 AIMarkdownMathTests 补齐无花括号样式命令、嵌套上下标、运算符与竖线间距、行内防拆断与矩阵/畸形输入降级单元测试，并通过真机架构编译与定向测试验收"
+    ],
+    "passes": false
+  },
+  {
+    "id": 175,
+    "category": "书架与导航",
+    "description": "书架左侧分类栏支持丝滑折叠与展开，折叠后主区域自适应扩展并保持分类与设置可达",
+    "steps": [
+      "在宽屏 iPad 书架根目录打开应用，确认左侧分类栏默认展开且顶部右侧展示清晰的折叠按钮（sidebar.left），点击后以平滑弹簧动画收起侧边栏",
+      "侧边栏折叠后，确认主区域平滑扩展至全宽且书架网格自适应增加列数，顶部大标题左侧出现对应的展开按钮，点击可顺滑恢复侧边栏",
+      "折叠态下切换到「最近删除」或「收藏夹」后，确认仍可在顶部一键展开侧边栏，并通过顶栏菜单正常进入设置或切换分类，不存在功能死角",
+      "重启应用后核对侧边栏折叠/展开偏好已持久化恢复；在 iPad 横竖屏旋转与 Split View 窄宽切换时自动适配不挤压溢出",
+      "在 GoodNotesLibraryUITests 新增侧边栏折叠/展开与主区宽度扩展验收用例，并回归全部既有书架侧边栏与回收站 UI 测试"
+    ],
+    "passes": false
+  },
+  {
+    "id": 176,
+    "category": "书架与视觉",
+    "description": "重塑书架主页面呼吸感网格、贴合式封面交互与轻量化顶栏，消除拥挤与悬浮按钮割裂",
+    "steps": [
+      "优化书架网格列宽、水平/垂直间距与封面内收留白：侧边栏展开时呈现舒展 4 列、折叠后自适应扩展为 5–6 列，横版白板、文件夹与竖版笔记本沿统一底线整齐排布",
+      "将收藏星标改为直接贴合在各封面自身右上角（含 4:3 横版白板与 3:4 竖版笔记本/PDF），彻底消除按钮漂浮在封面外黑底上的割裂感",
+      "移除封面右上角与文件夹前盖上的漂浮「...」圆钮，改用卡片下方居中标题旁的轻量下拉箭头（⌄）触发操作菜单，并补齐笔记本长按/右键上下文菜单，保持既有操作入口与自动化标识符零回归",
+      "精简卡片下方元信息为居中排版的标题与简洁中文日期/页数（支持今天/昨天/前天等本地化相对时间），并将搜索栏轻量化整合进顶栏与排序指示，释放垂直可视空间",
+      "通过真机架构编译，回归 GoodNotesLibraryUITests、SidebarBatchAndPDFCoverUITests、CreationSuiteUITests 及搜索相关 UI 测试，并截取展开态与折叠态模拟器截图目检验收"
+    ],
+    "passes": false
   }
 ]

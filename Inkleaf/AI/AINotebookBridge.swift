@@ -26,62 +26,127 @@ enum AINotebookBridge {
         pageSize: CGSize? = nil,
         includeScreenshot: Bool = false
     ) async -> AIPageContextSnapshot? {
-        guard !model.loadFailed else { return nil }
-        let resolvedID = pageID ?? model.currentPageID
-        guard let resolvedID, let index = model.index(of: resolvedID) else { return nil }
+        await extractPageMaterial(
+            model: model, pageID: pageID, notebookName: notebookName,
+            pageSize: pageSize, includeScreenshot: includeScreenshot
+        ).snapshot
+    }
+
+    /// PDF 服务以原文件为输入，负责原生正文优先、混合页补识别及去重。批注始终单独读取。
+    @MainActor
+    static func extractPageMaterial(
+        model: EditorModel,
+        pageID: UUID? = nil,
+        notebookName: String,
+        pageSize: CGSize? = nil,
+        includeScreenshot: Bool = false,
+        textProvider: any PDFPageTextProviding = PDFPageOCRService.shared,
+        handwritingRecognizer: @MainActor (PKDrawing, CGSize) async -> String? = recognizeHandwriting,
+        screenshotRenderer: @MainActor (EditorModel, Page, PKDrawing, CGSize) -> Data? = renderScreenshot
+    ) async -> AIPageMaterialExtractionResult {
+        guard !model.loadFailed, let id = pageID ?? model.currentPageID, let index = model.index(of: id)
+        else { return .unreadable("笔记或页面无法读取，请重新打开笔记。") }
         let page = model.pages[index]
-        let layoutSize = resolvedPageSize(for: page, preferred: pageSize)
+        let size = resolvedPageSize(for: page, preferred: pageSize)
+        model.ensureDrawingLoaded(id)
+        guard let drawing = model.drawings[id] else { return .unreadable("无法读取本页笔迹，请重新打开笔记。") }
 
+        let boxes = textBoxTexts(in: page)
+        let hasInk = !drawing.strokes.isEmpty
         var sections: [String] = []
-
-        let pdfText = pdfText(for: page, model: model)
-        if let pdfText, !pdfText.isEmpty {
-            sections.append("【PDF 原文】\n\(pdfText)")
-        }
-
-        let textBoxText = textBoxTexts(in: page)
-        if !textBoxText.isEmpty {
-            sections.append("【文本框】\n\(textBoxText.joined(separator: "\n\n"))")
-        }
-
-        // 只有没有可提取的 PDF 文本时才对手写笔迹做一次异步 OCR，避免重复识别。
-        if pdfText?.isEmpty ?? true {
-            model.ensureDrawingLoaded(resolvedID)
-            let drawing = model.drawing(for: resolvedID)
-            if !drawing.bounds.isEmpty,
-               let handwriting = await recognizeHandwriting(in: drawing, pageSize: layoutSize) {
-                sections.append("【手写识别】\n\(handwriting)")
+        var usedPDFOCR = false
+        var failure: AIPageActionFailureReason?
+        if let source = page.pdfSource {
+            let url = model.pdfURL(assetID: source.assetID)
+            do {
+                let document = try await textProvider.resolveDocument(
+                    for: url, pageIndex: source.pageIndex, forceRefresh: false
+                )
+                guard document.cacheKey == PDFPageOCRService.cacheKey(for: url, pageIndex: source.pageIndex)
+                else { return .unreadable("PDF 原件已更改，请重试。") }
+                // 仅页眉、页脚或页码也可能有非空 fullText，不能将其作为正文。
+                let text = normalizedText(document.fullText)
+                if document.hasUsableBodyText, !document.isBlank, !text.isEmpty {
+                    usedPDFOCR = document.source != .native
+                    let title: String
+                    switch document.source {
+                    case .native: title = "PDF 原文"
+                    case .ocr: title = "PDF 本地 OCR"
+                    case .hybrid: title = "PDF 原文与本地 OCR"
+                    }
+                    sections.append("【\(title)】\n\(text)")
+                }
+            } catch PDFPageOCRService.ResolutionError.pageUnavailable {
+                return .unreadable("无法打开 PDF 原件或找不到本页，请检查文件后重试。")
+            } catch PDFPageOCRService.ResolutionError.sourceChanged {
+                return .unreadable("PDF 原件已更改，请重试。")
+            } catch {
+                failure = .ocrFailed(detail: "本机未能完成 PDF 文字识别，请重试或预览截图后发送。")
             }
         }
 
-        var extractedText = sections.joined(separator: "\n\n")
-        if extractedText.count > maxExtractedCharacters {
-            extractedText = String(extractedText.prefix(maxExtractedCharacters))
+        guard !Task.isCancelled else { return .unreadable("已取消读取页面。") }
+        if !boxes.isEmpty {
+            sections.append("【文本框】\n\(boxes.joined(separator: "\n\n"))")
         }
+        if hasInk, let result = await handwritingRecognizer(drawing, size) {
+            let text = normalizedText(result)
+            if !text.isEmpty { sections.append("【手写识别】\n\(text)") }
+        }
+        guard !Task.isCancelled, model.index(of: id) == index, model.pages[index].modifiedAt == page.modifiedAt
+        else { return .unreadable("页面已更改，请重新提取。") }
 
+        let text = boundedText(sections)
         var screenshot: Data?
         if includeScreenshot {
-            let renderWidth = min(1024, max(640, layoutSize.width))
-            let drawing = model.drawingsForExport(pageIDs: [resolvedID])[resolvedID] ?? PKDrawing()
-            let image = PageExporter.image(
-                page: page,
-                drawing: drawing,
-                elements: page.elements,
-                imageURL: model.imageURL(assetID:),
-                width: renderWidth,
-                scale: 1.5,
-                pdfURL: model.pdfURL(assetID:)
-            )
-            screenshot = image.jpegData(compressionQuality: 0.72)
+            screenshot = screenshotRenderer(model, page, drawing, size)
+            // OCR 失败或没有正文时，用户仍可明确选择预览并发送截图。
+            failure = screenshot?.isEmpty == false ? nil : .screenshotFailed(detail: "未能生成本页截图，请重试。")
+        } else if text.isEmpty, failure == nil {
+            failure = .noUsableBodyText(pageNumber: index + 1)
         }
-
-        return AIPageContextSnapshot(
-            notebookName: notebookName,
-            pageID: resolvedID,
-            pageNumber: index + 1,
-            extractedText: extractedText,
-            screenshotJPEGData: screenshot
+        let snapshot = AIPageContextSnapshot(
+            notebookName: notebookName, pageID: id, pageNumber: index + 1,
+            extractedText: text, screenshotJPEGData: screenshot,
+            mayContainAnnotations: hasInk || !page.elements.isEmpty
         )
+        return AIPageMaterialExtractionResult(
+            snapshot: snapshot, hasUsableBodyText: !text.isEmpty, usedPDFOCR: usedPDFOCR,
+            includesTextBoxes: !boxes.isEmpty, includesHandwriting: hasInk, failure: failure
+        )
+    }
+
+    /// 超长 PDF 也为后续文本框和笔迹留出空间，短段未用完的额度优先还给正文。
+    private static func boundedText(_ sections: [String]) -> String {
+        var budget = maxExtractedCharacters - max(0, sections.count - 1) * 2
+        var result = sections
+        let shortestFirst = sections.indices.sorted { sections[$0].count < sections[$1].count }
+        for (offset, index) in shortestFirst.enumerated() {
+            let remaining = sections.count - offset
+            result[index] = String(sections[index].prefix(budget / remaining))
+            budget -= result[index].count
+        }
+        return result.joined(separator: "\n\n")
+    }
+
+    @MainActor
+    private static func renderScreenshot(
+        model: EditorModel, page: Page, drawing: PKDrawing, size: CGSize
+    ) -> Data? {
+        // 保持编辑器坐标宽度，只改变像素比例，防止渲染时笔迹与底图错位。
+        let height = page.height(forWidth: size.width)
+        guard size.width.isFinite, height.isFinite, size.width > 1, height > 1 else { return nil }
+        if let source = page.pdfSource {
+            guard let pdf = PDFDocumentCache.shared.page(at: model.pdfURL(assetID: source.assetID), index: source.pageIndex),
+                  pdf.pageRef != nil else { return nil }
+        }
+        let scale = min(2, 1200 / size.width, 2400 / height)
+        guard size.width * scale >= 1, height * scale >= 1 else { return nil }
+        let image = PageExporter.image(
+            page: page, drawing: drawing, elements: page.elements,
+            imageURL: model.imageURL(assetID:), width: size.width, scale: scale, pdfURL: model.pdfURL(assetID:)
+        )
+        return image.jpegData(compressionQuality: 0.72)
     }
 
     // MARK: - 写入笔记
@@ -211,15 +276,6 @@ enum AINotebookBridge {
         }
         let width: CGFloat = 600
         return CGSize(width: width, height: max(1, page.height(forWidth: width)))
-    }
-
-    private static func pdfText(for page: Page, model: EditorModel) -> String? {
-        guard let source = page.pdfSource else { return nil }
-        let url = model.pdfURL(assetID: source.assetID)
-        guard let pdfPage = PDFDocumentCache.shared.page(at: url, index: source.pageIndex),
-              let text = pdfPage.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else { return nil }
-        return text
     }
 
     private static func textBoxTexts(in page: Page) -> [String] {

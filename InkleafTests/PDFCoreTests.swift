@@ -443,14 +443,21 @@ final class PDFCoreTests: XCTestCase {
 
     // MARK: - #106 400% 矢量清晰度
 
-    func testPDFBackgroundUsesVectorTiledLayerConfiguration() {
+    func testPDFBackgroundUsesVectorTiledLayerConfiguration() throws {
         let view = PDFPageView.TiledPDFView()
-        let layer = view.layer as? CATiledLayer
-        XCTAssertNotNil(layer, "PDF 背景应使用 CATiledLayer 分块矢量渲染")
-        XCTAssertEqual(layer?.levelsOfDetail, 4)
-        XCTAssertEqual(layer?.levelsOfDetailBias, 3)
-        XCTAssertEqual(layer?.tileSize, CGSize(width: 512, height: 512))
+        let layer: CATiledLayer = view.vectorTiledLayer
+        XCTAssertEqual(layer.levelsOfDetail, 4)
+        XCTAssertEqual(layer.levelsOfDetailBias, 3)
+        XCTAssertEqual(layer.tileSize, CGSize(width: 512, height: 512))
         XCTAssertFalse(view.isUserInteractionEnabled, "PDF 背景不应拦截 PencilKit 书写")
+        XCTAssertTrue(view.isTiledOverlayHidden, "100% 默认浏览时应隐藏 CATiledLayer 避免翻页瓦片风暴")
+
+        let pdfURL = try writePDF(pageCount: 1, name: "zoom-tile-check")
+        view.configure(url: pdfURL, pageIndex: 0, zoom: 1.0, reportOpenTiming: false, extraRotation: 0)
+        XCTAssertTrue(view.isTiledOverlayHidden, "zoom=1.0 时保持底图模式，隐藏瓦片叠加层")
+
+        view.configure(url: pdfURL, pageIndex: 0, zoom: 2.0, reportOpenTiming: false, extraRotation: 0)
+        XCTAssertFalse(view.isTiledOverlayHidden, "zoom=2.0 时应激活矢量瓦片叠加层")
     }
 
     func testVectorRenderAt400PercentIsSharperThanUpscaledBitmap() throws {

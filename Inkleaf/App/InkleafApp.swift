@@ -5,6 +5,10 @@ import SwiftUI
 struct InkleafApp: App {
     init() {
         AIModuleBootstrap.install()
+        // UI 测试夹具：-resetLibrary 启动时默认展开左侧书架分类栏，保证既有几何断言零回归。
+        if CommandLine.arguments.contains("-resetLibrary") {
+            UserDefaults.standard.set(false, forKey: "library.sidebarCollapsed")
+        }
         // UI 测试钩子：故意写坏第一本笔记本的 notebook.json，用于验证 #96 的容错提示。
         if CommandLine.arguments.contains("-corruptFirstNotebookData") {
             Self.corruptFirstNotebookData()

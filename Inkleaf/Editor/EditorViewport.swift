@@ -1,8 +1,60 @@
 import PencilKit
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 private let pageCoordinateSpace = "editorViewportContent"
+
+private extension UIPanGestureRecognizer {
+    func pagingMotion(in view: UIView) -> CGPoint {
+        let speed = velocity(in: view)
+        return abs(speed.x) > 1 || abs(speed.y) > 1 ? speed : translation(in: view)
+    }
+}
+
+private class ViewportZoomScrollView: UIScrollView {
+    var isPinchInProgress = false
+    var lastPublishedZoom: CGFloat?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        // Pencil contacts belong to the canvas. Finger and indirect navigation stay on the viewport.
+        let navigationTouches: [UITouch.TouchType] = [.direct, .indirect, .indirectPointer]
+        let allowed = navigationTouches.map { NSNumber(value: $0.rawValue) }
+        panGestureRecognizer.allowedTouchTypes = allowed
+        pinchGestureRecognizer?.allowedTouchTypes = allowed
+        delaysContentTouches = false
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    var isHandlingPinch: Bool { isPinchInProgress || isZooming || isZoomBouncing }
+
+    func publishZoom(_ callback: ((CGFloat) -> Void)?) {
+        let scale = zoomScale
+        guard !isHandlingPinch, let callback,
+              lastPublishedZoom.map({ abs($0 - scale) > 0.0001 }) ?? true else { return }
+        lastPublishedZoom = scale
+        callback(scale)
+    }
+
+    func applyCenteringInsets(_ target: UIEdgeInsets, settling: Bool) {
+        let anchor = contentOffset
+        if contentInset != target { contentInset = target }
+        let bounded = ViewportPositionMath.clampOffset(
+            anchor, boundsSize: bounds.size, contentSize: contentSize, contentInset: target
+        )
+        // Preserve UIKit's pinch anchor on scrollable axes, including elastic overdrag.
+        // A non-scrollable axis has exactly one legal offset, which follows the changing size.
+        let lockX = contentSize.width + target.left + target.right <= bounds.width + 0.0001
+        let lockY = contentSize.height + target.top + target.bottom <= bounds.height + 0.0001
+        let offset = CGPoint(x: settling || lockX ? bounded.x : anchor.x,
+                             y: settling || lockY ? bounded.y : anchor.y)
+        if abs(offset.x - contentOffset.x) > 0.0001 || abs(offset.y - contentOffset.y) > 0.0001 {
+            setContentOffset(offset, animated: false)
+        }
+    }
+}
 
 /// 滑过末页自动加页的阈值与时间参数（测试可直接核对）。
 enum PullToAddPageMetrics {
@@ -37,18 +89,20 @@ extension View {
 /// 横向翻页模式下，每一页拥有独立的原生 UIScrollView 缩放容器（对齐 GoodNotes PagingView 架构）：
 /// - 外层翻页器只负责整页翻页（永远 100%），绝不会把相邻多页同时缩进屏幕；
 /// - 内层仅对当前单张白纸执行纯原生 120Hz UIKit 双指捏合（指尖对准哪里就丝滑放大哪里、支持双指同时边缩边移）；
-/// - 开启 bouncesZoom 弹性阻尼：低于 100% 时单页在屏幕正中柔和回弹归位到 100%，高于 100% 拥有原生惯性与边缘回弹。
+/// - 整页适配不是缩放下限，超过自由缩放的上下限才有弹性回弹。
 struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresentable {
     let pageID: UUID
     let isCurrentPage: Bool
     let paperSize: CGSize
     var isWhiteboard: Bool = false
+    var topFloatingInset: CGFloat = 0
     let requiresTwoFingerPan: Bool
     let fingerDrawingEnabled: Bool
     let canvasViewport: CanvasViewport
     var positionBridge: EditorViewportPositionBridge? = nil
     var restoreRequest: ViewportRestoreRequest? = nil
     var onRestoreCompleted: ((UUID) -> Void)? = nil
+    var pagingZoom: CGFloat = 1
     let onZoomChanged: (CGFloat) -> Void
     @ViewBuilder let content: () -> PageContent
 
@@ -67,9 +121,11 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             isCurrentPage: isCurrentPage,
             paperSize: paperSize,
             isWhiteboard: isWhiteboard,
+            topFloatingInset: topFloatingInset,
             requiresTwoFingerPan: requiresTwoFingerPan,
             fingerDrawingEnabled: fingerDrawingEnabled,
-            restoreRequest: restoreRequest
+            restoreRequest: restoreRequest,
+            pagingZoom: pagingZoom
         )
     }
 
@@ -85,6 +141,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         private var pageID: UUID
         private var isCurrentPage = false
         private var isWhiteboard = false
+        private var topFloatingInset: CGFloat = 0
         private var targetPaperSize: CGSize = .zero
         private var appliedPaperSize: CGSize = .zero
         private var appliedBoundsSize: CGSize = .zero
@@ -92,6 +149,8 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         private var pendingRestoreRequest: ViewportRestoreRequest?
         private var appliedRestoreID: UUID?
         private var isApplyingProgrammaticPosition = false
+        private var pagingZoom: CGFloat = 1
+        private var needsPageStartAlignment = true
 
         init(pageID: UUID, content: PageContent) {
             self.pageID = pageID
@@ -140,6 +199,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             applyPaperGeometryIfNeeded()
             updateCenteringInsets()
             applyPendingRestoreIfReady()
+            applyPagingZoomIfNeeded()
             if isCurrentPage {
                 canvasViewport?.updateDrawingRegions()
             }
@@ -154,14 +214,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             if let pendingRestoreRequest {
                 return pendingRestoreRequest.position
             }
-            let scale = NotebookReadingPosition.clampedZoom(pageScroll.zoomScale)
-            if scale <= 1.005 {
-                return NotebookReadingPosition(
-                    pageID: pageID,
-                    zoomScale: 1.0,
-                    normalizedCenter: NotebookReadingPosition.defaultCenter
-                )
-            }
+            let scale = pageScroll.zoomScale
             let boundsCenter = CGPoint(x: pageScroll.bounds.midX, y: pageScroll.bounds.midY)
             let centerInPaper = pageScroll.convert(boundsCenter, to: zoomContainer)
             let normalized = ViewportPositionMath.normalizedCenter(
@@ -171,13 +224,15 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             return NotebookReadingPosition(
                 pageID: pageID,
                 zoomScale: scale,
-                normalizedCenter: normalized
+                normalizedCenter: scale == 1.0 && paperFitsInViewport ? NotebookReadingPosition.defaultCenter : normalized,
+                minimum: pageScroll.minimumZoomScale
             )
         }
 
         func update(pageID: UUID, content: PageContent, isCurrentPage: Bool, paperSize: CGSize,
-                    isWhiteboard: Bool = false, requiresTwoFingerPan: Bool, fingerDrawingEnabled: Bool,
-                    restoreRequest: ViewportRestoreRequest?) {
+                    isWhiteboard: Bool = false, topFloatingInset: CGFloat = 0,
+                    requiresTwoFingerPan: Bool, fingerDrawingEnabled: Bool,
+                    restoreRequest: ViewportRestoreRequest?, pagingZoom: CGFloat = 1) {
             loadViewIfNeeded()
             if self.pageID != pageID {
                 positionBridge?.registerHorizontal(nil, for: self.pageID)
@@ -186,13 +241,12 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             let becameCurrent = isCurrentPage && !self.isCurrentPage
             let leftCurrent = !isCurrentPage && self.isCurrentPage
             self.isCurrentPage = isCurrentPage
+            self.pagingZoom = pagingZoom
+            if becameCurrent || leftCurrent { needsPageStartAlignment = true }
+            if becameCurrent { pageScroll.lastPublishedZoom = nil }
             self.isWhiteboard = isWhiteboard
+            self.topFloatingInset = max(0, topFloatingInset)
             self.targetPaperSize = paperSize
-            let minScale: CGFloat = isWhiteboard ? 0.45 : 1.0
-            if abs(pageScroll.minimumZoomScale - minScale) > 0.001 {
-                pageScroll.minimumZoomScale = minScale
-            }
-            pageScroll.isWhiteboard = isWhiteboard
             pageScroll.requiresTwoFingerPan = requiresTwoFingerPan
             pageScroll.fingerDrawingEnabled = fingerDrawingEnabled
             paperHost.rootView = content
@@ -208,9 +262,6 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             if leftCurrent {
                 positionBridge?.registerHorizontal(nil, for: pageID)
                 pendingRestoreRequest = nil
-                if pageScroll.zoomScale > 1.001 {
-                    resetZoomToFit()
-                }
                 anchorNormalizedCenter = NotebookReadingPosition.defaultCenter
             }
             applyPaperGeometryIfNeeded()
@@ -220,55 +271,55 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
                 positionBridge?.registerHorizontal(self, for: pageID)
                 if canvasViewport?.scrollView !== pageScroll {
                     canvasViewport?.scrollView = pageScroll
+                    canvasViewport?.isPinching = pageScroll.isHandlingPinch
                 }
                 applyPendingRestoreIfReady()
-                if becameCurrent && pendingRestoreRequest == nil {
-                    let reported = max(1.0, pageScroll.zoomScale)
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.isCurrentPage, self.pendingRestoreRequest == nil else { return }
-                        self.onZoomChanged?(reported <= 1.005 ? 1.0 : reported)
-                    }
-                    if let pos = currentReadingPosition() {
-                        positionBridge?.recordLivePosition(pos)
-                    }
-                }
-                canvasViewport?.updateDrawingRegions()
             }
+            applyPagingZoomIfNeeded()
+            if isCurrentPage { canvasViewport?.updateDrawingRegions() }
         }
 
         private func applyPaperGeometryIfNeeded() {
             let boundsSize = pageScroll.bounds.size
-            guard boundsSize.width > 1, boundsSize.height > 1,
+            guard !pageScroll.isHandlingPinch, boundsSize.width > 1, boundsSize.height > 1,
                   targetPaperSize.width > 1, targetPaperSize.height > 1 else { return }
+            let margins = EditorCanvasMetrics.horizontalFitPageMargin * 2
+            let usableWidth = max(1, boundsSize.width - margins)
+            let usableHeight = max(1, boundsSize.height - topFloatingInset - margins)
+            let fitPageScale = min(usableWidth / targetPaperSize.width, usableHeight / targetPaperSize.height)
+            let minScale = NotebookReadingPosition.freeZoomMinimum(
+                fitPageScale: fitPageScale, preferredMinimum: isWhiteboard ? 0.45 : 0.5
+            )
             let sizeChanged = abs(targetPaperSize.width - appliedPaperSize.width) > 0.5
                 || abs(targetPaperSize.height - appliedPaperSize.height) > 0.5
                 || abs(boundsSize.width - appliedBoundsSize.width) > 0.5
                 || abs(boundsSize.height - appliedBoundsSize.height) > 0.5
-            guard sizeChanged else { return }
+            guard sizeChanged || abs(pageScroll.minimumZoomScale - minScale) > 0.0001 else { return }
 
             let hadPriorGeometry = appliedPaperSize.width > 1 && appliedPaperSize.height > 1
                 && appliedBoundsSize.width > 1 && appliedBoundsSize.height > 1
-            let preservedZoom: CGFloat
-            if hadPriorGeometry && isCurrentPage && pendingRestoreRequest == nil && pageScroll.zoomScale > 1.001 {
-                preservedZoom = NotebookReadingPosition.clampedZoom(pageScroll.zoomScale)
-            } else {
-                preservedZoom = 1.0
-            }
+            let previousZoom = pageScroll.zoomScale
+            let preservesZoom = hadPriorGeometry && isCurrentPage && pendingRestoreRequest == nil
+                && !needsPageStartAlignment
+            let preservedZoom = min(max(minScale, previousZoom), pageScroll.maximumZoomScale)
 
             isApplyingProgrammaticPosition = true
             defer { isApplyingProgrammaticPosition = false }
 
             appliedPaperSize = targetPaperSize
             appliedBoundsSize = boundsSize
-            if pageScroll.zoomScale > 1.001 {
-                pageScroll.setZoomScale(1.0, animated: false)
-            }
-            zoomContainer.transform = .identity
-            zoomContainer.frame = CGRect(origin: .zero, size: targetPaperSize)
-            pageScroll.contentSize = targetPaperSize
+            pageScroll.minimumZoomScale = minScale
+            let currentScale = pageScroll.zoomScale
+            let scaledSize = CGSize(width: targetPaperSize.width * currentScale,
+                                    height: targetPaperSize.height * currentScale)
+            zoomContainer.bounds.size = targetPaperSize
+            zoomContainer.center = CGPoint(x: scaledSize.width / 2, y: scaledSize.height / 2)
+            pageScroll.contentSize = scaledSize
 
-            if preservedZoom > 1.001 {
-                pageScroll.setZoomScale(preservedZoom, animated: false)
+            if preservesZoom {
+                if abs(pageScroll.zoomScale - preservedZoom) > 0.0001 {
+                    pageScroll.setZoomScale(preservedZoom, animated: false)
+                }
                 updateCenteringInsets()
                 let offset = ViewportPositionMath.horizontalContentOffset(
                     for: anchorNormalizedCenter,
@@ -279,6 +330,13 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
                     contentInset: pageScroll.contentInset
                 )
                 pageScroll.setContentOffset(offset, animated: false)
+                if let position = currentReadingPosition() {
+                    positionBridge?.recordLivePosition(position)
+                }
+                if abs(previousZoom - pageScroll.zoomScale) > 0.0001 {
+                    positionBridge?.recordHorizontalZoom(pageScroll.zoomScale, for: pageID)
+                    publishZoomAfterUpdate()
+                }
             } else {
                 updateCenteringInsets()
                 if isWhiteboard {
@@ -293,7 +351,7 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         }
 
         private func applyPendingRestoreIfReady() {
-            guard isCurrentPage,
+            guard isCurrentPage, !pageScroll.isHandlingPinch,
                   let request = pendingRestoreRequest,
                   request.id != appliedRestoreID,
                   request.position.pageID == pageID,
@@ -301,18 +359,20 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
                   pageScroll.bounds.width > 1, pageScroll.bounds.height > 1
             else { return }
 
-            let targetZoom = request.alignTopInVertical
-                ? 1.0
-                : NotebookReadingPosition.clampedZoom(request.position.zoomScale)
-            let targetCenter = request.alignTopInVertical
-                ? NotebookReadingPosition.defaultCenter
-                : request.position.normalizedCenter
+            let targetZoom = clampedZoom(request.position.zoomScale)
+            let targetCenter = request.position.normalizedCenter
 
             isApplyingProgrammaticPosition = true
-            pageScroll.setZoomScale(targetZoom, animated: false)
+            if abs(pageScroll.zoomScale - targetZoom) > 0.0001 {
+                pageScroll.setZoomScale(targetZoom, animated: false)
+            }
             updateCenteringInsets()
             let offset: CGPoint
-            if targetZoom <= 1.005 {
+            let isDefaultCenter = abs(targetCenter.x - NotebookReadingPosition.defaultCenter.x) < 0.002
+                && abs(targetCenter.y - NotebookReadingPosition.defaultCenter.y) < 0.002
+            if request.alignToPageStart {
+                offset = pageStartOffset
+            } else if abs(targetZoom - 1.0) < 0.0001 && isDefaultCenter && paperFitsInViewport {
                 offset = CGPoint(x: -pageScroll.contentInset.left, y: -pageScroll.contentInset.top)
             } else {
                 offset = ViewportPositionMath.horizontalContentOffset(
@@ -327,59 +387,100 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
             pageScroll.setContentOffset(offset, animated: false)
             isApplyingProgrammaticPosition = false
 
-            anchorNormalizedCenter = targetZoom <= 1.005 ? NotebookReadingPosition.defaultCenter : targetCenter
             appliedRestoreID = request.id
             pendingRestoreRequest = nil
+            needsPageStartAlignment = false
 
-            let reportedZoom = targetZoom <= 1.005 ? 1.0 : targetZoom
             canvasViewport?.scrollView = pageScroll
             canvasViewport?.isPinching = false
             canvasViewport?.updateDrawingRegions()
-            positionBridge?.recordLivePosition(NotebookReadingPosition(
-                pageID: pageID,
-                zoomScale: reportedZoom,
-                normalizedCenter: anchorNormalizedCenter
-            ))
+            recordUserPosition()
+            publishZoomAfterUpdate()
             let completedID = request.id
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.isCurrentPage else { return }
-                self.onZoomChanged?(reportedZoom)
+                guard let self, self.appliedRestoreID == completedID else { return }
                 self.onRestoreCompleted?(completedID)
             }
         }
 
-        private func resetZoomToFit() {
-            isApplyingProgrammaticPosition = true
-            defer { isApplyingProgrammaticPosition = false }
-            pageScroll.setZoomScale(1.0, animated: false)
-            zoomContainer.transform = .identity
-            if appliedPaperSize.width > 1 {
-                zoomContainer.frame = CGRect(origin: .zero, size: appliedPaperSize)
-                pageScroll.contentSize = appliedPaperSize
-            }
-            updateCenteringInsets()
-            pageScroll.contentOffset = CGPoint(x: -pageScroll.contentInset.left,
-                                               y: -pageScroll.contentInset.top)
+        private func clampedZoom(_ zoom: CGFloat) -> CGFloat {
+            min(max(zoom, pageScroll.minimumZoomScale), pageScroll.maximumZoomScale)
         }
 
-        private func updateCenteringInsets() {
-            let boundsSize = pageScroll.bounds.size
-            guard boundsSize.width > 0, boundsSize.height > 0 else { return }
-            let contentSize = pageScroll.contentSize
-            let hInset = max(0, (boundsSize.width - contentSize.width) / 2)
-            let vInset = max(0, (boundsSize.height - contentSize.height) / 2)
-            let target = UIEdgeInsets(top: vInset, left: hInset, bottom: vInset, right: hInset)
-            if pageScroll.contentInset != target {
-                pageScroll.contentInset = target
+        private var pageStartOffset: CGPoint {
+            CGPoint(x: (pageScroll.contentSize.width - pageScroll.bounds.width) / 2,
+                    y: -pageScroll.contentInset.top)
+        }
+
+        func pageStartJumpWillMove(to pageID: UUID) -> Bool {
+            guard isCurrentPage, self.pageID == pageID else { return false }
+            let offset = pageStartOffset
+            return hypot(offset.x - pageScroll.contentOffset.x, offset.y - pageScroll.contentOffset.y) > 8
+        }
+
+        private func applyPagingZoomIfNeeded() {
+            guard !isApplyingProgrammaticPosition, !pageScroll.isHandlingPinch, pendingRestoreRequest == nil,
+                  appliedPaperSize.width > 1, appliedPaperSize.height > 1,
+                  needsPageStartAlignment || !isCurrentPage else { return }
+            let targetZoom = clampedZoom(positionBridge?.horizontalPagingZoom ?? pagingZoom)
+            let zoomChanged = abs(targetZoom - pageScroll.zoomScale) > 0.0001
+            guard zoomChanged || needsPageStartAlignment else { return }
+            needsPageStartAlignment = false
+            isApplyingProgrammaticPosition = true
+            if zoomChanged { pageScroll.setZoomScale(targetZoom, animated: false) }
+            updateCenteringInsets()
+            if isWhiteboard && targetZoom == 1.0 {
+                pageScroll.contentOffset = ViewportPositionMath.clampOffset(
+                    CGPoint(x: pageStartOffset.x, y: (pageScroll.contentSize.height - pageScroll.bounds.height) / 2),
+                    boundsSize: pageScroll.bounds.size, contentSize: pageScroll.contentSize, contentInset: pageScroll.contentInset
+                )
+            } else if pageScroll.contentOffset != pageStartOffset {
+                pageScroll.contentOffset = pageStartOffset
             }
-            let zoomed = isWhiteboard || pageScroll.zoomScale > 1.01 || pageScroll.isZooming || pageScroll.isZoomBouncing
+            isApplyingProgrammaticPosition = false
+            if isCurrentPage {
+                recordUserPosition()
+                publishZoomAfterUpdate()
+            }
+        }
+
+        private func publishZoomAfterUpdate() {
+            let pageID = self.pageID
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isCurrentPage, self.pageID == pageID,
+                      self.pendingRestoreRequest == nil else { return }
+                self.pageScroll.publishZoom(self.onZoomChanged)
+            }
+        }
+
+        private func updateCenteringInsets(settling: Bool = false) {
+            let boundsSize = pageScroll.bounds.size
+            guard boundsSize.width > 0, boundsSize.height > 0, appliedPaperSize.width > 1 else { return }
+            let contentSize = pageScroll.contentSize
+            let baseTopInset = topFloatingInset > 0 ? topFloatingInset : EditorCanvasMetrics.horizontalFitPageMargin
+            let target = ViewportPositionMath.centeringInsets(bounds: boundsSize, content: contentSize,
+                                                               topPadding: baseTopInset,
+                                                               bottomPadding: EditorCanvasMetrics.verticalOuterPadding)
+            pageScroll.applyCenteringInsets(target, settling: settling)
+            guard !pageScroll.isHandlingPinch else { return }
+            let verticallyScrollable = contentSize.height + target.top + target.bottom > boundsSize.height + 2
+            let zoomed = isWhiteboard || verticallyScrollable || pageScroll.zoomScale > 1.01
             pageScroll.bounces = zoomed
-            pageScroll.alwaysBounceVertical = isWhiteboard ? contentSize.height > boundsSize.height : pageScroll.zoomScale > 1.01
-            pageScroll.alwaysBounceHorizontal = contentSize.width > boundsSize.width
+            pageScroll.alwaysBounceVertical = isWhiteboard
+                ? contentSize.height > boundsSize.height
+                : (verticallyScrollable || pageScroll.zoomScale > 1.01)
+            pageScroll.alwaysBounceHorizontal = contentSize.width > boundsSize.width + 2
+        }
+
+        private var paperFitsInViewport: Bool {
+            pageScroll.contentSize.width <= pageScroll.bounds.width + 0.5
+                && pageScroll.contentSize.height + topFloatingInset <= pageScroll.bounds.height + 0.5
         }
 
         private func recordUserPosition() {
-            guard isCurrentPage, !isApplyingProgrammaticPosition, let pos = currentReadingPosition() else { return }
+            guard isCurrentPage, !isApplyingProgrammaticPosition, pendingRestoreRequest == nil else { return }
+            positionBridge?.recordHorizontalZoom(pageScroll.zoomScale, for: pageID)
+            guard let pos = currentReadingPosition() else { return }
             anchorNormalizedCenter = pos.normalizedCenter
             positionBridge?.recordLivePosition(pos)
         }
@@ -387,49 +488,44 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { zoomContainer }
 
         func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            guard !isApplyingProgrammaticPosition else { return }
+            pageScroll.isPinchInProgress = true
+            pageScroll.bounces = true
             if isCurrentPage {
                 canvasViewport?.scrollView = pageScroll
                 canvasViewport?.isPinching = true
                 canvasViewport?.updateDrawingRegions()
             }
-            updateCenteringInsets()
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
-            updateCenteringInsets()
+            if !isApplyingProgrammaticPosition { updateCenteringInsets() }
             if isCurrentPage {
                 canvasViewport?.updateDrawingRegions()
-                if !isApplyingProgrammaticPosition && (pageScroll.isZooming || pageScroll.isTracking) {
-                    recordUserPosition()
-                }
             }
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
             guard !isApplyingProgrammaticPosition else { return }
-            let settledScale = max(1.0, scale)
-            updateCenteringInsets()
-            if settledScale <= 1.005 {
-                isApplyingProgrammaticPosition = true
-                pageScroll.contentOffset = CGPoint(x: -pageScroll.contentInset.left,
-                                                   y: -pageScroll.contentInset.top)
-                isApplyingProgrammaticPosition = false
-                anchorNormalizedCenter = NotebookReadingPosition.defaultCenter
-            }
+            pageScroll.isPinchInProgress = false
+            isApplyingProgrammaticPosition = true
+            // UIKit owns the final scale. The delegate's measurement is not a second zoom command.
+            updateCenteringInsets(settling: !pageScroll.isHandlingPinch)
+            isApplyingProgrammaticPosition = false
             if isCurrentPage {
                 canvasViewport?.isPinching = false
                 canvasViewport?.updateDrawingRegions()
-                let reported = settledScale <= 1.005 ? 1.0 : settledScale
-                onZoomChanged?(reported)
                 recordUserPosition()
+                publishZoomAfterUpdate()
             }
+            pageScroll.setNeedsLayout()
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             if isCurrentPage {
                 canvasViewport?.updateDrawingRegions()
-                if !isApplyingProgrammaticPosition
-                    && (pageScroll.isDragging || pageScroll.isDecelerating || pageScroll.isZooming || pageScroll.isTracking) {
+                if !pageScroll.isHandlingPinch
+                    && (pageScroll.isDragging || pageScroll.isDecelerating || pageScroll.isTracking) {
                     recordUserPosition()
                 }
             }
@@ -446,20 +542,22 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
         }
     }
 
-    private final class PageZoomScrollView: UIScrollView {
-        var isWhiteboard = false
+    private final class PageZoomScrollView: ViewportZoomScrollView {
         var requiresTwoFingerPan = false
         var fingerDrawingEnabled = false
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             if gestureRecognizer === panGestureRecognizer {
-                let exceedsBounds = contentSize.width > bounds.width + 2 || contentSize.height > bounds.height + 2
-                // 100% 整页适配状态下，将滑动手势直接交给外层横向翻页器以顺滑翻页与拉出末页虚影；无限白板则保持二维自由漫游。
-                if !isWhiteboard && zoomScale <= 1.01 && !isZooming && !isZoomBouncing {
-                    return false
-                }
-                if isWhiteboard && !exceedsBounds && !isZooming && !isZoomBouncing {
-                    return false
+                let exceedsWidth = contentSize.width > bounds.width + 2
+                let exceedsHeight = contentSize.height + contentInset.top + contentInset.bottom > bounds.height + 2
+                let exceedsBounds = exceedsWidth || exceedsHeight
+                if !isHandlingPinch {
+                    if !exceedsBounds { return false }
+                    if panGestureRecognizer.numberOfTouches < 2,
+                       ViewportPositionMath.canPageHorizontally(
+                            motion: panGestureRecognizer.pagingMotion(in: self), offset: contentOffset.x,
+                            boundsWidth: bounds.width, contentWidth: contentSize.width, inset: contentInset
+                       ) { return false }
                 }
                 if requiresTwoFingerPan && panGestureRecognizer.numberOfTouches < 2 {
                     return false
@@ -467,7 +565,9 @@ struct HorizontalPageZoomContainer<PageContent: View>: UIViewControllerRepresent
                 if fingerDrawingEnabled && panGestureRecognizer.numberOfTouches == 1 {
                     var target = hitTest(gestureRecognizer.location(in: self), with: nil)
                     while let view = target, view !== self {
-                        if view is PKCanvasView { return false }
+                        if view is PKCanvasView || (view as? DrawingCanvas.PageDrawingView)?.customEraserActive == true {
+                            return false
+                        }
                         target = view.superview
                     }
                 }
@@ -510,7 +610,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.onPageChanged = { pageID = $0 }
-        controller.onZoomChanged = { zoom = $0 }
+        controller.onZoomChanged = { if zoom != $0 { zoom = $0 } }
         controller.onPullPastEndAddPage = onPullPastEndAddPage
         controller.onRestoreCompleted = onRestoreCompleted
         controller.canvasViewport = canvasViewport
@@ -557,6 +657,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
 
         private let scroll = InkScrollView()
         private let host: UIHostingController<DocumentContent>
+        private let zoomContentView = UIView()
         private let pullIndicator = PullToAddIndicatorView()
         private let pageBadge = FloatingPageBadgeView()
         private let haptic = UIImpactFeedbackGenerator(style: .light)
@@ -575,14 +676,16 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private var hideBadgeWorkItem: DispatchWorkItem?
         private var pullToAddEnabled = true
         private var floatingPageNumberEnabled = true
-        private var hostWidthConstraint: NSLayoutConstraint!
-        private var hostHeightConstraint: NSLayoutConstraint!
+        private var lastKnownPageCount = 1
+        private var horizontalHostConstraints: [NSLayoutConstraint] = []
+        private var needsVerticalMeasurement = true
         private var pendingRestoreRequest: ViewportRestoreRequest?
         private var appliedRestoreRequestID: UUID?
         private var isApplyingProgrammaticPosition = false
         private var anchorVerticalPosition: NotebookReadingPosition?
         private var pendingVerticalReanchor = false
         private var lastLayoutBoundsSize: CGSize = .zero
+        private var representativePageHeight: CGFloat = 0
 
         init(content: Content, scrollDirection: ScrollDirection) {
             self.scrollDirection = scrollDirection
@@ -603,20 +706,19 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             view = scroll
             scroll.accessibilityIdentifier = "editor.viewport"
             scroll.delegate = self
+            scroll.scrollDirection = scrollDirection
             scroll.minimumZoomScale = 1.0
             scroll.maximumZoomScale = scrollDirection == .horizontal ? 1.0 : 4.0
             scroll.bouncesZoom = scrollDirection == .vertical
             scroll.pinchGestureRecognizer?.isEnabled = scrollDirection == .vertical
             scroll.contentInsetAdjustmentBehavior = .never
             scroll.backgroundColor = .clear
+            scroll.activePageScrollView = { [weak self] in self?.canvasViewport?.scrollView }
             scroll.onContentSizeChanged = { [weak self] _ in
-                guard let self, !self.isApplyingProgrammaticPosition else { return }
+                guard let self, self.scrollDirection == .horizontal,
+                      !self.isApplyingProgrammaticPosition else { return }
                 self.centerDocument()
                 self.applyRequestedPage()
-                if self.pendingVerticalReanchor, self.scrollDirection == .vertical,
-                   self.pendingRestoreRequest == nil, self.requestedPageID == nil {
-                    self.reanchorVerticalPositionIfPossible()
-                }
             }
 
             let undoTap = historyTap(touches: 2, action: #selector(undoWithTap(_:)))
@@ -633,19 +735,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
 
             addChild(host)
             host.safeAreaRegions = []
-            host.sizingOptions = .intrinsicContentSize
             host.view.backgroundColor = .clear
-            host.view.translatesAutoresizingMaskIntoConstraints = false
-            scroll.addSubview(host.view)
-            hostWidthConstraint = host.view.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
-            hostHeightConstraint = host.view.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
-            NSLayoutConstraint.activate([
-                host.view.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-                host.view.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-                host.view.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-                host.view.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-                scrollDirection == .vertical ? hostWidthConstraint : hostHeightConstraint
-            ])
+            attachDocumentHost()
             host.didMove(toParent: self)
 
             scroll.alwaysBounceHorizontal = scrollDirection == .horizontal
@@ -661,6 +752,70 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             scroll.addSubview(pageBadge)
         }
 
+        private func attachDocumentHost() {
+            NSLayoutConstraint.deactivate(horizontalHostConstraints)
+            horizontalHostConstraints = []
+            host.view.removeFromSuperview()
+            zoomContentView.removeFromSuperview()
+            if scrollDirection == .vertical {
+                host.sizingOptions = []
+                host.view.translatesAutoresizingMaskIntoConstraints = true
+                zoomContentView.bounds = .zero
+                scroll.insertSubview(zoomContentView, at: 0)
+                zoomContentView.addSubview(host.view)
+                needsVerticalMeasurement = true
+                return
+            }
+            host.sizingOptions = .intrinsicContentSize
+            host.view.translatesAutoresizingMaskIntoConstraints = false
+            scroll.insertSubview(host.view, at: 0)
+            horizontalHostConstraints = [
+                host.view.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+                host.view.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+                host.view.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+                host.view.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+                host.view.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+            ]
+            NSLayoutConstraint.activate(horizontalHostConstraints)
+        }
+
+        private func layoutVerticalDocumentIfNeeded() {
+            let width = scroll.bounds.width
+            guard scrollDirection == .vertical, !scroll.isHandlingPinch,
+                  !isApplyingProgrammaticPosition, width > 1,
+                  needsVerticalMeasurement || abs(zoomContentView.bounds.width - width) > 0.5
+            else { return }
+            if let expected = expectedPageFrames.values.first, abs(expected.width - width) > 2 { return }
+            isApplyingProgrammaticPosition = true
+            defer { isApplyingProgrammaticPosition = false }
+            needsVerticalMeasurement = false
+            let measured = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+            guard measured.height.isFinite else { return }
+            // LazyVStack can report the previous layout's height while its new width is resolving.
+            // Known page geometry keeps a resize or a jump to a not-yet-realized page reachable.
+            let lastPageBottom = expectedPageFrames.values.lazy.map(\.maxY).max() ?? 0
+            let size = CGSize(width: width, height: max(1, measured.height, lastPageBottom))
+            guard abs(size.width - zoomContentView.bounds.width) > 0.5
+                || abs(size.height - zoomContentView.bounds.height) > 0.5 else { return }
+
+            // Bounds are unscaled. Never write a frame on the view that UIKit has transformed.
+            let offset = scroll.contentOffset
+            let scale = scroll.zoomScale
+            let scaledSize = CGSize(width: size.width * scale, height: size.height * scale)
+            zoomContentView.bounds = CGRect(origin: .zero, size: size)
+            zoomContentView.center = CGPoint(x: scaledSize.width / 2, y: scaledSize.height / 2)
+            host.view.frame = zoomContentView.bounds
+            scroll.contentSize = scaledSize
+            centerDocument()
+            let clampedOffset = ViewportPositionMath.clampOffset(
+                offset, boundsSize: scroll.bounds.size,
+                contentSize: scaledSize, contentInset: scroll.contentInset
+            )
+            if clampedOffset != scroll.contentOffset {
+                scroll.setContentOffset(clampedOffset, animated: false)
+            }
+        }
+
         private func historyTap(touches: Int, action: Selector) -> UITapGestureRecognizer {
             let gesture = UITapGestureRecognizer(target: self, action: action)
             gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -669,12 +824,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         @objc private func undoWithTap(_ gesture: UITapGestureRecognizer) {
-            selectCanvas(for: gesture)
+            guard selectCanvas(for: gesture) else { return }
             historyController?.undo()
         }
 
         @objc private func redoWithTap(_ gesture: UITapGestureRecognizer) {
-            selectCanvas(for: gesture)
+            guard selectCanvas(for: gesture) else { return }
             historyController?.redo()
         }
 
@@ -682,15 +837,18 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             onThreeFingerSwipeDown?()
         }
 
-        private func selectCanvas(for gesture: UITapGestureRecognizer) {
+        private func selectCanvas(for gesture: UITapGestureRecognizer) -> Bool {
+            guard canvasViewport?.hasPendingInk != true else { return false }
             var target = scroll.hitTest(gesture.location(in: scroll), with: nil)
             while let view = target, view !== scroll {
                 if let page = view as? DrawingCanvas.PageDrawingView {
+                    guard page.appliedInitialDrawing, !page.hasPendingInk else { return false }
                     historyController?.canvas = page.canvas
-                    return
+                    return true
                 }
                 target = view.superview
             }
+            return false
         }
 
         private func resolvedFrame(for id: UUID) -> CGRect? {
@@ -722,34 +880,33 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 centerInPaper: centerInHost,
                 paperRect: paperRect
             )
-            let scale = NotebookReadingPosition.clampedZoom(scroll.zoomScale)
             return NotebookReadingPosition(
                 pageID: pageID,
-                zoomScale: scale <= 1.005 ? 1.0 : scale,
-                normalizedCenter: normalized
+                zoomScale: scroll.zoomScale,
+                normalizedCenter: normalized,
+                minimum: scroll.minimumZoomScale
             )
         }
 
-        func verticalTopJumpWillMove(to pageID: UUID) -> Bool {
+        func pageStartJumpWillMove(to pageID: UUID) -> Bool {
             guard scrollDirection == .vertical,
                   scroll.window != nil,
                   scroll.bounds.height > 1,
                   let frame = resolvedFrame(for: pageID)
             else { return false }
-            if scroll.zoomScale > 1.02 { return true }
-            return ViewportPositionMath.verticalTopJumpMovesViewport(
+            let centeredX = (scroll.contentSize.width - scroll.bounds.width) / 2
+            return abs(centeredX - scroll.contentOffset.x) > 8 || ViewportPositionMath.verticalTopJumpMovesViewport(
                 currentOffsetY: scroll.contentOffset.y,
                 pageFrame: frame,
                 boundsHeight: scroll.bounds.height,
                 contentHeight: scroll.contentSize.height,
-                contentInset: scroll.contentInset
+                contentInset: scroll.contentInset,
+                zoom: scroll.zoomScale
             )
         }
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
-            centerDocument()
-            updatePagingEnabled()
             let boundsChanged = lastLayoutBoundsSize.width > 1 && lastLayoutBoundsSize.height > 1
                 && (abs(scroll.bounds.width - lastLayoutBoundsSize.width) > 0.5
                     || abs(scroll.bounds.height - lastLayoutBoundsSize.height) > 0.5)
@@ -767,6 +924,10 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                     }
                 }
             }
+            layoutVerticalDocumentIfNeeded()
+            updateVerticalMinimumZoomScale()
+            centerDocument()
+            updatePagingEnabled()
             applyRequestedPage()
             if pendingVerticalReanchor, scrollDirection == .vertical,
                pendingRestoreRequest == nil, requestedPageID == nil {
@@ -791,28 +952,39 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             self.pullToAddEnabled = pullToAddEnabled
             self.floatingPageNumberEnabled = floatingPageNumberEnabled
             self.lastPagePaperSize = lastPagePaperSize
+            self.lastKnownPageCount = max(1, pageCount)
             if !pullToAddEnabled {
                 isArmedToAddPage = false
                 hidePullIndicator()
             }
             if !floatingPageNumberEnabled { hideFloatingPageBadge() }
-            pageBadge.update(page: currentPageNumber, count: pageCount)
+            let isMidHorizontalSwipe = scrollDirection == .horizontal
+                && (scroll.isDragging || scroll.isDecelerating)
+            if !isMidHorizontalSwipe {
+                pageBadge.update(page: currentPageNumber, count: pageCount)
+            }
             positionFloatingPageBadge()
             if scrollDirection != self.scrollDirection {
                 loadViewIfNeeded()
-                self.scrollDirection = scrollDirection
-                if scroll.zoomScale > 1.001 {
+                // Reset while the old vertical zoom view is still registered with UIKit.
+                scroll.isPinchInProgress = false
+                scroll.lastPublishedZoom = nil
+                canvasViewport?.isPinching = false
+                if scroll.zoomScale != 1.0 {
                     isApplyingProgrammaticPosition = true
                     scroll.setZoomScale(1.0, animated: false)
                     isApplyingProgrammaticPosition = false
                 }
-                if restoreRequest == nil {
+                self.scrollDirection = scrollDirection
+                scroll.scrollDirection = scrollDirection
+                if restoreRequest == nil && scrollDirection == .vertical {
                     DispatchQueue.main.async { [weak self] in
-                        self?.onZoomChanged?(1.0)
+                        guard let self, self.scrollDirection == .vertical else { return }
+                        self.scroll.publishZoom(self.onZoomChanged)
                     }
                 }
                 // 横向模式下外层只做纯分页器（缩放交给每页独立 HorizontalPageZoomContainer）；
-                // 纵向长卷模式下外层直接提供 1.0...4.0 原生弹性双指缩放。
+                // 纵向长卷由外层缩放，下限随视口和单页高度而定。
                 scroll.minimumZoomScale = 1.0
                 scroll.maximumZoomScale = scrollDirection == .horizontal ? 1.0 : 4.0
                 scroll.bouncesZoom = scrollDirection == .vertical
@@ -820,11 +992,11 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 if scrollDirection == .vertical {
                     canvasViewport?.scrollView = scroll
                 }
-                hostWidthConstraint.isActive = scrollDirection == .vertical
-                hostHeightConstraint.isActive = scrollDirection == .horizontal
+                attachDocumentHost()
                 updatePagingEnabled()
                 pageFrames = [:]
                 self.expectedPageFrames = [:]
+                representativePageHeight = 0
                 requestedPageID = pageID ?? visiblePageID
                 anchorVerticalPosition = nil
                 pendingVerticalReanchor = false
@@ -869,6 +1041,9 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             }
             let previousExpected = visiblePageID.flatMap { self.expectedPageFrames[$0] }
             self.expectedPageFrames = expectedPageFrames
+            if scrollDirection == .vertical {
+                updateRepresentativePageHeight(from: expectedPageFrames.isEmpty ? pageFrames : expectedPageFrames)
+            }
             if pendingRestoreRequest == nil, requestedPageID == nil,
                let visiblePageID, let previousExpected,
                let updatedExpected = expectedPageFrames[visiblePageID] {
@@ -883,14 +1058,22 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                     }
                 }
             }
-            scroll.isScrollEnabled = true
-            scroll.pinchGestureRecognizer?.isEnabled = scrollDirection == .vertical
             scroll.requiresTwoFingerPan = requiresTwoFingerPan
             scroll.fingerDrawingEnabled = fingerDrawingEnabled
             host.rootView = DocumentContent(content: content, onPageFramesChanged: { [weak self] frames in
                 guard let self else { return }
                 let previousFrame = visiblePageID.flatMap { self.pageFrames[$0] }
+                let framesChanged = frames != pageFrames
                 pageFrames = frames
+                if self.scrollDirection == .vertical {
+                    if framesChanged {
+                        needsVerticalMeasurement = true
+                        scroll.setNeedsLayout()
+                    }
+                    if self.expectedPageFrames.isEmpty {
+                        updateRepresentativePageHeight(from: frames)
+                    }
+                }
                 if self.expectedPageFrames.isEmpty,
                    pendingRestoreRequest == nil, requestedPageID == nil,
                    let visiblePageID, let previousFrame,
@@ -899,7 +1082,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                         || abs(frame.minY - previousFrame.minY) > 1
                     let widthChanged = abs(frame.width - previousFrame.width) > 1
                     if originShifted || widthChanged {
-                        if scrollDirection == .vertical, anchorVerticalPosition?.pageID == visiblePageID {
+                        if self.scrollDirection == .vertical, anchorVerticalPosition?.pageID == visiblePageID {
                             pendingVerticalReanchor = true
                         } else {
                             requestedPageID = visiblePageID
@@ -907,7 +1090,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                     }
                 }
                 applyRequestedPage()
-                if pendingVerticalReanchor, scrollDirection == .vertical,
+                if pendingVerticalReanchor, self.scrollDirection == .vertical,
                    pendingRestoreRequest == nil, requestedPageID == nil {
                     reanchorVerticalPositionIfPossible()
                 }
@@ -918,6 +1101,11 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                     if !pageStillExists { reportVisiblePage() }
                 }
             })
+            if scrollDirection == .vertical {
+                needsVerticalMeasurement = true
+                layoutVerticalDocumentIfNeeded()
+                scroll.setNeedsLayout()
+            }
             applyRequestedPage()
             if pendingVerticalReanchor, scrollDirection == .vertical,
                pendingRestoreRequest == nil, requestedPageID == nil {
@@ -926,7 +1114,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? {
-            scrollDirection == .vertical ? host.view : nil
+            scrollDirection == .vertical ? zoomContentView : nil
         }
 
         private func recordVerticalUserPosition() {
@@ -944,7 +1132,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         private func reanchorVerticalPositionIfPossible() {
             guard scrollDirection == .vertical,
                   !isApplyingProgrammaticPosition,
-                  !scroll.isDragging, !scroll.isDecelerating, !scroll.isZooming,
+                  !scroll.isDragging, !scroll.isDecelerating, !scroll.isHandlingPinch,
                   let anchor = anchorVerticalPosition,
                   let frame = resolvedFrame(for: anchor.pageID),
                   scroll.bounds.width > 1, scroll.bounds.height > 1,
@@ -972,7 +1160,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         private func finishVerticalUserInteraction() {
-            guard scrollDirection == .vertical, !isApplyingProgrammaticPosition else { return }
+            guard scrollDirection == .vertical, !isApplyingProgrammaticPosition, !scroll.isHandlingPinch else { return }
             guard pendingVerticalReanchor else {
                 reportVisiblePage()
                 recordVerticalUserPosition()
@@ -980,7 +1168,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.scrollDirection == .vertical,
-                      !self.scroll.isDragging, !self.scroll.isDecelerating, !self.scroll.isZooming
+                      !self.scroll.isDragging, !self.scroll.isDecelerating, !self.scroll.isHandlingPinch
                 else { return }
                 if self.pendingVerticalReanchor {
                     self.reanchorVerticalPositionIfPossible()
@@ -997,13 +1185,18 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 canvasViewport?.updateDrawingRegions()
             }
             let isUserScrolling = scroll.isDragging || scroll.isDecelerating
-                || scroll.isTracking || scroll.isZooming
+                || scroll.isTracking
                 || scroll.panGestureRecognizer.state == .began
                 || scroll.panGestureRecognizer.state == .changed
             if !isApplyingProgrammaticPosition && isUserScrolling {
-                reportVisiblePage()
-                if scrollDirection == .vertical {
-                    recordVerticalUserPosition()
+                switch scrollDirection {
+                case .vertical:
+                    if !scroll.isHandlingPinch {
+                        reportVisiblePage()
+                        recordVerticalUserPosition()
+                    }
+                case .horizontal:
+                    handleHorizontalUserScroll()
                 }
             }
             updatePullPastEndState()
@@ -1013,6 +1206,40 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             positionFloatingPageBadge()
         }
 
+        /// 横向分页滑动中避免在第 50% 位置打断 120Hz 减速动画：
+        /// - 仅更新纯 UIKit 页码浮标；
+        /// - 相邻 ±1 页已在活跃窗口中挂载，留到减速/松手结束后一次性提交 SwiftUI 状态；
+        /// - 若连续快滑跨越 ≥2 页，立即提交以保证活跃页窗口跟得上。
+        private func handleHorizontalUserScroll() {
+            guard requestedPageID == nil, pendingRestoreRequest == nil,
+                  !scroll.activePageIsPinching,
+                  !isAnimatingToPage, !isApplyingProgrammaticPosition else { return }
+            let frames = expectedPageFrames.isEmpty ? pageFrames : expectedPageFrames
+            let center = CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY)
+            let reading = scroll.convert(center, to: host.view)
+            guard let candidateID = ViewportPositionMath.visiblePageID(
+                for: reading,
+                in: frames,
+                scrollDirection: .horizontal,
+                preferredPageID: visiblePageID
+            ) else { return }
+
+            let pageWidth = scroll.bounds.width
+            if pageWidth > 1, let candidateFrame = frames[candidateID] {
+                let pageNumber = Int((candidateFrame.minX / pageWidth).rounded()) + 1
+                pageBadge.update(page: pageNumber, count: lastKnownPageCount)
+                if let currentID = visiblePageID, let currentFrame = frames[currentID] {
+                    if abs(candidateFrame.minX - currentFrame.minX) > pageWidth * 1.5 {
+                        reportVisiblePage()
+                    }
+                    return
+                }
+            }
+            if visiblePageID == nil {
+                reportVisiblePage()
+            }
+        }
+
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             isAnimatingToPage = false
             pendingVerticalReanchor = false
@@ -1020,11 +1247,25 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             isArmedToAddPage = false
             haptic.prepare()
             hidePullIndicator()
+            // 连续快翻时若上一页减速尚未结束就开始下一次滑动，先提交已到达的页，防止活跃窗口滞后。
+            if scrollDirection == .horizontal, !isApplyingProgrammaticPosition {
+                reportVisiblePage()
+            }
         }
 
         func scrollViewWillEndDragging(_ scrollView: UIScrollView,
                                        withVelocity velocity: CGPoint,
                                        targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+            if scrollDirection == .horizontal, scroll.activePageIsPinching {
+                // A pinch can begin while a previous paging swipe is still in flight.
+                if let visiblePageID, let frame = resolvedFrame(for: visiblePageID) {
+                    targetContentOffset.pointee.x = min(max(0, frame.minX),
+                                                        max(0, scroll.contentSize.width - scroll.bounds.width))
+                }
+                isArmedToAddPage = false
+                hidePullIndicator()
+                return
+            }
             let shouldAddPage = isArmedToAddPage && pullToAddEnabled
                 && CFAbsoluteTimeGetCurrent() >= pullAddCooldownUntil
             isArmedToAddPage = false
@@ -1050,13 +1291,21 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate {
                 scheduleHideFloatingPageBadge()
-                finishVerticalUserInteraction()
+                if scrollDirection == .horizontal {
+                    reportVisiblePage()
+                } else {
+                    finishVerticalUserInteraction()
+                }
             }
         }
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             scheduleHideFloatingPageBadge()
-            finishVerticalUserInteraction()
+            if scrollDirection == .horizontal {
+                reportVisiblePage()
+            } else {
+                finishVerticalUserInteraction()
+            }
         }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
@@ -1071,7 +1320,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             guard pullToAddEnabled,
                   onPullPastEndAddPage != nil,
                   scroll.isDragging,
-                  scroll.zoomScale <= 1.05,
+                  !scroll.isHandlingPinch, !scroll.activePageIsPinching,
+                  scroll.zoomScale <= 1.05, scroll.activePageZoomScale <= 1.05,
                   CFAbsoluteTimeGetCurrent() >= pullAddCooldownUntil
             else { return }
 
@@ -1192,42 +1442,75 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
-            centerDocument()
-            updatePagingEnabled()
+            if scrollDirection == .vertical && !isApplyingProgrammaticPosition { centerDocument() }
             canvasViewport?.updateDrawingRegions()
-            if !isApplyingProgrammaticPosition {
-                reportVisiblePage()
-                if scroll.isZooming || scroll.isTracking {
-                    recordVerticalUserPosition()
-                }
-            }
         }
 
         func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
-            guard !isApplyingProgrammaticPosition else { return }
+            guard scrollDirection == .vertical, !isApplyingProgrammaticPosition else { return }
+            scroll.isPinchInProgress = true
             pendingVerticalReanchor = false
+            isArmedToAddPage = false
+            hidePullIndicator()
             canvasViewport?.isPinching = true
             canvasViewport?.updateDrawingRegions()
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-            guard !isApplyingProgrammaticPosition else { return }
+            guard scrollDirection == .vertical, !isApplyingProgrammaticPosition else { return }
+            scroll.isPinchInProgress = false
+            isApplyingProgrammaticPosition = true
+            centerDocument(settling: !scroll.isHandlingPinch)
+            isApplyingProgrammaticPosition = false
             canvasViewport?.isPinching = false
-            let settledScale = max(1.0, scale)
-            centerDocument()
-            updatePagingEnabled()
             canvasViewport?.updateDrawingRegions()
-            onZoomChanged?(settledScale <= 1.005 ? 1.0 : settledScale)
             finishVerticalUserInteraction()
+            scroll.setNeedsLayout()
+            publishVerticalZoomAfterUpdate()
         }
 
-        private func centerDocument() {
-            let horizontalInset = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
-            let verticalInset = max(0, (scroll.bounds.height - scroll.contentSize.height) / 2)
-            let target = UIEdgeInsets(top: verticalInset, left: horizontalInset,
-                                      bottom: verticalInset, right: horizontalInset)
-            if scroll.contentInset != target {
-                scroll.contentInset = target
+        private func updateRepresentativePageHeight(from frames: [UUID: CGRect]) {
+            // The tallest page gives a stable fit reference for mixed-size documents.
+            // Changing the visible page while panning must not change the active zoom range.
+            representativePageHeight = frames.values.lazy.map(\.height).max() ?? 0
+        }
+
+        private func updateVerticalMinimumZoomScale() {
+            guard scrollDirection == .vertical, scroll.bounds.height > 1,
+                  representativePageHeight > 1, !scroll.isHandlingPinch,
+                  !isApplyingProgrammaticPosition else { return }
+            let usableHeight = max(1, scroll.bounds.height - EditorCanvasMetrics.verticalOuterPadding * 2)
+            let minScale = NotebookReadingPosition.freeZoomMinimum(
+                fitPageScale: usableHeight / representativePageHeight
+            )
+            guard abs(scroll.minimumZoomScale - minScale) > 0.0001 else { return }
+
+            let previousZoom = scroll.zoomScale
+            isApplyingProgrammaticPosition = true
+            scroll.minimumZoomScale = minScale
+            if scroll.zoomScale < minScale {
+                scroll.setZoomScale(minScale, animated: false)
+            }
+            isApplyingProgrammaticPosition = false
+            guard abs(previousZoom - scroll.zoomScale) > 0.0001 else { return }
+            if anchorVerticalPosition != nil { pendingVerticalReanchor = true }
+            publishVerticalZoomAfterUpdate()
+        }
+
+        private func publishVerticalZoomAfterUpdate() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.scrollDirection == .vertical,
+                      self.pendingRestoreRequest == nil else { return }
+                self.scroll.publishZoom(self.onZoomChanged)
+            }
+        }
+
+        private func centerDocument(settling: Bool = false) {
+            let target = ViewportPositionMath.centeringInsets(bounds: scroll.bounds.size, content: scroll.contentSize)
+            if scrollDirection == .vertical {
+                scroll.applyCenteringInsets(target, settling: settling)
+            } else if scroll.contentInset != target {
+                scroll.contentInset = target // Paging still needs its native terminal overscroll.
             }
         }
 
@@ -1236,7 +1519,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
 
         private func applyRequestedPage() {
-            guard !isApplyingProgrammaticPosition else { return }
+            guard !isApplyingProgrammaticPosition, !scroll.isHandlingPinch else { return }
             if let request = pendingRestoreRequest, request.id != appliedRestoreRequestID {
                 applyPendingRestore(request)
                 return
@@ -1250,9 +1533,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 let currentScale = max(0.01, scroll.zoomScale)
                 guard abs(scroll.contentSize.width - scroll.bounds.width * currentScale) <= 2,
                       frame.maxY * currentScale <= scroll.contentSize.height + 1 else { return }
-                let maximumY = max(0, scroll.contentSize.height - scroll.bounds.height)
                 offset = CGPoint(x: scroll.contentOffset.x,
-                                 y: min(frame.minY * currentScale, maximumY))
+                                 y: verticalPageStartY(frame))
             case .horizontal:
                 guard frame.maxX * scroll.zoomScale <= scroll.contentSize.width + 1 else { return }
                 let maximumX = max(0, scroll.contentSize.width - scroll.bounds.width)
@@ -1291,9 +1573,7 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                       frame.maxX <= scroll.contentSize.width / currentScale + 1
                 else { return }
 
-                let targetZoom = request.alignTopInVertical
-                    ? 1.0
-                    : NotebookReadingPosition.clampedZoom(request.position.zoomScale)
+                let targetZoom = min(max(request.position.zoomScale, scroll.minimumZoomScale), scroll.maximumZoomScale)
                 isApplyingProgrammaticPosition = true
                 if abs(scroll.zoomScale - targetZoom) > 0.001 {
                     scroll.setZoomScale(targetZoom, animated: false)
@@ -1301,11 +1581,9 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 }
                 centerDocument()
                 let offset: CGPoint
-                if request.alignTopInVertical {
-                    let minX = -scroll.contentInset.left
-                    let minY = -scroll.contentInset.top
-                    let maxY = max(minY, scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height)
-                    offset = CGPoint(x: minX, y: min(max(frame.minY * scroll.zoomScale, minY), maxY))
+                if request.alignToPageStart {
+                    offset = CGPoint(x: (scroll.contentSize.width - scroll.bounds.width) / 2,
+                                     y: verticalPageStartY(frame))
                 } else {
                     let paperRect = ViewportPositionMath.verticalPaperRect(for: frame)
                     offset = ViewportPositionMath.clampedContentOffset(
@@ -1326,15 +1604,15 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 isApplyingProgrammaticPosition = false
                 lastLayoutBoundsSize = scroll.bounds.size
 
-                let reportedZoom = targetZoom <= 1.005 ? 1.0 : targetZoom
-                if request.alignTopInVertical {
+                if request.alignToPageStart {
                     anchorVerticalPosition = currentReadingPosition()
                         ?? NotebookReadingPosition(pageID: id)
                 } else {
                     anchorVerticalPosition = NotebookReadingPosition(
                         pageID: id,
-                        zoomScale: reportedZoom,
-                        normalizedCenter: request.position.normalizedCenter
+                        zoomScale: scroll.zoomScale,
+                        normalizedCenter: request.position.normalizedCenter,
+                        minimum: scroll.minimumZoomScale
                     )
                 }
                 if let pos = anchorVerticalPosition {
@@ -1343,10 +1621,10 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
                 canvasViewport?.scrollView = scroll
                 canvasViewport?.isPinching = false
                 canvasViewport?.updateDrawingRegions()
+                publishVerticalZoomAfterUpdate()
                 let completedID = request.id
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.scrollDirection == .vertical else { return }
-                    self.onZoomChanged?(reportedZoom)
+                    guard let self, self.appliedRestoreRequestID == completedID else { return }
                     self.onRestoreCompleted?(completedID)
                 }
 
@@ -1366,9 +1644,15 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             }
         }
 
+        private func verticalPageStartY(_ frame: CGRect) -> CGFloat {
+            ViewportPositionMath.verticalTopOffsetY(for: frame, boundsHeight: scroll.bounds.height,
+                                                    contentHeight: scroll.contentSize.height,
+                                                    contentInset: scroll.contentInset, zoom: scroll.zoomScale)
+        }
+
         private func reportVisiblePage() {
             guard requestedPageID == nil, pendingRestoreRequest == nil,
-                  !pendingVerticalReanchor,
+                  !pendingVerticalReanchor, !scroll.isHandlingPinch, !scroll.activePageIsPinching,
                   !isAnimatingToPage, !isApplyingProgrammaticPosition else { return }
             let frames = expectedPageFrames.isEmpty ? pageFrames : expectedPageFrames
             let center = CGPoint(x: scroll.bounds.midX, y: scroll.bounds.midY)
@@ -1388,10 +1672,37 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
     }
 
-    private final class InkScrollView: UIScrollView {
+    private final class InkScrollView: ViewportZoomScrollView {
+        private let pinchGate = HorizontalPinchGate()
+        var scrollDirection: ScrollDirection = .vertical {
+            didSet { pinchGate.isEnabled = scrollDirection == .horizontal }
+        }
         var requiresTwoFingerPan = false
         var fingerDrawingEnabled = false
+        var activePageScrollView: (() -> UIScrollView?)?
         var onContentSizeChanged: ((CGSize) -> Void)?
+
+        private var activeZoomPage: ViewportZoomScrollView? {
+            guard scrollDirection == .horizontal,
+                  let page = activePageScrollView?() as? ViewportZoomScrollView,
+                  page !== self, page.isDescendant(of: self) else { return nil }
+            return page
+        }
+
+        var activePageIsPinching: Bool { activeZoomPage?.isHandlingPinch ?? false }
+        var activePageZoomScale: CGFloat { activeZoomPage?.zoomScale ?? 1 }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            pinchGate.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            pinchGate.cancelsTouchesInView = false
+            pinchGate.delaysTouchesEnded = false
+            pinchGate.isEnabled = false
+            addGestureRecognizer(pinchGate)
+            panGestureRecognizer.require(toFail: pinchGate)
+        }
+
+        required init?(coder: NSCoder) { nil }
 
         override var contentSize: CGSize {
             didSet {
@@ -1404,19 +1715,76 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             if gestureRecognizer === panGestureRecognizer {
+                if scrollDirection == .horizontal {
+                    guard !activePageIsPinching, panGestureRecognizer.numberOfTouches < 2 else { return false }
+                    let motion = panGestureRecognizer.pagingMotion(in: self)
+                    guard abs(motion.x) >= abs(motion.y) else { return false }
+                    if let page = activeZoomPage,
+                       !ViewportPositionMath.canPageHorizontally(motion: motion, offset: page.contentOffset.x,
+                                                                boundsWidth: page.bounds.width,
+                                                                contentWidth: page.contentSize.width, inset: page.contentInset) {
+                        return false
+                    }
+                }
                 if requiresTwoFingerPan && panGestureRecognizer.numberOfTouches < 2 {
                     return false
                 }
                 if fingerDrawingEnabled && panGestureRecognizer.numberOfTouches == 1 {
                     var target = hitTest(gestureRecognizer.location(in: self), with: nil)
                     while let view = target, view !== self {
-                        if view is PKCanvasView { return false }
+                        if view is PKCanvasView || (view as? DrawingCanvas.PageDrawingView)?.customEraserActive == true {
+                            return false
+                        }
                         target = view.superview
                     }
                 }
             }
             return super.gestureRecognizerShouldBegin(gestureRecognizer)
         }
+    }
+}
+
+/// Only paging waits briefly for a second finger. Waiting for the actual pinch
+/// to fail would stall genuine one-finger page swipes until that finger lifted.
+private final class HorizontalPinchGate: UIGestureRecognizer {
+    private var hasFirstTouch = false
+    private var deadline: DispatchWorkItem?
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        guard state == .possible else { return }
+        if hasFirstTouch || touches.count > 1 {
+            deadline?.cancel()
+            state = .recognized
+        } else {
+            hasFirstTouch = true
+            let timeout = DispatchWorkItem { [weak self] in
+                guard let self, self.state == .possible else { return }
+                self.state = .failed
+            }
+            deadline = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(45), execute: timeout)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        if state == .possible { state = .failed }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        if state == .possible { state = .failed }
+    }
+
+    override func reset() {
+        super.reset()
+        deadline?.cancel()
+        deadline = nil
+        hasFirstTouch = false
     }
 }
 

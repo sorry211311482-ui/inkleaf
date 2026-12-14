@@ -136,6 +136,95 @@ struct AIStreamingClient: Sendable {
         }
     }
 
+    /// 从服务商 `/models` 接口拉取当前账号实际可用的最新对话模型列表。
+    func fetchAvailableModels(configuration input: AIConfiguration, apiKey: String) async throws -> [String] {
+        let configuration = AIConfigurationStore.normalized(input)
+        do {
+            guard let base = AIConfigurationStore.normalizedBaseURL(configuration.baseURL) else {
+                throw AIError.invalidBaseURL(configuration.baseURL)
+            }
+            let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if key.isEmpty, configuration.provider.requiresAPIKey {
+                throw AIError.missingAPIKey(provider: configuration.provider)
+            }
+            let url = base.appendingPathComponent("models")
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            request.httpMethod = "GET"
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            if configuration.apiFormat == .anthropic {
+                request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+                if !key.isEmpty { request.setValue(key, forHTTPHeaderField: "x-api-key") }
+            } else if !key.isEmpty {
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            }
+            if configuration.provider == .openRouter {
+                request.setValue("https://inkleaf.local", forHTTPHeaderField: "HTTP-Referer")
+                request.setValue("Inkleaf", forHTTPHeaderField: "X-Title")
+            }
+
+            let (data, response) = try await session.data(for: request, delegate: AIRedirectPolicy())
+            try Self.check(response, model: configuration.model)
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw AIError.decodingFailed("模型列表响应不是有效的 JSON。")
+            }
+            if object["error"] is [String: Any] || object["type"] as? String == "error" {
+                throw Self.providerError(object, model: configuration.model)
+            }
+
+            let rawIDs: [String]
+            if let dataList = object["data"] as? [[String: Any]] {
+                rawIDs = dataList.compactMap { $0["id"] as? String }
+            } else if let modelList = object["models"] as? [[String: Any]] {
+                rawIDs = modelList.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }
+            } else {
+                throw AIError.decodingFailed("模型列表响应缺少 data 字段。")
+            }
+
+            let models = Self.curateFetchedModels(rawIDs, provider: configuration.provider)
+            guard !models.isEmpty else {
+                throw AIError.decodingFailed("服务商未返回可用的对话模型。")
+            }
+            return models
+        } catch {
+            throw Self.map(error)
+        }
+    }
+
+    /// 清洗 `/models` 返回的原始 ID：去除 Google `models/` 前缀、过滤非对话专用模型，
+    /// 并优先把推荐最新系列排在前面，方便 iPad 端一键点选。
+    static func curateFetchedModels(_ rawIDs: [String], provider: AIProviderPreset) -> [String] {
+        let excludedTokens = [
+            "embedding", "tts", "whisper", "dall-e", "imagen", "veo",
+            "moderation", "aqa", "bison", "gecko", "transcribe", "audio-preview",
+            "realtime", "computer-use", "robotics", "lyria", "chirp", "gemma-2b"
+        ]
+        var seen: Set<String> = []
+        var cleaned: [String] = []
+        for raw in rawIDs {
+            var id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if id.hasPrefix("models/") {
+                id = String(id.dropFirst("models/".count))
+            }
+            guard !id.isEmpty else { continue }
+            let lower = id.lowercased()
+            if excludedTokens.contains(where: { lower.contains($0) }) { continue }
+            if provider == .gemini, !lower.contains("gemini") { continue }
+            guard seen.insert(id).inserted else { continue }
+            cleaned.append(id)
+        }
+
+        let recommendedOrder = Dictionary(
+            uniqueKeysWithValues: provider.recommendedModels.enumerated().map { ($0.element, $0.offset) }
+        )
+        let sorted = cleaned.sorted { lhs, rhs in
+            let leftRank = recommendedOrder[lhs] ?? Int.max
+            let rightRank = recommendedOrder[rhs] ?? Int.max
+            if leftRank != rightRank { return leftRank < rightRank }
+            return lhs.localizedStandardCompare(rhs) == .orderedDescending
+        }
+        return Array(sorted.prefix(24))
+    }
+
     func streamChat(
         configuration input: AIConfiguration,
         apiKey: String,
