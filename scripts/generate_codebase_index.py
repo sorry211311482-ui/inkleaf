@@ -202,12 +202,22 @@ HOT_PATHS: list[tuple[str, list[tuple[str, list[tuple[str, str]]]]]] = [
         ],
     ),
     (
-        "Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单",
+        "Apple Pencil 双击、书写、悬停/落笔预览与三层工具栏/更多菜单",
         [
+            (
+                "Inkleaf/Editor/EditorViewport.swift",
+                [
+                    ("UIPencilInteraction", r"\bUIPencilInteraction\(\)"),
+                    ("didReceiveTap", r"\bdidReceiveTap\b\s+tap:"),
+                ],
+            ),
+            ("Inkleaf/Editor/EditorView.swift", [("handlePencilTap", r"\bfunc\s+handlePencilTap\(")]),
+            ("Inkleaf/Canvas/CanvasController.swift", [("PencilDoubleTapAction", r"\benum\s+PencilDoubleTapAction\b")]),
             (
                 "Inkleaf/Canvas/DrawingCanvas.swift",
                 [
                     ("DrawingToolState", r"\bclass\s+DrawingToolState\b"),
+                    ("selectPreviousTool", r"\bfunc\s+selectPreviousTool\("),
                     ("PencilHoverPreviewPolicy", r"\benum\s+PencilHoverPreviewPolicy\b"),
                     ("DrawingCanvas", r"\bstruct\s+DrawingCanvas\b"),
                 ],
@@ -284,6 +294,11 @@ TEST_MODULE_MAP: list[tuple[str, list[str], list[str]]] = [
         "三层工具栏 / 顶栏净化 / 更多菜单（#142 #143）",
         ["EditorMoreMenuTests", "PenSlotsAndEraserTests", "ChromeLaserTapeTests"],
         ["GoodNotesThreeTierBarUITests", "EditorMoreMenuUITests", "FloatingToolBarUITests", "MoreAndSharePopoverUITests"],
+    ),
+    (
+        "Apple Pencil 双击与工具历史（#47）",
+        ["PencilDoubleTapTests", "HardwareAndIntegrationTests"],
+        ["PDFTextSearchPerfUITests/testPencilDoubleTapRestoresMarkerAndPDFSelectionAcrossPages"],
     ),
     (
         "Apple Pencil 悬停/落笔/捏压 & 套索",

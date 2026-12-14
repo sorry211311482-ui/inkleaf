@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "3a638291506464bb28dae72cb2e9f06cf2981801",
-  "codeBaselineShort": "3a63829",
+  "codeBaselineCommit": "769ad0b388acc95c7afd63fd0193432516b51827",
+  "codeBaselineShort": "769ad0b",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 99,
-    "sourceLines": 44674,
-    "unitTestFiles": 37,
-    "unitTestMethods": 381,
+    "sourceLines": 44726,
+    "unitTestFiles": 38,
+    "unitTestMethods": 390,
     "uiTestFiles": 26,
-    "uiTestMethods": 144
+    "uiTestMethods": 145
   },
   "hotPaths": [
     {
@@ -79,7 +79,7 @@
             },
             {
               "label": "handlePDFTextAIAction",
-              "line": 1439
+              "line": 1441
             }
           ]
         },
@@ -88,7 +88,7 @@
           "symbols": [
             {
               "label": "primaryToolGroup (tool.pdfText)",
-              "line": 459
+              "line": 467
             }
           ]
         }
@@ -165,19 +165,19 @@
             },
             {
               "label": "EditorViewport.Controller",
-              "line": 642
+              "line": 646
             },
             {
               "label": "handleHorizontalUserScroll",
-              "line": 1213
+              "line": 1242
             },
             {
               "label": "scrollViewDidEndDecelerating",
-              "line": 1302
+              "line": 1331
             },
             {
               "label": "reportVisiblePage",
-              "line": 1653
+              "line": 1682
             }
           ]
         },
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 1717
+              "line": 1720
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 1621
+              "line": 1624
             }
           ]
         },
@@ -325,23 +325,54 @@
           "symbols": [
             {
               "label": "aiNotebookCallbacks",
-              "line": 1341
+              "line": 1343
             },
             {
               "label": "insertAINote / insertAIFlashcard",
-              "line": 1371
+              "line": 1373
             },
             {
               "label": "requestAIPageContext",
-              "line": 1418
+              "line": 1420
             }
           ]
         }
       ]
     },
     {
-      "title": "Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单",
+      "title": "Apple Pencil 双击、书写、悬停/落笔预览与三层工具栏/更多菜单",
       "files": [
+        {
+          "file": "Inkleaf/Editor/EditorViewport.swift",
+          "symbols": [
+            {
+              "label": "UIPencilInteraction",
+              "line": 743
+            },
+            {
+              "label": "didReceiveTap",
+              "line": 837
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Editor/EditorView.swift",
+          "symbols": [
+            {
+              "label": "handlePencilTap",
+              "line": 1096
+            }
+          ]
+        },
+        {
+          "file": "Inkleaf/Canvas/CanvasController.swift",
+          "symbols": [
+            {
+              "label": "PencilDoubleTapAction",
+              "line": 32
+            }
+          ]
+        },
         {
           "file": "Inkleaf/Canvas/DrawingCanvas.swift",
           "symbols": [
@@ -350,12 +381,16 @@
               "line": 157
             },
             {
+              "label": "selectPreviousTool",
+              "line": 370
+            },
+            {
               "label": "PencilHoverPreviewPolicy",
-              "line": 591
+              "line": 618
             },
             {
               "label": "DrawingCanvas",
-              "line": 815
+              "line": 842
             }
           ]
         },
@@ -864,7 +899,7 @@
     "Canvas": [
       {
         "file": "Inkleaf/Canvas/CanvasController.swift",
-        "lines": 513,
+        "lines": 544,
         "types": [
           {
             "kind": "class",
@@ -878,48 +913,53 @@
           },
           {
             "kind": "enum",
-            "name": "PencilSqueezeAction",
+            "name": "Effect",
             "line": 51
           },
           {
             "kind": "enum",
+            "name": "PencilSqueezeAction",
+            "line": 82
+          },
+          {
+            "kind": "enum",
             "name": "AppAppearance",
-            "line": 75
+            "line": 106
           },
           {
             "kind": "enum",
             "name": "ScrollDirection",
-            "line": 100
+            "line": 131
           },
           {
             "kind": "enum",
             "name": "PageFitMode",
-            "line": 117
+            "line": 148
           },
           {
             "kind": "struct",
             "name": "RecentInkColor",
-            "line": 132
+            "line": 163
           },
           {
             "kind": "enum",
             "name": "InkStrokeStyle",
-            "line": 162
+            "line": 193
           },
           {
             "kind": "enum",
             "name": "EraserMode",
-            "line": 179
+            "line": 210
           },
           {
             "kind": "enum",
             "name": "EraserSize",
-            "line": 194
+            "line": 225
           },
           {
             "kind": "class",
             "name": "AppSettings",
-            "line": 220
+            "line": 251
           }
         ]
       },
@@ -936,7 +976,7 @@
       },
       {
         "file": "Inkleaf/Canvas/DrawingCanvas.swift",
-        "lines": 1635,
+        "lines": 1624,
         "types": [
           {
             "kind": "enum",
@@ -976,67 +1016,67 @@
           {
             "kind": "class",
             "name": "CanvasViewport",
-            "line": 366
+            "line": 393
           },
           {
             "kind": "enum",
             "name": "HighlighterEraser",
-            "line": 409
+            "line": 436
           },
           {
             "kind": "enum",
             "name": "StraightInkStroke",
-            "line": 419
+            "line": 446
           },
           {
             "kind": "enum",
             "name": "HighlighterLine",
-            "line": 498
+            "line": 525
           },
           {
             "kind": "enum",
             "name": "DashedInkStroke",
-            "line": 519
+            "line": 546
           },
           {
             "kind": "enum",
             "name": "PencilHoverPreviewPolicy",
-            "line": 591
+            "line": 618
           },
           {
             "kind": "struct",
             "name": "PageEraser",
-            "line": 608
+            "line": 635
           },
           {
             "kind": "enum",
             "name": "Mode",
-            "line": 609
+            "line": 636
           },
           {
             "kind": "struct",
             "name": "Drag",
-            "line": 620
+            "line": 647
           },
           {
             "kind": "struct",
             "name": "DrawingCanvas",
-            "line": 815
+            "line": 842
           },
           {
             "kind": "class",
             "name": "PageCanvasView",
-            "line": 930
+            "line": 943
           },
           {
             "kind": "class",
             "name": "PageDrawingView",
-            "line": 965
+            "line": 978
           },
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 1200
+            "line": 1213
           }
         ]
       },
@@ -1291,7 +1331,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorViewport.swift",
-        "lines": 1926,
+        "lines": 1955,
         "types": [
           {
             "kind": "enum",
@@ -1316,7 +1356,7 @@
           {
             "kind": "class",
             "name": "Controller",
-            "line": 642
+            "line": 646
           }
         ]
       },
@@ -1338,7 +1378,7 @@
       },
       {
         "file": "Inkleaf/Editor/FloatingToolBar.swift",
-        "lines": 1213,
+        "lines": 1215,
         "types": [
           {
             "kind": "struct",
@@ -1349,7 +1389,7 @@
       },
       {
         "file": "Inkleaf/Editor/GoodNotesTopChrome.swift",
-        "lines": 591,
+        "lines": 592,
         "types": [
           {
             "kind": "enum",
@@ -4265,6 +4305,48 @@
       ]
     },
     {
+      "file": "InkleafTests/PencilDoubleTapTests.swift",
+      "class": "PencilDoubleTapTests",
+      "methods": [
+        {
+          "name": "testSwitchPreviousAlternatesBetweenDistinctPensIncludingWritingFamily",
+          "line": 26
+        },
+        {
+          "name": "testSwitchPreviousTracksEachToolAcrossInkEraserLassoAndPDFSelection",
+          "line": 41
+        },
+        {
+          "name": "testSameToolAndAttributeEditsDoNotOverwriteHistory",
+          "line": 57
+        },
+        {
+          "name": "testFavoriteSelectedFromLassoRestoresTheLassoAndNewPen",
+          "line": 80
+        },
+        {
+          "name": "testShapeSubtypesRoundTripIncludingAutomaticRecognition",
+          "line": 95
+        },
+        {
+          "name": "testSwitchEraserAndAutoDeselectRestoreTheActualTool",
+          "line": 110
+        },
+        {
+          "name": "testSystemOffAndPalettesPreserveTheLastTwoTools",
+          "line": 127
+        },
+        {
+          "name": "testPersistedActionsAndReturningToSystemPreference",
+          "line": 143
+        },
+        {
+          "name": "testOnePencilInteractionSurvivesPagingZoomAndDisabledPageHitTesting",
+          "line": 173
+        }
+      ]
+    },
+    {
       "file": "InkleafTests/PencilHoverAndTouchTests.swift",
       "class": "PencilHoverAndTouchTests",
       "methods": [
@@ -5115,12 +5197,16 @@
           "line": 123
         },
         {
+          "name": "testPencilDoubleTapRestoresMarkerAndPDFSelectionAcrossPages",
+          "line": 161
+        },
+        {
           "name": "testLibrarySearchFindsPDFTextAndJumpsToHighlightedPage",
-          "line": 162
+          "line": 203
         },
         {
           "name": "test200PagePDFColdOpenAndFastScrollWithinBudget",
-          "line": 211
+          "line": 252
         }
       ]
     },
