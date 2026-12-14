@@ -107,7 +107,6 @@ struct EditorView: View {
     /// 当前是否有活跃的 PDF 文字选区（直接拖选或长按划选）。
     /// 有选区时单指手势留给选区/手柄，视口滚动改为双指，清除后立即恢复单指滚动。
     @State private var hasActivePDFTextSelection = false
-    @State private var overlayTool: PageOverlayTool?
     @State private var laserStyle: LaserStyle = .trail
     @State private var laserHue: LaserHue = .red
     @State private var tapeThickness: CGFloat = 26
@@ -221,7 +220,6 @@ struct EditorView: View {
                     isSidebarOpen: showingSidebar,
                     isFindOpen: showingFind,
                     isReadOnlyMode: isReadOnlyMode,
-                    overlayTool: overlayTool,
                     paperDescription: currentPaperDescription,
                     pageNumber: currentPageNumber,
                     pageCount: model.pages.count,
@@ -242,7 +240,6 @@ struct EditorView: View {
                     onReadOnlyToggle: toggleReadOnlyMode,
                     onJumpBack: jumpBackFromPDF,
                     onToggleAISidebar: toggleAISidebar,
-                    onSelectOverlayTool: selectOverlayTool,
                     onBackToLibrary: {
                         saveReadingPosition()
                         onBackToLibrary()
@@ -305,6 +302,7 @@ struct EditorView: View {
                     onSettings: { showingSettings = true },
                     onAddPage: { showingNewPage = true },
                     onPencilTestTrigger: { handlePencilSqueeze(at: nil) },
+                    onPencilTapTestTrigger: { handlePencilTap(.switchPrevious) },
                     onRepeatPenTap: { penPopoverRequest &+= 1 },
                     onStudyFlashcards: notebook.kind == .flashcards ? {
                         model.saveNow()
@@ -638,6 +636,7 @@ struct EditorView: View {
         }
         .onChange(of: tools.mode) { _, mode in
             hasActivePDFTextSelection = false
+            if case .overlay = mode { showingSqueezePalette = false }
             if mode != .lasso { clearPageSelection() }
             if mode != .image { imageSelection = nil }
             if mode != .text {
@@ -1094,18 +1093,18 @@ struct EditorView: View {
     }
 
     /// Apple Pencil 双击动作；同时给出短暂 HUD 反馈。
-    private func handlePencilTap() {
-        guard isEditingCanvas else { return }
-        switch settings.pencilDoubleTap {
-        case .toggleEraser:
-            tools.toggleEraser()
-            showCurrentToolHUD()
-        case .toggleLastTool:
-            tools.selectPreviousPen()
+    private func handlePencilTap(_ preferredAction: UIPencilPreferredAction) {
+        guard !isReadOnlyMode else { return }
+        switch settings.pencilDoubleTap.perform(preferredAction: preferredAction, on: tools) {
+        case .toolChanged:
             showCurrentToolHUD()
         case .showPalette:
-            showingPalette = true
-            showPencilHUD("颜色面板", icon: "paintpalette")
+            showingPalette.toggle()
+            if showingPalette { showPencilHUD("颜色面板", icon: "paintpalette") }
+        case .showInkAttributes:
+            if tools.mode == .ink { penPopoverRequest &+= 1 }
+        case .showToolPalette:
+            togglePencilPalette(at: nil)
         case .none:
             break
         }
@@ -1119,12 +1118,7 @@ struct EditorView: View {
             tools.toggleEraser()
             showCurrentToolHUD()
         case .showToolPalette:
-            if showingSqueezePalette {
-                withAnimation { showingSqueezePalette = false }
-            } else {
-                squeezePalettePoint = point
-                withAnimation { showingSqueezePalette = true }
-            }
+            togglePencilPalette(at: point)
         case .toggleLastTool:
             tools.selectPreviousPen()
             showCurrentToolHUD()
@@ -1138,6 +1132,11 @@ struct EditorView: View {
         }
     }
 
+    private func togglePencilPalette(at point: CGPoint?) {
+        if !showingSqueezePalette { squeezePalettePoint = point }
+        withAnimation { showingSqueezePalette.toggle() }
+    }
+
     private var pencilTestTriggerEnabled: Bool {
         ProcessInfo.processInfo.arguments.contains("-pencilTestTrigger")
     }
@@ -1148,13 +1147,19 @@ struct EditorView: View {
     }
 
     private var currentToolHUD: (String, String) {
-        if tools.mode == .eraser {
-            return ("橡皮擦", "eraser")
+        switch tools.mode {
+        case .ink: return (tools.kind.title, tools.kind.systemImage)
+        case .eraser: return ("橡皮擦", "eraser")
+        case .lasso: return ("套索", "lasso")
+        case .transform: return ("调整选区", "arrow.up.left.and.arrow.down.right")
+        case .shape:
+            return tools.isAutoShape ? ("智能识形", "square.on.circle") : (tools.shapeKind.title, tools.shapeKind.systemImage)
+        case .text: return ("文本工具", "character.textbox")
+        case .image: return ("选取图片", "photo.on.rectangle")
+        case .pdfText: return ("PDF 文字选择", "character.cursor.ibeam")
+        case .overlay(.laser): return ("激光笔", "wand.and.rays")
+        case .overlay(.tape): return ("遮挡胶带", "bandage")
         }
-        if tools.mode == .lasso {
-            return ("套索", "lasso")
-        }
-        return (tools.kind.title, tools.kind.systemImage)
     }
 
     private func showPencilHUD(_ text: String, icon: String) {
@@ -1177,6 +1182,11 @@ struct EditorView: View {
 
     // MARK: Reading mode and page tools
 
+    private var overlayTool: PageOverlayTool? {
+        if case .overlay(let tool) = tools.mode { return tool }
+        return nil
+    }
+
     private var isEditingCanvas: Bool { !isReadOnlyMode && overlayTool == nil }
 
     private var showsTextPreset: Bool {
@@ -1195,18 +1205,10 @@ struct EditorView: View {
         showingSqueezePalette = false
     }
 
-    private func selectOverlayTool(_ tool: PageOverlayTool?) {
-        guard tool != overlayTool else { return }
-        clearEditingIntermediates()
-        hasActivePDFTextSelection = false
-        overlayTool = tool
-    }
-
     private func toggleReadOnlyMode() {
         hasActivePDFTextSelection = false
         if !isReadOnlyMode {
             clearEditingIntermediates()
-            selectOverlayTool(nil)
             // 进入阅读模式时不自动切到 PDF 划词，保护页内链接点击与翻页滚动；
             // 用户随后仍可点顶栏的 PDF 文字选择按钮主动划词。
             if tools.mode != .ink { tools.select(.ink) }
@@ -1512,7 +1514,6 @@ struct EditorView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: tools.mode)
-        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: overlayTool)
     }
 
     /// 单指手势用于画布元素（如套索选区拖拽、几何形状、胶带、激光笔、PDF 选字、已选中文本/图片）时，
@@ -1579,6 +1580,8 @@ struct EditorView: View {
                            expectedPageFrames: expectedPageFrames(in: geometry.size),
                            restoreRequest: restoreRequest,
                            onRestoreCompleted: completeRestoreRequest,
+                           onPencilTap: handlePencilTap,
+                           onPencilSqueeze: handlePencilSqueeze(at:),
                            onThreeFingerSwipeDown: {
                                if isFocusMode { withAnimation { isFocusMode = false } }
                            },
@@ -1806,9 +1809,8 @@ struct EditorView: View {
     /// 套索、形状、文本、图片、PDF 选字等编辑模式下，链接不应抢走画布手势。
     private var pdfLinkClicksEnabled: Bool {
         if isReadOnlyMode { return true }
-        guard overlayTool == nil else { return false }
         switch tools.mode {
-        case .lasso, .transform, .shape, .text, .image, .pdfText:
+        case .lasso, .transform, .shape, .text, .image, .pdfText, .overlay:
             return false
         case .ink, .eraser:
             return true
@@ -1918,8 +1920,6 @@ struct EditorView: View {
                     isRoll: page.paperFormat.size == .roll,
                     fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                     controller: controller,
-                    onPencilTap: handlePencilTap,
-                    onPencilSqueeze: { point in handlePencilSqueeze(at: point) },
                     onRecognizedShape: tools.mode == .ink ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,

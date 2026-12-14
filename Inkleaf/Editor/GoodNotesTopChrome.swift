@@ -25,7 +25,6 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     let isSidebarOpen: Bool
     let isFindOpen: Bool
     let isReadOnlyMode: Bool
-    let overlayTool: PageOverlayTool?
     let paperDescription: String
     let pageNumber: Int?
     let pageCount: Int
@@ -46,7 +45,6 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     var onReadOnlyToggle: () -> Void
     var onJumpBack: (() -> Void)? = nil
     var onToggleAISidebar: (() -> Void)? = nil
-    var onSelectOverlayTool: (PageOverlayTool?) -> Void
     var onBackToLibrary: () -> Void
     var onSelectTab: (UUID) -> Void
     var onCloseTab: (UUID) -> Void
@@ -62,6 +60,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     var onSettings: () -> Void
     var onAddPage: () -> Void
     var onPencilTestTrigger: () -> Void
+    var onPencilTapTestTrigger: () -> Void
     var onRepeatPenTap: (() -> Void)? = nil
     var onStudyFlashcards: (() -> Void)? = nil
     @ViewBuilder var sharePopoverContent: () -> ShareContent
@@ -126,6 +125,15 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
             .frame(maxWidth: .infinity, maxHeight: GoodNotesChromeMetrics.tabBarHeight)
+
+            #if DEBUG && targetEnvironment(simulator)
+            if pencilTestTriggerEnabled {
+                barButton(icon: "hand.tap", label: "模拟 Pencil 双击", identifier: "editor.test.pencilDoubleTap",
+                          action: onPencilTapTestTrigger)
+                barButton(icon: "hand.pinch", label: "模拟 Pencil 捏压", identifier: "editor.test.pencilSqueeze",
+                          action: onPencilTestTrigger)
+            }
+            #endif
         }
         .frame(height: GoodNotesChromeMetrics.tabBarHeight)
         .background { tabBarColor.ignoresSafeArea(edges: .top) }
@@ -410,9 +418,9 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
     private var primaryToolGroup: some View {
         HStack(spacing: 5) {
             barButton(icon: "lasso", label: "套索", identifier: "tool.lasso",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && (tools.mode == .lasso || tools.mode == .transform),
+                      isSelected: !isReadOnlyMode && (tools.mode == .lasso || tools.mode == .transform),
                       isPrimaryTool: true) {
-                selectPrimary { tools.select(.lasso) }
+                tools.select(.lasso)
             }
             .disabled(isReadOnlyMode)
 
@@ -420,16 +428,16 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 .disabled(isReadOnlyMode)
 
             barButton(icon: "eraser", label: "橡皮擦", identifier: "tool.eraser",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .eraser,
+                      isSelected: !isReadOnlyMode && tools.mode == .eraser,
                       isPrimaryTool: true) {
-                selectPrimary { tools.select(.eraser) }
+                tools.select(.eraser)
             }
             .disabled(isReadOnlyMode)
 
             barButton(icon: "character.textbox", label: "文本工具", identifier: "tool.text",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .text,
+                      isSelected: !isReadOnlyMode && tools.mode == .text,
                       isPrimaryTool: true) {
-                selectPrimary { tools.select(.text) }
+                tools.select(.text)
             }
             .disabled(isReadOnlyMode)
 
@@ -437,44 +445,37 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                 .disabled(isReadOnlyMode)
 
             barButton(icon: "photo.on.rectangle", label: "选取图片", identifier: "tool.image",
-                      isSelected: !isReadOnlyMode && overlayTool == nil && tools.mode == .image,
+                      isSelected: !isReadOnlyMode && tools.mode == .image,
                       isPrimaryTool: true) {
-                selectPrimary { tools.select(.image) }
+                tools.select(.image)
             }
             .disabled(isReadOnlyMode)
 
             barButton(icon: "bandage", label: "遮挡胶带", identifier: "tool.tape",
-                      isSelected: !isReadOnlyMode && overlayTool == .tape,
-                      isPrimaryTool: true) { onSelectOverlayTool(.tape) }
+                      isSelected: !isReadOnlyMode && tools.mode == .overlay(.tape),
+                      isPrimaryTool: true) { tools.select(.overlay(.tape)) }
                 .disabled(isReadOnlyMode)
 
             barButton(icon: "wand.and.rays", label: "激光笔", identifier: "tool.laser",
-                      isSelected: !isReadOnlyMode && overlayTool == .laser,
-                      isPrimaryTool: true) { onSelectOverlayTool(.laser) }
+                      isSelected: !isReadOnlyMode && tools.mode == .overlay(.laser),
+                      isPrimaryTool: true) { tools.select(.overlay(.laser)) }
                 .disabled(isReadOnlyMode)
 
             // 阅读模式下仍允许一键开关 PDF 划词；进入阅读模式时不自动选中它，
             // 以保证页内链接与翻页滚动默认不被遮挡。
             barButton(icon: "character.cursor.ibeam", label: "PDF 文字选择",
                       identifier: "tool.pdfText",
-                      isSelected: overlayTool == nil && tools.mode == .pdfText,
+                      isSelected: tools.mode == .pdfText,
                       isPrimaryTool: true) {
-                let shouldSelect = overlayTool != nil || tools.mode != .pdfText
-                selectPrimary { tools.select(shouldSelect ? .pdfText : .ink) }
+                tools.select(tools.mode != .pdfText ? .pdfText : .ink)
             }
             .disabled(isReadOnlyMode && !allowPDFTextInReadOnly)
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: tools.mode)
-        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: overlayTool)
-    }
-
-    private func selectPrimary(_ action: () -> Void) {
-        onSelectOverlayTool(nil)
-        action()
     }
 
     private var primaryPenButton: some View {
-        let isSelected = !isReadOnlyMode && overlayTool == nil && tools.mode == .ink
+        let isSelected = !isReadOnlyMode && tools.mode == .ink
         return barButton(icon: "pencil.and.scribble", label: "画笔，\(tools.kind.title)",
                          identifier: tools.mode == .ink ? "tool.inkPrimary" : "tool.pen",
                          isSelected: isSelected,
@@ -482,16 +483,16 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
             if isSelected {
                 onRepeatPenTap?()
             } else {
-                selectPrimary { tools.select(tools.kind) }
+                tools.select(tools.kind)
             }
         }
     }
 
     private var shapeMenu: some View {
-        let isSelected = !isReadOnlyMode && overlayTool == nil && tools.mode == .shape
+        let isSelected = !isReadOnlyMode && tools.mode == .shape
         return Menu {
             ForEach(ShapeKind.allCases) { kind in
-                Button(kind.title, systemImage: kind.systemImage) { selectPrimary { tools.selectShape(kind) } }
+                Button(kind.title, systemImage: kind.systemImage) { tools.selectShape(kind) }
                     .accessibilityIdentifier("tool.shape.\(kind.rawValue)")
             }
         } label: {
@@ -499,7 +500,7 @@ struct GoodNotesTopChrome<ShareContent: View, MoreContent: View>: View {
                     isSelected: isSelected,
                     isPrimaryTool: true)
         } primaryAction: {
-            selectPrimary { tools.selectAutoShape() }
+            tools.selectAutoShape()
         }
         .accessibilityLabel("形状工具")
         .accessibilityValue(isSelected ? (tools.isAutoShape ? "智能识形" : tools.shapeKind.title) : "")

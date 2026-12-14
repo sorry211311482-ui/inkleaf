@@ -328,6 +328,8 @@ struct FloatingToolBar: View {
     @ViewBuilder
     private var attributeContent: some View {
         switch tools.mode {
+        case .overlay:
+            EmptyView() // 激光笔和胶带的属性由 PageToolCapsules 显示。
         case .ink:
             HStack(spacing: 4) {
                 penKindButtons

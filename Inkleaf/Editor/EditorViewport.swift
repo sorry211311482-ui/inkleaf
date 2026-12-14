@@ -599,6 +599,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
     var restoreRequest: ViewportRestoreRequest? = nil
     /// 纵向模式下位置恢复完成回调（横向模式由单页容器回调）。
     var onRestoreCompleted: ((UUID) -> Void)? = nil
+    var onPencilTap: ((UIPencilPreferredAction) -> Void)? = nil
+    var onPencilSqueeze: ((CGPoint?) -> Void)? = nil
     var onThreeFingerSwipeDown: (() -> Void)?
     /// 在末页继续拖动超过阈值并松手时调用；nil 时保持原有行为。
     var onPullPastEndAddPage: (() -> Void)? = nil
@@ -613,6 +615,8 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         controller.onZoomChanged = { if zoom != $0 { zoom = $0 } }
         controller.onPullPastEndAddPage = onPullPastEndAddPage
         controller.onRestoreCompleted = onRestoreCompleted
+        controller.onPencilTap = onPencilTap
+        controller.onPencilSqueeze = onPencilSqueeze
         controller.canvasViewport = canvasViewport
         controller.historyController = historyController
         controller.positionBridge = positionBridge
@@ -639,10 +643,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
         }
     }
 
-    final class Controller: UIViewController, UIScrollViewDelegate, ReadingPositionReadable {
+    final class Controller: UIViewController, UIScrollViewDelegate, ReadingPositionReadable, UIPencilInteractionDelegate {
         var onPageChanged: ((UUID) -> Void)?
         var onZoomChanged: ((CGFloat) -> Void)?
         var onRestoreCompleted: ((UUID) -> Void)?
+        var onPencilTap: ((UIPencilPreferredAction) -> Void)?
+        var onPencilSqueeze: ((CGPoint?) -> Void)?
         var onThreeFingerSwipeDown: (() -> Void)?
         var onPullPastEndAddPage: (() -> Void)?
         weak var historyController: CanvasController?
@@ -733,6 +739,12 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             focusSwipe.cancelsTouchesInView = false
             scroll.addGestureRecognizer(focusSwipe)
 
+            // 相邻页也会同时挂载。笔身手势由唯一、常驻的外层视口接收，独立于页面命中测试。
+            let pencil = UIPencilInteraction()
+            pencil.delegate = self
+            pencil.isEnabled = true
+            scroll.addInteraction(pencil)
+
             addChild(host)
             host.safeAreaRegions = []
             host.view.backgroundColor = .clear
@@ -814,6 +826,23 @@ struct EditorViewport<Content: View>: UIViewControllerRepresentable {
             if clampedOffset != scroll.contentOffset {
                 scroll.setContentOffset(clampedOffset, animated: false)
             }
+        }
+
+        // iPadOS 17.0–17.4 使用旧入口。17.5 起 UIKit 仅调用 didReceiveTap。
+        func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+            onPencilTap?(UIPencilInteraction.preferredTapAction)
+        }
+
+        @available(iOS 17.5, *)
+        func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+            onPencilTap?(UIPencilInteraction.preferredTapAction)
+        }
+
+        @available(iOS 17.5, *)
+        func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+            guard squeeze.phase == .ended else { return }
+            let location = squeeze.hoverPose.map { scroll.convert($0.location, to: nil) }
+            onPencilSqueeze?(location)
         }
 
         private func historyTap(touches: Int, action: Selector) -> UITapGestureRecognizer {

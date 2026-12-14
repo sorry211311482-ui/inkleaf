@@ -216,7 +216,7 @@ final class HardwareAndIntegrationTests: XCTestCase {
         defer { suite.defaults.removePersistentDomain(forName: suite.name) }
         let settings = AppSettings(defaults: suite.defaults)
 
-        XCTAssertEqual(settings.pencilDoubleTap, .toggleEraser, "默认双击应切换橡皮擦")
+        XCTAssertEqual(settings.pencilDoubleTap, .system, "未自行设置时应遵循 iPad 的双击动作")
 
         settings.pencilDoubleTap = .toggleLastTool
         XCTAssertEqual(suite.defaults.string(forKey: "settings.pencilDoubleTap"),

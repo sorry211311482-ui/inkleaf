@@ -626,7 +626,7 @@ final class EditorModelTests: XCTestCase {
             RuntimeEnvironment.isSimulator,
             "模拟器默认允许手指绘图，真机默认仅 Pencil"
         )
-        XCTAssertEqual(settings.pencilDoubleTap, .toggleEraser)
+        XCTAssertEqual(settings.pencilDoubleTap, .system)
     }
 
     func testSettingsPersist() {

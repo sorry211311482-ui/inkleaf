@@ -30,6 +30,7 @@ final class CanvasController {
 
 /// Apple Pencil 双击要执行的动作。
 enum PencilDoubleTapAction: String, CaseIterable, Identifiable {
+    case system
     case toggleEraser
     case toggleLastTool
     case showPalette
@@ -39,10 +40,40 @@ enum PencilDoubleTapAction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .system: return "跟随系统"
         case .toggleEraser: return "切换橡皮擦"
-        case .toggleLastTool: return "切换上一支笔"
+        case .toggleLastTool: return "切换上一个工具"
         case .showPalette: return "显示调色板"
         case .none: return "关闭"
+        }
+    }
+
+    enum Effect: Equatable {
+        case toolChanged, showPalette, showInkAttributes, showToolPalette, none
+    }
+
+    /// 每次双击读取系统偏好。保留已保存的应用内选择，但始终尊重系统关闭和快捷指令。
+    func perform(preferredAction: UIPencilPreferredAction, on tools: DrawingToolState) -> Effect {
+        guard preferredAction != .ignore else { return .none }
+        if #available(iOS 17.5, *), preferredAction == .runSystemShortcut { return .none }
+        let action: UIPencilPreferredAction
+        switch self {
+        case .system: action = preferredAction
+        case .toggleEraser: action = .switchEraser
+        case .toggleLastTool: action = .switchPrevious
+        case .showPalette: action = .showColorPalette
+        case .none: return .none
+        }
+        switch action {
+        case .switchPrevious:
+            return tools.selectPreviousTool() ? .toolChanged : .none
+        case .switchEraser:
+            tools.toggleEraser()
+            return .toolChanged
+        case .showColorPalette: return .showPalette
+        case .showInkAttributes: return .showInkAttributes
+        case .showContextualPalette: return .showToolPalette
+        default: return .none
         }
     }
 }
@@ -436,7 +467,7 @@ final class AppSettings {
             fingerDrawingEnabled = defaults.bool(forKey: Key.fingerDrawing)
         }
         let raw = defaults.string(forKey: Key.pencilDoubleTap) ?? ""
-        pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .toggleEraser
+        pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .system
         let squeezeRaw = defaults.string(forKey: Key.pencilSqueeze) ?? ""
         pencilSqueeze = PencilSqueezeAction(rawValue: squeezeRaw) ?? .toggleEraser
         let appearanceRaw = defaults.string(forKey: Key.appearance) ?? ""
