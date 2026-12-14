@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "ed26a3b655328a36ff70deffdd81171b3ad636e1",
-  "codeBaselineShort": "ed26a3b",
+  "codeBaselineCommit": "3a638291506464bb28dae72cb2e9f06cf2981801",
+  "codeBaselineShort": "3a63829",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 99,
-    "sourceLines": 43254,
+    "sourceLines": 44674,
     "unitTestFiles": 37,
-    "unitTestMethods": 374,
+    "unitTestMethods": 381,
     "uiTestFiles": 26,
-    "uiTestMethods": 142
+    "uiTestMethods": 144
   },
   "hotPaths": [
     {
@@ -316,7 +316,7 @@
           "symbols": [
             {
               "label": "AIMarkdownMathView",
-              "line": 1943
+              "line": 2761
             }
           ]
         },
@@ -634,7 +634,7 @@
       },
       {
         "file": "Inkleaf/AI/AIMarkdownMathView.swift",
-        "lines": 2520,
+        "lines": 3506,
         "types": [
           {
             "kind": "enum",
@@ -668,18 +668,38 @@
           },
           {
             "kind": "enum",
+            "name": "MatrixDelimiter",
+            "line": 78
+          },
+          {
+            "kind": "enum",
             "name": "AILaTeXFormatter",
-            "line": 89
+            "line": 103
+          },
+          {
+            "kind": "enum",
+            "name": "MathAtomKind",
+            "line": 1284
+          },
+          {
+            "kind": "struct",
+            "name": "MathLayoutAtom",
+            "line": 1297
           },
           {
             "kind": "enum",
             "name": "AIMarkdownMathParser",
-            "line": 982
+            "line": 1800
           },
           {
             "kind": "struct",
             "name": "AIMarkdownMathView",
-            "line": 1943
+            "line": 2761
+          },
+          {
+            "kind": "enum",
+            "name": "Kind",
+            "line": 3412
           }
         ]
       },
@@ -783,7 +803,7 @@
     "App": [
       {
         "file": "Inkleaf/App/InkleafApp.swift",
-        "lines": 32,
+        "lines": 36,
         "types": [
           {
             "kind": "struct",
@@ -2000,7 +2020,7 @@
       },
       {
         "file": "Inkleaf/Library/LibrarySidebarView.swift",
-        "lines": 172,
+        "lines": 197,
         "types": [
           {
             "kind": "enum",
@@ -2016,7 +2036,7 @@
       },
       {
         "file": "Inkleaf/Library/LibraryView.swift",
-        "lines": 1070,
+        "lines": 1302,
         "types": [
           {
             "kind": "struct",
@@ -2024,24 +2044,29 @@
             "line": 7
           },
           {
+            "kind": "enum",
+            "name": "LibraryDateFormatter",
+            "line": 1036
+          },
+          {
             "kind": "class",
             "name": "Coordinator",
-            "line": 947
+            "line": 1202
           },
           {
             "kind": "struct",
             "name": "FavoriteStarButton",
-            "line": 963
+            "line": 1218
           },
           {
             "kind": "struct",
             "name": "NotebookCell",
-            "line": 994
+            "line": 1254
           },
           {
             "kind": "struct",
             "name": "FolderCell",
-            "line": 1042
+            "line": 1288
           }
         ]
       },
@@ -2084,22 +2109,37 @@
       },
       {
         "file": "Inkleaf/Library/NotebookMenu.swift",
-        "lines": 262,
+        "lines": 361,
         "types": [
           {
-            "kind": "struct",
-            "name": "NotebookMenu",
+            "kind": "enum",
+            "name": "NotebookMenuStyle",
             "line": 5
           },
           {
             "kind": "struct",
+            "name": "NotebookMenuActionItems",
+            "line": 11
+          },
+          {
+            "kind": "struct",
+            "name": "NotebookActionPresentationModifier",
+            "line": 67
+          },
+          {
+            "kind": "struct",
+            "name": "NotebookMenu",
+            "line": 109
+          },
+          {
+            "kind": "struct",
             "name": "MoveDestinationSheet",
-            "line": 105
+            "line": 204
           },
           {
             "kind": "struct",
             "name": "ChangeCoverSheet",
-            "line": 155
+            "line": 254
           }
         ]
       },
@@ -2157,7 +2197,7 @@
       },
       {
         "file": "Inkleaf/Library/TrashView.swift",
-        "lines": 110,
+        "lines": 184,
         "types": [
           {
             "kind": "struct",
@@ -2985,20 +3025,44 @@
           "line": 311
         },
         {
+          "name": "testUnbracedAndBracedStyleCommandsLeaveNoRawCommands",
+          "line": 362
+        },
+        {
+          "name": "testNestedBracesScriptsAndProseMixing",
+          "line": 408
+        },
+        {
+          "name": "testAlgebraicLogicSymbolsNegationAndDelimiterModifiers",
+          "line": 432
+        },
+        {
+          "name": "testOperatorAndPipeSpacingDistinguishesUnaryMinus",
+          "line": 450
+        },
+        {
+          "name": "testInlineMathNonBreakingProtectionAndNarrowWidthLayout",
+          "line": 484
+        },
+        {
+          "name": "testMatrixCasesASTAndStreamingTruncationDegradeSafely",
+          "line": 518
+        },
+        {
           "name": "testCompactModelNameAndViewsRenderCleanlyWithExistentialController",
-          "line": 363
+          "line": 593
         },
         {
           "name": "testFormattedTokenCountBoundaryValues",
-          "line": 396
+          "line": 626
         },
         {
           "name": "testSettingsAndSidebarRenderAcrossKeySourcesUsageAndColorSchemes",
-          "line": 410
+          "line": 640
         },
         {
           "name": "testConnection",
-          "line": 526
+          "line": 756
         }
       ]
     },
@@ -3581,6 +3645,10 @@
         {
           "name": "testSearchExcludesTrashedNotebooks",
           "line": 529
+        },
+        {
+          "name": "testLibraryDateFormatterRelativeAndCrossYearChineseDates",
+          "line": 539
         }
       ]
     },
@@ -4671,6 +4739,14 @@
         {
           "name": "testNewFolderSheetSymmetryAndEnlargedShelfFolderCard",
           "line": 232
+        },
+        {
+          "name": "testCollapsibleSidebarExpandsShelfAndPersists",
+          "line": 330
+        },
+        {
+          "name": "testLandscapeWhiteboardFlushStarAndTitleChevronMenu",
+          "line": 428
         }
       ]
     },

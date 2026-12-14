@@ -1,10 +1,120 @@
 import PhotosUI
 import SwiftUI
 
-/// 长按笔记本弹出的操作菜单。
+/// 笔记本操作菜单触发样式：列表视图用省略圆钮，网格卡片标题旁用轻量下拉箭头。
+enum NotebookMenuStyle {
+    case ellipsis
+    case titleChevron
+}
+
+/// 笔记本共享操作项（供下拉 Menu 与长按/右键 `.contextMenu` 复用）。
+struct NotebookMenuActionItems: View {
+    let notebook: Notebook
+    let onRename: () -> Void
+    let onChangeCover: () -> Void
+    let onMove: () -> Void
+    let onDelete: () -> Void
+
+    @Environment(LibraryModel.self) private var library
+
+    private var isFavorite: Bool {
+        library.notebooks.first(where: { $0.id == notebook.id })?.isFavorite ?? notebook.isFavorite
+    }
+
+    var body: some View {
+        Button(action: onRename) {
+            Label("重命名", systemImage: "pencil")
+        }
+        .accessibilityIdentifier("notebook.menu.rename")
+
+        Button {
+            library.toggleFavorite(id: notebook.id)
+        } label: {
+            Label(
+                isFavorite ? "取消收藏" : "收藏",
+                systemImage: isFavorite ? "star.slash" : "star"
+            )
+        }
+        .accessibilityIdentifier("notebook.menu.favorite")
+
+        Button {
+            library.copyNotebook(id: notebook.id)
+        } label: {
+            Label("复制", systemImage: "doc.on.doc")
+        }
+        .accessibilityIdentifier("notebook.menu.copy")
+
+        Button(action: onChangeCover) {
+            Label("更换封面", systemImage: "paintpalette")
+        }
+        .accessibilityIdentifier("notebook.menu.cover")
+
+        Button(action: onMove) {
+            Label("移动", systemImage: "folder")
+        }
+        .accessibilityIdentifier("notebook.menu.move")
+
+        Divider()
+
+        Button(role: .destructive, action: onDelete) {
+            Label("删除", systemImage: "trash")
+        }
+        .accessibilityIdentifier("notebook.menu.delete")
+    }
+}
+
+/// 笔记本操作弹窗宿主状态：统一管理重命名、删除确认、移动与更换封面弹窗。
+struct NotebookActionPresentationModifier: ViewModifier {
+    let notebook: Notebook
+    @Binding var showingRename: Bool
+    @Binding var showingDeleteConfirm: Bool
+    @Binding var showingMove: Bool
+    @Binding var showingChangeCover: Bool
+    @Binding var newName: String
+
+    @Environment(LibraryModel.self) private var library
+
+    func body(content: Content) -> some View {
+        content
+            .alert("重命名笔记本", isPresented: $showingRename) {
+                TextField("名称", text: $newName)
+                    .accessibilityIdentifier("rename.field")
+                Button("取消", role: .cancel) {}
+                Button("保存") {
+                    library.rename(id: notebook.id, to: newName)
+                }
+                .accessibilityIdentifier("rename.save")
+            } message: {
+                Text("输入新的笔记本名称。")
+            }
+            .alert("删除“\(notebook.name)”？", isPresented: $showingDeleteConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("删除", role: .destructive) {
+                    library.delete(id: notebook.id)
+                }
+                .accessibilityIdentifier("confirmDelete.delete")
+            } message: {
+                Text("笔记本会移到“最近删除”，30 天内可以恢复。")
+            }
+            .sheet(isPresented: $showingMove) {
+                MoveDestinationSheet(notebook: notebook)
+            }
+            .sheet(isPresented: $showingChangeCover) {
+                ChangeCoverSheet(notebook: notebook)
+            }
+    }
+}
+
+/// 笔记本操作菜单。
 struct NotebookMenu: View {
     let notebook: Notebook
-    @Environment(LibraryModel.self) private var library
+    var style: NotebookMenuStyle = .ellipsis
+    /// 若由外层卡片统一托管弹窗（便于与 `.contextMenu` 共享），可注入以下回调；
+    /// 未注入时使用本视图内部弹窗状态。
+    var onRename: (() -> Void)? = nil
+    var onChangeCover: (() -> Void)? = nil
+    var onMove: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     @State private var showingRename = false
     @State private var showingDeleteConfirm = false
@@ -12,91 +122,80 @@ struct NotebookMenu: View {
     @State private var showingChangeCover = false
     @State private var newName = ""
 
-    private var isFavorite: Bool {
-        library.notebooks.first(where: { $0.id == notebook.id })?.isFavorite ?? false
+    private var usesInternalDialogs: Bool {
+        onRename == nil && onChangeCover == nil && onMove == nil && onDelete == nil
     }
 
     var body: some View {
-        Menu {
-            Button {
-                newName = notebook.name
-                showingRename = true
-            } label: {
-                Label("重命名", systemImage: "pencil")
-            }
-            .accessibilityIdentifier("notebook.menu.rename")
-
-            Button {
-                library.toggleFavorite(id: notebook.id)
-            } label: {
-                Label(
-                    isFavorite ? "取消收藏" : "收藏",
-                    systemImage: isFavorite ? "star.slash" : "star"
-                )
-            }
-            .accessibilityIdentifier("notebook.menu.favorite")
-
-            Button {
-                library.copyNotebook(id: notebook.id)
-            } label: {
-                Label("复制", systemImage: "doc.on.doc")
-            }
-            .accessibilityIdentifier("notebook.menu.copy")
-
-            Button {
-                showingChangeCover = true
-            } label: {
-                Label("更换封面", systemImage: "paintpalette")
-            }
-            .accessibilityIdentifier("notebook.menu.cover")
-
-            Button {
-                showingMove = true
-            } label: {
-                Label("移动", systemImage: "folder")
-            }
-            .accessibilityIdentifier("notebook.menu.move")
-
-            Divider()
-
-            Button(role: .destructive) {
-                showingDeleteConfirm = true
-            } label: {
-                Label("删除", systemImage: "trash")
-            }
-            .accessibilityIdentifier("notebook.menu.delete")
+        let menu = Menu {
+            NotebookMenuActionItems(
+                notebook: notebook,
+                onRename: {
+                    if let onRename {
+                        onRename()
+                    } else {
+                        newName = notebook.name
+                        showingRename = true
+                    }
+                },
+                onChangeCover: {
+                    if let onChangeCover {
+                        onChangeCover()
+                    } else {
+                        showingChangeCover = true
+                    }
+                },
+                onMove: {
+                    if let onMove {
+                        onMove()
+                    } else {
+                        showingMove = true
+                    }
+                },
+                onDelete: {
+                    if let onDelete {
+                        onDelete()
+                    } else {
+                        showingDeleteConfirm = true
+                    }
+                }
+            )
         } label: {
+            triggerLabel
+        }
+        .accessibilityLabel("更多操作 \(notebook.name)")
+        .accessibilityIdentifier("notebook.menu")
+
+        if usesInternalDialogs {
+            menu.modifier(
+                NotebookActionPresentationModifier(
+                    notebook: notebook,
+                    showingRename: $showingRename,
+                    showingDeleteConfirm: $showingDeleteConfirm,
+                    showingMove: $showingMove,
+                    showingChangeCover: $showingChangeCover,
+                    newName: $newName
+                )
+            )
+        } else {
+            menu
+        }
+    }
+
+    @ViewBuilder
+    private var triggerLabel: some View {
+        switch style {
+        case .ellipsis:
             Image(systemName: "ellipsis.circle")
                 .font(.title3)
                 .padding(6)
                 .contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("notebook.menu")
-        .alert("重命名笔记本", isPresented: $showingRename) {
-            TextField("名称", text: $newName)
-                .accessibilityIdentifier("rename.field")
-            Button("取消", role: .cancel) {}
-            Button("保存") {
-                library.rename(id: notebook.id, to: newName)
-            }
-            .accessibilityIdentifier("rename.save")
-        } message: {
-            Text("输入新的笔记本名称。")
-        }
-        .alert("删除“\(notebook.name)”？", isPresented: $showingDeleteConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                library.delete(id: notebook.id)
-            }
-            .accessibilityIdentifier("confirmDelete.delete")
-        } message: {
-            Text("笔记本会移到“最近删除”，30 天内可以恢复。")
-        }
-        .sheet(isPresented: $showingMove) {
-            MoveDestinationSheet(notebook: notebook)
-        }
-        .sheet(isPresented: $showingChangeCover) {
-            ChangeCoverSheet(notebook: notebook)
+        case .titleChevron:
+            Image(systemName: "chevron.down")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
         }
     }
 }

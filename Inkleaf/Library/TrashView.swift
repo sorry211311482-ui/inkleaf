@@ -3,15 +3,28 @@ import SwiftUI
 /// 「最近删除」页面：恢复或永久删除笔记本。
 struct TrashView: View {
     @Environment(LibraryModel.self) private var library
+    @Environment(\.colorScheme) private var colorScheme
     /// 嵌入书架左侧分类栏右侧时，不再重复声明导航标题。
     var embedded: Bool = false
+    /// 侧边栏折叠态下展示顶部展开按钮的回调。
+    var onExpandSidebar: (() -> Void)? = nil
+    /// 折叠态下在最近删除页顶栏切换回其它分类的回调。
+    var onSelectSection: ((LibrarySidebarSection) -> Void)? = nil
+    /// 折叠态下在最近删除页顶栏打开设置的回调。
+    var onOpenSettings: (() -> Void)? = nil
     @State private var pendingPermanentDelete: TrashedNotebook?
     @State private var showingEmptyConfirm = false
 
     var body: some View {
         Group {
             if embedded {
-                trashContent
+                VStack(spacing: 0) {
+                    if onExpandSidebar != nil {
+                        embeddedCollapsedHeader
+                    }
+                    trashContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else {
                 trashContent
                     .navigationTitle("最近删除")
@@ -53,6 +66,67 @@ struct TrashView: View {
         }
     }
 
+    private var embeddedCollapsedHeader: some View {
+        HStack(spacing: 12) {
+            if let onExpandSidebar {
+                Button(action: onExpandSidebar) {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.78))
+                        .frame(width: 32, height: 32)
+                        .background(
+                            Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055),
+                            in: Circle()
+                        )
+                        .overlay {
+                            Circle()
+                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        }
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("展开侧边栏")
+                .accessibilityIdentifier("library.sidebar.toggle")
+            }
+
+            Text("最近删除")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+
+            Spacer(minLength: 0)
+
+            if onSelectSection != nil || onOpenSettings != nil {
+                Menu {
+                    if let onSelectSection {
+                        Button("文稿", systemImage: "folder") { onSelectSection(.documents) }
+                        Button("收藏夹", systemImage: "star") { onSelectSection(.favorites) }
+                    }
+                    if let onOpenSettings {
+                        Divider()
+                        Button("设置", systemImage: "gearshape", action: onOpenSettings)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.82))
+                        .frame(width: 34, height: 34)
+                        .background(Color.primary.opacity(0.055), in: Circle())
+                        .overlay {
+                            Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        }
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel("分类与设置")
+                .accessibilityIdentifier("trash.collapsed.menu")
+                .tint(Color.primary)
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+    }
+
     private var trashContent: some View {
         Group {
             if library.trash.isEmpty {
@@ -84,7 +158,7 @@ struct TrashView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.notebook.name)
                     .font(.headline)
-                Text("删除于 \(item.deletedAt.formatted(.dateTime.month().day().hour().minute()))")
+                Text("删除于 \(LibraryDateFormatter.string(from: item.deletedAt))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

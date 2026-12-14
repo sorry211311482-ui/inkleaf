@@ -49,6 +49,7 @@ enum LibrarySidebarSection: String, CaseIterable, Identifiable {
 struct LibrarySidebarView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding var selection: LibrarySidebarSection
+    var onCollapse: (() -> Void)? = nil
     var onOpenSettings: () -> Void
 
     private var selectedTint: Color {
@@ -74,12 +75,36 @@ struct LibrarySidebarView: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("书架")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 16)
-                .padding(.top, 18)
-                .padding(.bottom, 10)
+            HStack(alignment: .center, spacing: 8) {
+                Text("书架")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                if let onCollapse {
+                    Button(action: onCollapse) {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.primary.opacity(0.74))
+                            .frame(width: 32, height: 32)
+                            .background(
+                                Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055),
+                                in: Circle()
+                            )
+                            .overlay {
+                                Circle()
+                                    .strokeBorder(hairlineColor, lineWidth: 0.5)
+                            }
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("收起侧边栏")
+                    .accessibilityIdentifier("library.sidebar.toggle")
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.top, 16)
+            .padding(.bottom, 10)
 
             ForEach(LibrarySidebarSection.allCases) { section in
                 sidebarButton(section)

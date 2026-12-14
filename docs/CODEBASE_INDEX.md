@@ -4,8 +4,8 @@
 
 ## 1. Git 基线与刷新方式
 
-- **代码基线提交**：`ed26a3b655328a36ff70deffdd81171b3ad636e1`（短哈希 `ed26a3b`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（99 文件 / 43254 行）、`InkleafTests/`（37 文件 / 374 用例）、`InkleafUITests/`（26 文件 / 142 用例）
+- **代码基线提交**：`3a638291506464bb28dae72cb2e9f06cf2981801`（短哈希 `3a63829`，分支 `sorry211311482-ui/指挥分支`）
+- **覆盖范围**：`Inkleaf/`（99 文件 / 44674 行）、`InkleafTests/`（37 文件 / 381 用例）、`InkleafUITests/`（26 文件 / 144 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -19,13 +19,13 @@
 | 模块 | 职责 | 文件数 | 代表入口与核心符号 |
 | --- | --- | ---: | --- |
 | `Inkleaf/App/` | 应用入口、根视图、多标签管理与性能测试夹具 | 4 | `PerformanceFixture.swift` (PerformanceProbe, PerformanceFixture)；`OpenNotebookTabs.swift` (OpenNotebookTabs, EditorRoute, EditorHostView)；`RootView.swift` (RootView) |
-| `Inkleaf/Library/` | 书架、文件夹、排序、收藏、最近删除与 PDF 真实封面 | 11 | `LibraryModel.swift` (PaperTemplateCategory, PaperTemplate, CoverCategory)；`LibraryView.swift` (LibraryView, Coordinator, FavoriteStarButton)；`NewNotebookSheet.swift` (NotebookCreationRequest, NewNotebookSheet, GalleryFocus) |
+| `Inkleaf/Library/` | 书架、文件夹、排序、收藏、最近删除与 PDF 真实封面 | 11 | `LibraryModel.swift` (PaperTemplateCategory, PaperTemplate, CoverCategory)；`LibraryView.swift` (LibraryView, LibraryDateFormatter, Coordinator)；`NewNotebookSheet.swift` (NotebookCreationRequest, NewNotebookSheet, GalleryFocus) |
 | `Inkleaf/Editor/` | 编辑器主视图、双层视口滚动缩放、数据模型、三层顶栏与侧栏/更多菜单 | 24 | `EditorView.swift` (FindMatch, Kind, PDFTextPointerPolicy)；`EditorViewport.swift` (PullToAddPageMetrics, HorizontalPageZoomContainer, Controller)；`FloatingToolBar.swift` (FloatingToolBar) |
 | `Inkleaf/Canvas/` | PencilKit 画布封装、工具状态、手写/悬停预览策略、纸张模板与套索变换 | 7 | `DrawingCanvas.swift` (PenKind, PenSettings, FavoritePen)；`CanvasController.swift` (CanvasController, PencilDoubleTapAction, PencilSqueezeAction)；`PaperBackground.swift` (PaperPatternRenderer, PaperBackground, SurfaceView) |
 | `Inkleaf/Elements/` | 文本框、图片裁剪变换、形状拟合、混合选区与剪贴板 | 12 | `PageLassoSelection.swift` (PageLassoSelection, LassoTransformPreview, PageLassoMoveSurface)；`PageElementsView.swift` (PageElementsView, TapeElementsView, ShapeDrawingSurface)；`TextBoxEditor.swift` (TextBoxLabel, TextBoxSelection, TextBoxEditor) |
 | `Inkleaf/PDF/` | PDF 导入、满幅渲染变换、高清页位图 LRU 缓存/预渲染、目录链接与划词选择 | 10 | `PDFTextSelectionView.swift` (PDFTextSelectionInteractionMode, PDFSelectionHandleKind, PDFSelectionOverlayLayout)；`PDFDocumentCache.swift` (PDFPageRenderRequest, PDFDocumentCache)；`PDFPageOCRService.swift` (PDFPageOCRService, ResolutionError, Piece) |
 | `Inkleaf/Search/` | 全文搜索（PDF/文本/手写）、Vision 手写 OCR 与增量索引协调器 | 4 | `NotebookTextIndex.swift` (NotebookTextIndex, Entry, PDFTextSnapshot)；`FindIndexer.swift` (FindIndexer)；`NotebookSearchIndexCoordinator.swift` (NotebookSearchIndexCoordinator) |
-| `Inkleaf/AI/` | 原生 AI 侧边栏、OpenAI/Anthropic SSE 流式客户端、Keychain、Markdown/LaTeX 与回写桥接 | 13 | `EditorAISidebarView.swift` (EditorAISidebarView, AIPageActionFailurePresentation, ActionKind)；`AIMarkdownMathView.swift` (AITableAlignment, AIMarkdownListItem, AIMarkdownBlock)；`AISettingsSheet.swift` (AISettingsSheet) |
+| `Inkleaf/AI/` | 原生 AI 侧边栏、OpenAI/Anthropic SSE 流式客户端、Keychain、Markdown/LaTeX 与回写桥接 | 13 | `AIMarkdownMathView.swift` (AITableAlignment, AIMarkdownListItem, AIMarkdownBlock)；`EditorAISidebarView.swift` (EditorAISidebarView, AIPageActionFailurePresentation, ActionKind)；`AISettingsSheet.swift` (AISettingsSheet) |
 | `Inkleaf/Export/` | PDF / PNG / 原生 .inkleaf 导出与系统分享 | 2 | `PageExporter.swift` (PageExporter)；`ShareSheet.swift` (ExportedFile, ShareSheet) |
 | `Inkleaf/Storage/` | NotebookStore 磁盘持久化、Page/PaperFormat 模型与 iCloud 镜像 | 3 | `NotebookStore.swift` (Page, NotebookDocument, NotebookStore)；`PaperFormat.swift` (PaperSize, PaperColor, PaperFormat)；`CloudSync.swift` (CloudSync) |
 | `Inkleaf/Settings/` | 书写、翻页与 AI 偏好设置视图 | 1 | `SettingsView.swift` (SettingsView) |
@@ -54,7 +54,7 @@
 - `Inkleaf/AI/AIChatController.swift` — `AIChatController`:L6, `triggerQuickAction`:L325, `send`:L607
 - `Inkleaf/AI/AINotebookBridge.swift` — `extractPageContext`:L22, `insertTextNote`:L156, `insertFlashcardPage`:L203
 - `Inkleaf/AI/EditorAISidebarView.swift` — `EditorAISidebarView`:L5
-- `Inkleaf/AI/AIMarkdownMathView.swift` — `AIMarkdownMathView`:L1943
+- `Inkleaf/AI/AIMarkdownMathView.swift` — `AIMarkdownMathView`:L2761
 - `Inkleaf/Editor/EditorView.swift` — `aiNotebookCallbacks`:L1341, `insertAINote / insertAIFlashcard`:L1371, `requestAIPageContext`:L1418
 
 ### 3.4 Apple Pencil 书写、悬停/落笔预览与三层工具栏/更多菜单
@@ -72,7 +72,7 @@
 ## 4. 全量源文件清单（`Inkleaf/`）
 
 - **`Inkleaf/App/`**：
-  - `Inkleaf/App/InkleafApp.swift` (32L) — `InkleafApp`:L5
+  - `Inkleaf/App/InkleafApp.swift` (36L) — `InkleafApp`:L5
   - `Inkleaf/App/OpenNotebookTabs.swift` (180L) — `OpenNotebookTabs`:L6, `EditorRoute`:L114, `EditorHostView`:L138
   - `Inkleaf/App/PerformanceFixture.swift` (231L) — `PerformanceProbe`:L8, `PerformanceFixture`:L71
   - `Inkleaf/App/RootView.swift` (73L) — `RootView`:L15
@@ -80,14 +80,14 @@
   - `Inkleaf/Library/CoverArtworkView.swift` (441L) — `CoverArtworkRenderer`:L5, `CoverView`:L386
   - `Inkleaf/Library/LibraryModel.swift` (1328L) — `PaperTemplateCategory`:L8, `PaperTemplate`:L27, `CoverCategory`:L97, `CoverStyle`:L116, `NotebookKind`:L186
   - `Inkleaf/Library/LibraryNewMenuPopover.swift` (277L) — `LibraryNewMenuPopover`:L7
-  - `Inkleaf/Library/LibrarySidebarView.swift` (172L) — `LibrarySidebarSection`:L4, `LibrarySidebarView`:L49
-  - `Inkleaf/Library/LibraryView.swift` (1070L) — `LibraryView`:L7, `Coordinator`:L947, `FavoriteStarButton`:L963, `NotebookCell`:L994, `FolderCell`:L1042
+  - `Inkleaf/Library/LibrarySidebarView.swift` (197L) — `LibrarySidebarSection`:L4, `LibrarySidebarView`:L49
+  - `Inkleaf/Library/LibraryView.swift` (1302L) — `LibraryView`:L7, `LibraryDateFormatter`:L1036, `Coordinator`:L1202, `FavoriteStarButton`:L1218, `NotebookCell`:L1254
   - `Inkleaf/Library/NewFolderSheet.swift` (497L) — `FolderGlyphView`:L115, `NewFolderSheet`:L237
   - `Inkleaf/Library/NewNotebookSheet.swift` (627L) — `NotebookCreationRequest`:L5, `NewNotebookSheet`:L15, `GalleryFocus`:L16
-  - `Inkleaf/Library/NotebookMenu.swift` (262L) — `NotebookMenu`:L5, `MoveDestinationSheet`:L105, `ChangeCoverSheet`:L155
+  - `Inkleaf/Library/NotebookMenu.swift` (361L) — `NotebookMenuStyle`:L5, `NotebookMenuActionItems`:L11, `NotebookActionPresentationModifier`:L67, `NotebookMenu`:L109, `MoveDestinationSheet`:L204
   - `Inkleaf/Library/PDFCoverThumbnailView.swift` (279L) — `LibraryCoverSnapshot`:L6, `LibraryCoverSnapshotCache`:L15, `LibraryCoverRenderer`:L71, `PDFCoverThumbnailView`:L181
   - `Inkleaf/Library/QuickCreateSheets.swift` (459L) — `NewWhiteboardSheet`:L8, `NewStudySetSheet`:L150, `DocumentScannerSheet`:L296, `Coordinator`:L433
-  - `Inkleaf/Library/TrashView.swift` (110L) — `TrashView`:L4
+  - `Inkleaf/Library/TrashView.swift` (184L) — `TrashView`:L4
 - **`Inkleaf/Editor/`**：
   - `Inkleaf/Editor/BookmarksPanel.swift` (67L) — `BookmarksPanel`:L4
   - `Inkleaf/Editor/EditorLayoutSettings.swift` (50L) — `EditorLayoutSettings`:L6
@@ -157,7 +157,7 @@
   - `Inkleaf/AI/AIConversationStore.swift` (32L) — `AIConversationStore`:L3
   - `Inkleaf/AI/AIKeychainStore.swift` (70L) — `KeychainAIKeyStore`:L4, `InMemoryAIKeychainStore`:L55
   - `Inkleaf/AI/AILocalSecrets.swift` (20L) — `AILocalSecrets`:L3
-  - `Inkleaf/AI/AIMarkdownMathView.swift` (2520L) — `AITableAlignment`:L7, `AIMarkdownListItem`:L30, `AIMarkdownBlock`:L36, `AIMarkdownInline`:L53, `AILaTeXNode`:L67
+  - `Inkleaf/AI/AIMarkdownMathView.swift` (3506L) — `AITableAlignment`:L7, `AIMarkdownListItem`:L30, `AIMarkdownBlock`:L36, `AIMarkdownInline`:L53, `AILaTeXNode`:L67
   - `Inkleaf/AI/AIModuleBootstrap.swift` (213L) — `AIModuleBootstrap`:L5
   - `Inkleaf/AI/AINotebookBridge.swift` (336L) — `AINotebookBridge`:L10
   - `Inkleaf/AI/AISettingsSheet.swift` (1170L) — `AISettingsSheet`:L4

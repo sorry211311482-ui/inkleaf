@@ -533,4 +533,51 @@ final class LibraryModelTests: XCTestCase {
 
         XCTAssertTrue(model.searchNotebooks(matching: "待删除").isEmpty, "最近删除中的笔记本不参与搜索")
     }
+
+    // MARK: - #176 本地化中文相对时间格式化
+
+    func testLibraryDateFormatterRelativeAndCrossYearChineseDates() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        let timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        calendar.timeZone = timeZone
+
+        func makeDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(
+                timeZone: timeZone,
+                year: year,
+                month: month,
+                day: day,
+                hour: hour,
+                minute: minute
+            )))
+        }
+
+        let now = try makeDate(2026, 12, 14, 15, 30)
+        let today = try makeDate(2026, 12, 14, 9, 5)
+        let yesterday = try makeDate(2026, 12, 13, 21, 40)
+        let twoDaysAgo = try makeDate(2026, 12, 12, 16, 51)
+        let earlierThisYear = try makeDate(2026, 3, 8, 8, 15)
+        let lastYear = try makeDate(2025, 11, 20, 18, 0)
+
+        XCTAssertEqual(
+            LibraryDateFormatter.string(from: today, now: now, calendar: calendar, timeZone: timeZone),
+            "今天 09:05"
+        )
+        XCTAssertEqual(
+            LibraryDateFormatter.string(from: yesterday, now: now, calendar: calendar, timeZone: timeZone),
+            "昨天 21:40"
+        )
+        XCTAssertEqual(
+            LibraryDateFormatter.string(from: twoDaysAgo, now: now, calendar: calendar, timeZone: timeZone),
+            "前天 16:51"
+        )
+        XCTAssertEqual(
+            LibraryDateFormatter.string(from: earlierThisYear, now: now, calendar: calendar, timeZone: timeZone),
+            "3月8日 08:15"
+        )
+        XCTAssertEqual(
+            LibraryDateFormatter.string(from: lastYear, now: now, calendar: calendar, timeZone: timeZone),
+            "2025年11月20日 18:00"
+        )
+    }
 }

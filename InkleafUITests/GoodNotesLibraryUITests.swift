@@ -324,4 +324,148 @@ final class GoodNotesLibraryUITests: XCTestCase {
         folderCard.tap()
         XCTAssertTrue(app.navigationBars["数学分析"].waitForExistence(timeout: 5), "点按大号文件夹卡片应正常进入")
     }
+
+    // MARK: - #175 & #176：可折叠侧边栏、呼吸感网格、贴合星标与居中标题菜单
+
+    func testCollapsibleSidebarExpandsShelfAndPersists() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.staticTexts["还没有笔记本"].waitForExistence(timeout: 10))
+
+        // 构建混排书架：文件夹 + 竖版笔记本 + 横版白板，便于同时验收展开态与折叠态网格扩展。
+        let newMenu = app.buttons["library.newMenu"]
+        XCTAssertTrue(newMenu.waitForExistence(timeout: 5))
+        newMenu.tap()
+        app.buttons["library.newMenu.folder"].tap()
+        let folderName = app.textFields["newFolderSheet.name"]
+        XCTAssertTrue(folderName.waitForExistence(timeout: 5))
+        folderName.tap()
+        folderName.typeText("高等数学")
+        app.buttons["newFolderSheet.confirm"].tap()
+        XCTAssertTrue(app.buttons["library.folder.高等数学"].waitForExistence(timeout: 5))
+
+        createNotebook(named: "线性代数", in: app)
+        createNotebook(named: "概率论", in: app)
+        createNotebook(named: "实变函数", in: app)
+
+        // 新建一个横版无限白板并返回书架
+        newMenu.tap()
+        app.buttons["library.newMenu.whiteboard"].tap()
+        let boardName = app.textFields["newWhiteboard.name"]
+        XCTAssertTrue(boardName.waitForExistence(timeout: 5))
+        boardName.tap()
+        boardName.typeText("草稿白板")
+        app.buttons["newWhiteboard.create"].tap()
+        XCTAssertTrue(app.buttons["editor.backToLibrary"].waitForExistence(timeout: 8))
+        app.buttons["editor.backToLibrary"].tap()
+
+        let sidebar = element("library.sidebar", in: app)
+        let shelf = element("library.shelf", in: app)
+        let toggle = app.buttons["library.sidebar.toggle"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "初始应展开左侧分类栏")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 5))
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "侧栏顶部应提供折叠按钮")
+
+        let expandedShelfWidth = shelf.frame.width
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+
+        let expandedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        expandedShot.name = "feature-175-176-library-expanded"
+        expandedShot.lifetime = .keepAlways
+        add(expandedShot)
+
+        // 点击折叠侧边栏
+        toggle.tap()
+        waitForDisappearance(sidebar, timeout: 5)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+        XCTAssertGreaterThan(
+            shelf.frame.width,
+            expandedShelfWidth + 150,
+            "侧边栏折叠后主内容区应平滑扩展至全宽"
+        )
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "折叠态主区顶部左侧应显示展开按钮")
+
+        let collapsedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        collapsedShot.name = "feature-175-176-library-collapsed"
+        collapsedShot.lifetime = .keepAlways
+        add(collapsedShot)
+
+        // 折叠态下通过顶栏菜单切换到「最近删除」，验证仍可一键展开侧边栏
+        let viewSortMenu = app.buttons["library.viewSortMenu"]
+        XCTAssertTrue(viewSortMenu.waitForExistence(timeout: 5))
+        viewSortMenu.tap()
+        let trashMenuItem = app.buttons["library.viewSortMenu.section.trash"]
+        XCTAssertTrue(trashMenuItem.waitForExistence(timeout: 5), "折叠态顶栏菜单应提供最近删除入口")
+        trashMenuItem.tap()
+        XCTAssertTrue(app.staticTexts["最近删除为空"].waitForExistence(timeout: 5))
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "折叠态内嵌回收站顶部也应提供展开侧栏按钮")
+
+        // 在回收站展开侧栏并切回文稿
+        toggle.tap()
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "点击展开按钮应恢复侧边栏")
+        app.buttons["library.sidebar.documents"].tap()
+        XCTAssertTrue(element("library.notebook.线性代数", in: app).waitForExistence(timeout: 5))
+
+        // 再次折叠并重启应用（不带 -resetLibrary），验证折叠状态已持久化
+        toggle.tap()
+        waitForDisappearance(sidebar, timeout: 5)
+        app.terminate()
+
+        let relaunched = XCUIApplication()
+        relaunched.launchArguments = []
+        relaunched.launch()
+        XCTAssertTrue(element("library.shelf", in: relaunched).waitForExistence(timeout: 10))
+        XCTAssertFalse(
+            element("library.sidebar", in: relaunched).exists,
+            "重启应用后应保持侧边栏折叠偏好"
+        )
+        XCTAssertTrue(
+            relaunched.buttons["library.sidebar.toggle"].waitForExistence(timeout: 5),
+            "重启后折叠态仍应显示顶部展开按钮"
+        )
+    }
+
+    func testLandscapeWhiteboardFlushStarAndTitleChevronMenu() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.staticTexts["还没有笔记本"].waitForExistence(timeout: 10))
+
+        createNotebook(named: "竖版笔记", in: app)
+
+        app.buttons["library.newMenu"].tap()
+        app.buttons["library.newMenu.whiteboard"].tap()
+        let boardName = app.textFields["newWhiteboard.name"]
+        XCTAssertTrue(boardName.waitForExistence(timeout: 5))
+        boardName.tap()
+        boardName.typeText("横版白板")
+        app.buttons["newWhiteboard.create"].tap()
+        XCTAssertTrue(app.buttons["editor.backToLibrary"].waitForExistence(timeout: 8))
+        app.buttons["editor.backToLibrary"].tap()
+
+        let portraitCard = element("library.notebook.竖版笔记", in: app)
+        let landscapeCard = element("library.notebook.横版白板", in: app)
+        let portraitStar = app.buttons["library.favorite.竖版笔记"]
+        let landscapeStar = app.buttons["library.favorite.横版白板"]
+        XCTAssertTrue(portraitCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(landscapeCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(portraitStar.waitForExistence(timeout: 5))
+        XCTAssertTrue(landscapeStar.waitForExistence(timeout: 5))
+
+        // 横版白板（4:3 底部对齐）的星标应贴合白板自身右上角，明显低于竖版封面（3:4）的星标 Y 坐标
+        XCTAssertGreaterThan(
+            landscapeStar.frame.minY,
+            portraitStar.frame.minY + 40,
+            "横版白板的收藏星标应贴合 4:3 封面自身右上角，而非悬浮在 3:4 占位盒顶部"
+        )
+
+        // 标题旁下拉菜单按钮应位于封面下方，且可正常弹出菜单项
+        let titleMenu = app.buttons.matching(identifier: "notebook.menu").firstMatch
+        XCTAssertTrue(titleMenu.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(
+            titleMenu.frame.minY,
+            portraitCard.frame.maxY - 4,
+            "卡片操作菜单应位于封面下方标题行而非悬浮在封面右上角"
+        )
+        titleMenu.tap()
+        XCTAssertTrue(app.buttons["重命名"].waitForExistence(timeout: 5), "居中标题下拉菜单应包含重命名等既有操作")
+    }
 }
