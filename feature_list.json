@@ -2114,5 +2114,44 @@
       "通过真机架构编译，回归 GoodNotesLibraryUITests、SidebarBatchAndPDFCoverUITests、CreationSuiteUITests 及搜索相关 UI 测试，并截取展开态与折叠态模拟器截图目检验收"
     ],
     "passes": false
+  },
+  {
+    "id": 177,
+    "category": "AI 助手",
+    "description": "构建 AI 页边锚点批注的数据模型、持久化存储、划词锚点绑定与旋转缩放几何定位引擎",
+    "steps": [
+      "在 Page 持久化模型新增向后兼容的 aiMarginNotes 字段（Codable 默认空数组），验证旧版 notebook.json 无损打开，且在 EditorModel 中实现增/改/删/折叠状态切换的撤销支持、防抖写盘，以及删页、移页和复制页（自动重生成批注 UUID）的数据一致性",
+      "扩展划词到 AI 侧栏的数据契约：定义 AIQuotedSelectionAnchor 与 PDFTextSelectionPayload，在划词触发「翻译 / 解释 / 问 AI」时完整透传 pageID、pdfAssetID、pdfPageIndex、原始未旋转 linePDFRects 与文本来源（native / ocr / hybrid）",
+      "在 AIChatController 中实现回复消息到前置用户引用锚点的可靠溯源（sourceQuote(forAssistantMessageID:)）以及会话内消息定位接口，确保从流式结束后的任意 AI 回复均可准确还原原文摘录与坐标锚点",
+      "实现纯函数几何引擎 AIMarginNoteLayoutEngine：复用 PDF 满幅与旋转变换将 linePDFRects 投影为页面视图矩形，支持 0°/90°/180°/270° 旋转、1x–4x 反缩放、多条邻近批注纵向防重叠排布、展开卡片视口钳制与高亮区到页边锚点的连线端点计算",
+      "在单元测试中补齐旧文档解码兼容性、复制页 UUID 隔离、原生与 OCR 选区坐标跨旋转/缩放投影、多批注防重叠排布及 AI 回复溯源验证，并通过真机架构编译与定向单元测试"
+    ],
+    "passes": false
+  },
+  {
+    "id": 178,
+    "category": "AI 助手",
+    "description": "实现 AI 页边锚点批注的折叠/展开卡片、原文高亮虚线连线及 AI 侧栏一键固定交互",
+    "steps": [
+      "在 AI 侧边栏单条回复操作栏新增「固定页边」按钮，划词触发解释/翻译/问 AI 得到回复后一键固定为当前页的页边批注并显示已固定反馈，重开笔记后批注完整保留",
+      "在 PDF 页面边缘呈现轻巧的折叠态页边胶囊锚点，纵坐标对齐对应原文行且不遮挡正文、不拦截 Apple Pencil 书写、翻页与 PDF 内链点击；同一页多条邻近批注自动错落排布不互相重叠",
+      "点击折叠锚点平滑展开现代简洁批注卡片：顶部展示原句摘录与折叠/更多操作，主体复用原生 AIMarkdownMathView 完整渲染 Markdown 与 LaTeX 公式，并支持编辑内容、复制、删除与「在侧栏定位」回跳对应 AI 对话",
+      "展开或选中页边批注时，在原 PDF 文本区（同时兼容原生 PDF 与扫描 OCR 坐标）渲染柔和选区高亮，并用精致细虚线平滑连回页边锚点与展开卡片；翻页、切换适页/适宽、2x–3x 缩放及旋转 90° 后高亮、连线与卡片位置保持准确对齐",
+      "补齐 AI 页边批注固定、折叠展开、编辑删除与重启持久化 UI 验收测试，并通过真机架构编译与相关 AI/PDF 回归测试"
+    ],
+    "passes": false
+  },
+  {
+    "id": 179,
+    "category": "PDF 与 AI",
+    "description": "重构 PDF 拖选文字后的悬浮操作浮条与选区高亮视觉，提升现代简洁质感与防遮挡定位",
+    "steps": [
+      "重构 PDF 拖选后的悬浮操作浮条视觉：采用轻透玻璃材质、柔和多层阴影与细描边，将「翻译 / 解释 / 问 AI」AI 快捷组与「复制」及紧凑关闭按钮做清晰层次分组，支持深浅色自适应与按压微交互及丝滑出现/收起过渡",
+      "升级浮条与选区避让定位算法：自动计算首尾手柄圆点与竖杆的占位包络，确保浮条优先悬停在选区上方或下方安全距离外绝不遮挡手柄；在页面边缘、Split View 窄宽、高倍率缩放（2x–4x）与旋转 90° 下始终钳制在可见视口内且阴影不被裁切",
+      "优化 PDF 选区逐行高亮与起止手柄视觉：细化行间圆角与柔和着色，为手柄圆点增加高对比度细描边，并保持原有 44pt 等效触控热区与拖拽交换起止点手感",
+      "优化复制反馈定位：复制按钮提供即时勾选态，同时将「已复制」轻提示锚定在当前可见视口内（高缩放下依然清晰可见），并完整保留既有 pdfText.* 自动化标识符与剪贴板可测性",
+      "在 PDFTextSelectionInteractionTests 补齐手柄防遮挡与边缘安全边距单元测试，回归 PDFTextSearchPerfUITests 与 AISidebarUITests 全部划词用例并通过真机架构编译"
+    ],
+    "passes": false
   }
 ]
