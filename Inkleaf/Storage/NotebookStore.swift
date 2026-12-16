@@ -10,6 +10,7 @@ struct Page: Codable, Identifiable, Hashable {
     var paperFormat: PaperFormat
     var rollHeight: CGFloat?
     var elements: [PageElement] = []
+    var aiMarginNotes: [AIMarginNote] = []
     /// 大纲标题；为空表示未加入大纲。
     var title: String?
     /// 若该页来自 PDF，记录原 PDF 资源与页码；nil 表示普通纸张页。
@@ -48,7 +49,7 @@ struct Page: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, template, paperFormat, rollHeight, elements, title, pdfSource,
+        case id, template, paperFormat, rollHeight, elements, aiMarginNotes, title, pdfSource,
              coverStyle, customCoverAssetID, rotationDegrees, customAspectRatio, createdAt, modifiedAt
     }
 
@@ -59,6 +60,7 @@ struct Page: Codable, Identifiable, Hashable {
         paperFormat = try container.decodeIfPresent(PaperFormat.self, forKey: .paperFormat) ?? PaperFormat()
         rollHeight = try container.decodeIfPresent(CGFloat.self, forKey: .rollHeight)
         elements = try container.decodeIfPresent([PageElement].self, forKey: .elements) ?? []
+        aiMarginNotes = try container.decodeIfPresent([AIMarginNote].self, forKey: .aiMarginNotes) ?? []
         title = try container.decodeIfPresent(String.self, forKey: .title)
         // 旧数据没有 pdfSource，缺失时保持普通纸张页。
         pdfSource = try container.decodeIfPresent(PDFPageSource.self, forKey: .pdfSource)

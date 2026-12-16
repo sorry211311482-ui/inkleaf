@@ -348,6 +348,49 @@ final class EditorModel {
         markStructureChanged()
     }
 
+    // MARK: AI 页边批注
+
+    func addMarginNote(_ note: AIMarginNote, to pageID: UUID, undoManager: UndoManager?) {
+        guard let index = index(of: pageID),
+              !document.pages.contains(where: { $0.aiMarginNotes.contains { $0.id == note.id } }) else { return }
+        replaceMarginNotes(document.pages[index].aiMarginNotes + [note], on: pageID, undoManager: undoManager)
+    }
+
+    func updateMarginNote(_ note: AIMarginNote, on pageID: UUID, undoManager: UndoManager?) {
+        guard let index = index(of: pageID) else { return }
+        var notes = document.pages[index].aiMarginNotes
+        guard let target = notes.firstIndex(where: { $0.id == note.id }) else { return }
+        notes[target] = note
+        replaceMarginNotes(notes, on: pageID, undoManager: undoManager)
+    }
+
+    func removeMarginNote(_ noteID: UUID, on pageID: UUID, undoManager: UndoManager?) {
+        guard let index = index(of: pageID) else { return }
+        let notes = document.pages[index].aiMarginNotes.filter { $0.id != noteID }
+        replaceMarginNotes(notes, on: pageID, undoManager: undoManager)
+    }
+
+    func findMarginNote(byAssistantMessageID messageID: UUID) -> (pageID: UUID, note: AIMarginNote)? {
+        for page in document.pages {
+            if let note = page.aiMarginNotes.first(where: { $0.assistantMessageID == messageID }) {
+                return (page.id, note)
+            }
+        }
+        return nil
+    }
+
+    private func replaceMarginNotes(_ notes: [AIMarginNote], on pageID: UUID, undoManager: UndoManager?) {
+        guard !loadFailed, let index = index(of: pageID) else { return }
+        let previous = document.pages[index].aiMarginNotes
+        guard previous != notes else { return }
+        undoManager?.registerUndo(withTarget: self) { [weak undoManager] editor in
+            editor.replaceMarginNotes(previous, on: pageID, undoManager: undoManager)
+        }
+        document.pages[index].aiMarginNotes = notes
+        document.pages[index].modifiedAt = Date()
+        markStructureChanged()
+    }
+
     // MARK: 编辑
 
     func updateDrawing(_ drawing: PKDrawing, pageID: UUID, pageWidth: CGFloat? = nil) {
@@ -593,6 +636,9 @@ final class EditorModel {
         }
         var copy = document.pages[index]
         copy.id = UUID()
+        for noteIndex in copy.aiMarginNotes.indices {
+            copy.aiMarginNotes[noteIndex].id = UUID()
+        }
         copy.createdAt = Date()
         copy.modifiedAt = copy.createdAt
         document.pages.insert(copy, at: index + 1)

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Observation
 import UIKit
@@ -20,6 +21,8 @@ final class AIChatController: AIChatSessionProviding {
     private var settings: AIConfiguration
     private(set) var conversations: [AIConversation] = []
     private(set) var activeConversationID: UUID?
+    @ObservationIgnored @Published private(set) var highlightedMessageID: UUID?
+    @ObservationIgnored private var clearHighlightTask: Task<Void, Never>?
     private(set) var isStreaming = false
     private(set) var streamingContent = ""
     private(set) var lastErrorMessage: String? {
@@ -110,7 +113,9 @@ final class AIChatController: AIChatSessionProviding {
     }
 
     var activeConversation: AIConversation? {
-        conversations.first { $0.id == activeConversationID }
+        // @Published 由 Combine 管理。让读取当前消息列表的 SwiftUI 侧栏也追踪同会话内的定位。
+        access(keyPath: \.highlightedMessageID)
+        return conversations.first { $0.id == activeConversationID }
     }
 
     var hasActiveAPIKey: Bool { hasAPIKey(for: configuration.provider) }
@@ -277,6 +282,29 @@ final class AIChatController: AIChatSessionProviding {
         activeConversationID = id
         resetComposer()
         lastErrorMessage = nil
+    }
+
+    func focusMessage(conversationID: UUID?, messageID: UUID) {
+        // 旧批注可能仅有消息 ID。先验证目标，避免失效引用打断当前输入或流式生成。
+        guard let target = conversations.first(where: { conversation in
+            (conversationID == nil || conversation.id == conversationID)
+                && conversation.messages.contains { $0.id == messageID }
+        }) else { return }
+        selectConversation(target.id)
+        clearHighlightTask?.cancel()
+        withMutation(keyPath: \.highlightedMessageID) { highlightedMessageID = messageID }
+        clearHighlightTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            self?.clearHighlight()
+        }
+    }
+
+    private func clearHighlight() {
+        clearHighlightTask?.cancel()
+        clearHighlightTask = nil
+        guard highlightedMessageID != nil else { return }
+        withMutation(keyPath: \.highlightedMessageID) { highlightedMessageID = nil }
     }
 
     func deleteConversation(_ id: UUID) {
@@ -571,15 +599,25 @@ final class AIChatController: AIChatSessionProviding {
         lastPageActionFailure = nil
     }
 
+    private func precedingUser(forAssistantMessageID messageID: UUID) -> AIMessage? {
+        for conversation in conversations {
+            let messages = conversation.messages
+            guard let index = messages.firstIndex(where: { $0.id == messageID && $0.role == .assistant }) else {
+                continue
+            }
+            // 最近一轮没有引用时即返回 nil，不能沿用更早轮次的选区。
+            return messages[..<index].last { $0.role == .user }
+        }
+        return nil
+    }
+
+    func sourceQuote(forAssistantMessageID messageID: UUID) -> AIQuoteContext? {
+        precedingUser(forAssistantMessageID: messageID)?.quote
+    }
+
     func buildFlashcardDraft(from assistantMessage: AIMessage) -> AIFlashcardDraft {
         if let draft = Self.structuredFlashcard(assistantMessage.content) { return draft }
-        let conversation = conversations.first { $0.messages.contains(where: { $0.id == assistantMessage.id }) }
-        let preceding: AIMessage?
-        if let messages = conversation?.messages, let index = messages.firstIndex(where: { $0.id == assistantMessage.id }) {
-            preceding = messages[..<index].last { $0.role == .user }
-        } else {
-            preceding = nil
-        }
+        let preceding = precedingUser(forAssistantMessageID: assistantMessage.id)
         let question = (preceding?.quote?.text ?? preceding?.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return AIFlashcardDraft(question: question.isEmpty ? "复习要点" : question,
                                 answer: assistantMessage.content.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -590,6 +628,7 @@ final class AIChatController: AIChatSessionProviding {
     }
 
     private func resetComposer() {
+        clearHighlight()
         cancelPagePreparation()
         lastPageActionFailure = nil
         draftInput = ""
