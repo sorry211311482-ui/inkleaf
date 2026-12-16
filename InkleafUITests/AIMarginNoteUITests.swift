@@ -1,8 +1,8 @@
 import UIKit
 import XCTest
 
-/// #178 AI 页边锚点批注端到端 UI 验收：
-/// 覆盖划词解释 -> AI 侧栏一键固定页边 -> 展开/折叠切换 -> 行内编辑 -> 在侧栏定位 -> 重启持久化 -> 删除。
+/// #181 Rime 风格纸外页边 AI 问答端到端 UI 验收：
+/// 覆盖划词就地解释（不强弹侧栏）-> 纸外无框流式公式回答 -> 保留批注 -> 收起纸外微锚点 -> 展开/编辑 -> 继续追问 -> 重启持久化 -> 删除。
 final class AIMarginNoteUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -58,6 +58,15 @@ final class AIMarginNoteUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'marginNote.pill.'")).firstMatch
     }
 
+    private func captureIfRequested(_ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["INKLEAF_SCREENSHOT_DIR"], !dir.isEmpty else {
+            return
+        }
+        let url = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("\(name).png")
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+    }
+
     func testPinMarginNoteCollapseExpandEditLocatePersistAndDelete() throws {
         var app = launch([
             "-resetLibrary", "-resetSettings",
@@ -68,7 +77,7 @@ final class AIMarginNoteUITests: XCTestCase {
         let page = openSeededPDF(pageCount: 3, in: app)
         Thread.sleep(forTimeInterval: 0.5)
 
-        // 1. 划词并触发 AI 解释
+        // 1. 划词并触发 AI 解释 -> 就地在纸外右侧流式出答案，不强弹全高聊天侧栏
         let pdfTextButton = app.buttons["tool.pdfText"]
         XCTAssertTrue(pdfTextButton.waitForExistence(timeout: 5))
         pdfTextButton.tap()
@@ -77,32 +86,38 @@ final class AIMarginNoteUITests: XCTestCase {
         XCTAssertTrue(selectPDFText(in: app, page: page), "应成功划选 PDF 文本并弹出浮条")
         app.buttons["pdfText.explain"].tap()
 
-        let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 6), "点击解释后应展开 AI 侧边栏")
-
-        let pinButton = app.buttons["aiMessage.pinMarginNote"].firstMatch
-        XCTAssertTrue(pinButton.waitForExistence(timeout: 10), "AI 回复底部应出现「固定页边」按钮")
-
-        // 2. 点击「固定页边」-> 卡片展开且页边胶囊出现
-        pinButton.tap()
-
         let card = app.descendants(matching: .any)["marginNote.card"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 6), "固定页边后应立即展开页边批注卡片")
+        XCTAssertTrue(card.waitForExistence(timeout: 8), "点击解释后应就地在纸外展开无框回答")
 
-        let pill = firstMarginNotePill(in: app)
-        XCTAssertTrue(pill.waitForExistence(timeout: 5), "页面边缘应出现折叠态页边胶囊锚点")
+        let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
+        XCTAssertFalse(sidebar.exists, "划词解释不应强弹全高 AI 侧边栏")
 
-        // 3. 折叠与重新展开
+        let body = app.descendants(matching: .any)["marginNote.body"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 8), "纸外回答应完整渲染 Markdown 与公式内容")
+
+        // 2. 点击「保留批注」将本次回答落盘为页边批注
+        let saveToggle = app.buttons["marginNote.saveToggle"].firstMatch
+        XCTAssertTrue(saveToggle.waitForExistence(timeout: 6), "纸外回答底部应显示「保留批注」动作")
+        saveToggle.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        captureIfRequested("rime_external_margin_answer_landscape")
+
+        // 3. 关闭收起 -> 卡片消失，白纸外缘出现轻巧微锚点
         let collapseButton = app.buttons["marginNote.collapse"].firstMatch
         XCTAssertTrue(collapseButton.waitForExistence(timeout: 4))
         collapseButton.tap()
-        XCTAssertTrue(card.waitForNonExistence(timeout: 4), "点击折叠后批注卡片应收起")
-        XCTAssertTrue(pill.exists, "折叠后页边胶囊锚点应继续保留")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 4), "点击关闭后纸外回答应收起")
 
+        let pill = firstMarginNotePill(in: app)
+        XCTAssertTrue(pill.waitForExistence(timeout: 5), "收起后白纸右边缘外侧应保留微锚点胶囊")
+        Thread.sleep(forTimeInterval: 0.4)
+        captureIfRequested("rime_external_margin_collapsed_anchor_landscape")
+
+        // 4. 点击微锚点重新展开
         pill.tap()
-        XCTAssertTrue(card.waitForExistence(timeout: 5), "再次点击页边胶囊应重新展开卡片")
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "点击纸外微锚点应平滑重新展开批注")
 
-        // 4. 行内编辑并保存
+        // 5. 行内编辑并保存
         let editButton = app.buttons["marginNote.edit"].firstMatch
         XCTAssertTrue(editButton.waitForExistence(timeout: 4))
         editButton.tap()
@@ -115,44 +130,36 @@ final class AIMarginNoteUITests: XCTestCase {
         let saveButton = app.buttons["marginNote.saveEdit"].firstMatch
         XCTAssertTrue(saveButton.waitForExistence(timeout: 4))
         saveButton.tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any)["marginNote.body"].firstMatch.waitForExistence(timeout: 4),
-            "保存编辑后应切回 Markdown 阅读态"
-        )
+        XCTAssertTrue(body.waitForExistence(timeout: 4), "保存编辑后应切回 Markdown 阅读态")
 
-        // 5. 关闭侧栏 -> 通过页边卡片「在侧栏定位」回跳打开侧栏
-        let closeSidebar = app.buttons["aiSidebar.close"].firstMatch
-        if closeSidebar.exists {
-            closeSidebar.tap()
-            XCTAssertTrue(sidebar.waitForNonExistence(timeout: 4))
-        }
-
+        // 6. 点击「继续追问」无缝打开 AI 侧边栏并聚焦本次对话
         let locateButton = app.buttons["marginNote.locateInSidebar"].firstMatch
-        XCTAssertTrue(locateButton.waitForExistence(timeout: 4), "关联 AI 回复的批注应提供「在侧栏定位」按钮")
+        XCTAssertTrue(locateButton.waitForExistence(timeout: 4), "纸外回答应提供「继续追问」按钮")
         locateButton.tap()
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 6), "点击在侧栏定位后应自动打开 AI 侧边栏")
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 6), "点击继续追问后应自动打开 AI 侧边栏")
+        XCTAssertFalse(app.buttons["aiMessage.insertNote"].exists, "旧糊屏「插为批注」按钮应已移除")
 
         // 等待防抖写盘落盘
         Thread.sleep(forTimeInterval: 1.5)
 
-        // 6. 重启应用（不重置书架）验证持久化
+        // 7. 重启应用（不重置书架）验证持久化
         app.terminate()
         app = launch(["-mockAIService", "-seedMockAIKey"], orientation: .landscapeLeft)
         _ = openSeededPDF(pageCount: 3, in: app)
         Thread.sleep(forTimeInterval: 0.6)
 
         let persistedPill = firstMarginNotePill(in: app)
-        XCTAssertTrue(persistedPill.waitForExistence(timeout: 8), "重开笔记后已固定的页边批注胶囊应完整保留")
+        XCTAssertTrue(persistedPill.waitForExistence(timeout: 8), "重开笔记后已保留的纸外微锚点应完整保留")
         persistedPill.tap()
 
         let persistedCard = app.descendants(matching: .any)["marginNote.card"].firstMatch
-        XCTAssertTrue(persistedCard.waitForExistence(timeout: 5), "重开后点击页边胶囊应能正常展开批注卡片")
+        XCTAssertTrue(persistedCard.waitForExistence(timeout: 5), "重开后点击微锚点应能正常展开纸外批注")
 
-        // 7. 删除页边批注
+        // 8. 删除页边批注
         let deleteButton = app.buttons["marginNote.delete"].firstMatch
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 4))
         deleteButton.tap()
-        XCTAssertTrue(persistedCard.waitForNonExistence(timeout: 4), "删除后卡片应消失")
-        XCTAssertTrue(persistedPill.waitForNonExistence(timeout: 4), "删除后页边胶囊应消失")
+        XCTAssertTrue(persistedCard.waitForNonExistence(timeout: 4), "删除后纸外回答应消失")
+        XCTAssertTrue(persistedPill.waitForNonExistence(timeout: 4), "删除后微锚点应消失")
     }
 }

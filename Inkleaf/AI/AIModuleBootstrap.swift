@@ -3,7 +3,12 @@ import SwiftUI
 
 /// 在应用启动时把正式的原生 AI 控制器、侧边栏视图与设置页绑定到 `AIModuleHooks`。
 enum AIModuleBootstrap {
-    @MainActor private static var installedController: AIChatController?
+    @MainActor static var installedController: AIChatController?
+
+    @MainActor
+    static var activeController: AIChatController {
+        installedController ?? AIChatController.shared
+    }
 
     @MainActor
     static func install() {

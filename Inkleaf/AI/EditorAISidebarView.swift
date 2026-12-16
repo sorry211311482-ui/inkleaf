@@ -1079,7 +1079,6 @@ struct EditorAISidebarView: View {
                 onFocusMarginNote: {
                     callbacks.onFocusMarginNoteInEditor(message.id)
                 },
-                onInsertNote: { callbacks.onInsertTextNote(message.content) },
                 onInsertFlashcard: {
                     let draft = controller.buildFlashcardDraft(from: message)
                     return callbacks.onInsertFlashcard(draft)
@@ -2056,14 +2055,12 @@ private struct AIAssistantMessageView: View {
     let isHighlighted: Bool
     let onPinMarginNote: () -> Bool
     let onFocusMarginNote: () -> Void
-    let onInsertNote: () -> Bool
     let onInsertFlashcard: () -> Bool
     let onRegenerate: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var copyFeedback = false
     @State private var pinFeedback: ActionFeedback = .idle
-    @State private var noteFeedback: ActionFeedback = .idle
     @State private var flashcardFeedback: ActionFeedback = .idle
 
     private enum ActionFeedback {
@@ -2152,16 +2149,6 @@ private struct AIAssistantMessageView: View {
             }
 
             ghostActionButton(
-                title: noteFeedbackTitle,
-                systemImage: noteFeedbackIcon,
-                tint: feedbackTint(noteFeedback),
-                identifier: "aiMessage.insertNote"
-            ) {
-                let inserted = onInsertNote()
-                flashActionFeedback(inserted ? .success : .unavailable) { noteFeedback = $0 }
-            }
-
-            ghostActionButton(
                 title: flashcardFeedbackTitle,
                 systemImage: flashcardFeedbackIcon,
                 tint: feedbackTint(flashcardFeedback),
@@ -2209,22 +2196,6 @@ private struct AIAssistantMessageView: View {
     private var pinButtonTint: Color {
         if isPinnedAsMarginNote { return accentColor }
         return feedbackTint(pinFeedback)
-    }
-
-    private var noteFeedbackTitle: String {
-        switch noteFeedback {
-        case .idle: return "插为批注"
-        case .success: return "已插入"
-        case .unavailable: return "只读"
-        }
-    }
-
-    private var noteFeedbackIcon: String {
-        switch noteFeedback {
-        case .idle: return "note.text.badge.plus"
-        case .success: return "checkmark"
-        case .unavailable: return "lock.fill"
-        }
     }
 
     private var flashcardFeedbackTitle: String {

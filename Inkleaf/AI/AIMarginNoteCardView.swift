@@ -9,8 +9,8 @@ extension AIMarginNoteTint {
         switch self {
         case .indigo:
             return isDark
-                ? Color(red: 0.52, green: 0.62, blue: 1.0)
-                : Color(red: 0.31, green: 0.39, blue: 0.89)
+                ? Color(red: 0.43, green: 0.66, blue: 1.0)
+                : Color(red: 0.23, green: 0.48, blue: 0.99)
         case .teal:
             return isDark
                 ? Color(red: 0.28, green: 0.82, blue: 0.78)
@@ -27,11 +27,11 @@ extension AIMarginNoteTint {
     }
 
     func highlightFill(for colorScheme: ColorScheme) -> Color {
-        accentColor(for: colorScheme).opacity(colorScheme == .dark ? 0.26 : 0.17)
+        accentColor(for: colorScheme).opacity(colorScheme == .dark ? 0.20 : 0.16)
     }
 
     func highlightStroke(for colorScheme: ColorScheme) -> Color {
-        accentColor(for: colorScheme).opacity(colorScheme == .dark ? 0.42 : 0.30)
+        accentColor(for: colorScheme).opacity(colorScheme == .dark ? 0.48 : 0.42)
     }
 
     var nextTint: AIMarginNoteTint {
@@ -41,259 +41,255 @@ extension AIMarginNoteTint {
     }
 }
 
-// MARK: - 展开态 AI 页边批注卡片
+// MARK: - Rime 风格无框通透页边回答视图
 
-/// 展开态 AI 页边批注浮卡：现代轻透玻璃质感、原文摘录引用条、`AIMarkdownMathView` 渲染及行内编辑。
-struct AIMarginNoteCardView: View {
-    let note: AIMarginNote
-    let onSave: (AIMarginNote) -> Void
-    let onDelete: () -> Void
-    let onCollapse: () -> Void
-    var onLocateInSidebar: (() -> Void)? = nil
+/// Rime 风格纸外页边 AI 回答视图：
+/// - 在 `.externalMargin` 下无厚重边框壳，直接以高可读通透排版呈现在白纸外侧背景上；
+/// - 在 `.bottomSheet` 下嵌入磨砂底卡中，共享完全一致的标题、原生公式渲染与极简 3 动作。
+struct AIMarginAnswerView: View {
+    let session: AIMarginLiveSession
+    let savedNote: AIMarginNote?
+    let isBottomSheet: Bool
+
+    let onToggleSave: () -> Void
+    let onContinueInSidebar: () -> Void
+    let onDismiss: () -> Void
+    let onRetry: () -> Void
+    let onUpdateSavedNote: (AIMarginNote) -> Void
+    let onDeleteSavedNote: (UUID) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isEditing = false
     @State private var draftMarkdown = ""
-    @State private var copiedRecently = false
-    @State private var copyFeedbackTask: Task<Void, Never>?
+    @State private var streamingPulse = false
 
-    private var isDark: Bool { colorScheme == .dark }
-    private var tintColor: Color { note.tint.accentColor(for: colorScheme) }
-
-    private var surfaceFill: Color {
-        isDark
-            ? Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.90)
-            : Color.white.opacity(0.90)
+    /// 编辑器画布底色在浅色模式下亦为深灰桌面（#1C1D20），纸外无框态始终使用高对比亮色排版；
+    /// 底部磨砂浮卡有独立材质底板，跟随系统深浅色自适应。
+    private var usesLightInk: Bool {
+        !isBottomSheet || colorScheme == .dark
     }
 
-    private var borderColor: Color {
-        isDark
-            ? Color.white.opacity(0.15)
+    private var effectiveColorScheme: ColorScheme {
+        usesLightInk ? .dark : .light
+    }
+
+    private var tintColor: Color {
+        (savedNote?.tint ?? .indigo).accentColor(for: effectiveColorScheme)
+    }
+
+    private var titleColor: Color {
+        usesLightInk
+            ? Color(red: 0.95, green: 0.96, blue: 0.98)
+            : Color(red: 0.09, green: 0.10, blue: 0.13)
+    }
+
+    private var mutedInkColor: Color {
+        usesLightInk
+            ? Color(red: 0.92, green: 0.94, blue: 0.97).opacity(0.60)
+            : Color(red: 0.09, green: 0.10, blue: 0.13).opacity(0.56)
+    }
+
+    private var dividerColor: Color {
+        usesLightInk
+            ? Color.white.opacity(0.11)
             : Color.black.opacity(0.09)
     }
 
-    private var headerTextColor: Color {
-        isDark
-            ? Color.white.opacity(0.88)
-            : Color(red: 0.15, green: 0.17, blue: 0.22)
-    }
-
-    private var secondaryIconColor: Color {
-        isDark
-            ? Color.white.opacity(0.68)
-            : Color(red: 0.36, green: 0.39, blue: 0.46)
+    private var canSave: Bool {
+        if session.isSavedAsNote { return true }
+        return session.pinRequest != nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            headerBar
-            Divider().opacity(isDark ? 0.22 : 0.35)
+            titleHeader
+                .padding(.bottom, 8)
 
-            if !note.quotedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                quoteBanner
-                    .padding(.horizontal, 12)
-                    .padding(.top, 9)
-                    .padding(.bottom, 4)
-            }
-
-            if isEditing {
-                editingContent
+            if isEditing, savedNote != nil {
+                editingBody
+            } else if let error = session.errorMessage {
+                errorBody(error)
+            } else if session.contentMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && session.isStreaming {
+                streamingPlaceholder
             } else {
-                readingContent
+                readingBody
             }
+
+            Rectangle()
+                .fill(dividerColor)
+                .frame(height: 0.5)
+                .padding(.top, 10)
+                .padding(.bottom, 7)
+
+            minimalActionBar
         }
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(surfaceFill)
-                )
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 0.5)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .shadow(
-            color: .black.opacity(isDark ? 0.42 : 0.13),
-            radius: 16,
-            x: 0,
-            y: 8
-        )
-        .shadow(
-            color: .black.opacity(isDark ? 0.24 : 0.06),
-            radius: 3,
-            x: 0,
-            y: 1
-        )
+        .background(Color.black.opacity(0.001))
         .accessibilityElement(children: .contain)
+        .accessibilityLabel("AI 页边回答")
         .accessibilityIdentifier("marginNote.card")
-        .onChange(of: note.id) { _, _ in
+        .onChange(of: session.id) { _, _ in
             isEditing = false
-            draftMarkdown = note.contentMarkdown
+            draftMarkdown = savedNote?.contentMarkdown ?? session.contentMarkdown
         }
-        .onDisappear {
-            copyFeedbackTask?.cancel()
-        }
-    }
-
-    // MARK: 顶部栏
-
-    private var headerBar: some View {
-        HStack(spacing: 6) {
-            Button {
-                var updated = note
-                updated.tint = note.tint.nextTint
-                updated.modifiedAt = Date()
-                onSave(updated)
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(tintColor)
-                        .frame(width: 8, height: 8)
-                        .shadow(color: tintColor.opacity(0.45), radius: 2.5)
-                    Text("AI 批注")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(headerTextColor)
+        .onAppear {
+            if session.isStreaming {
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    streamingPulse = true
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(tintColor.opacity(isDark ? 0.15 : 0.09), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("切换批注主题色")
-            .accessibilityIdentifier("marginNote.tint")
-
-            Spacer(minLength: 4)
-
-            HStack(spacing: 2) {
-                headerIconButton(
-                    systemImage: isEditing ? "checkmark" : "pencil",
-                    label: isEditing ? "完成编辑" : "编辑批注",
-                    identifier: "marginNote.edit",
-                    tint: isEditing ? tintColor : secondaryIconColor
-                ) {
-                    if isEditing {
-                        commitEdit()
-                    } else {
-                        draftMarkdown = note.contentMarkdown
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                            isEditing = true
-                        }
-                    }
-                }
-
-                headerIconButton(
-                    systemImage: copiedRecently ? "checkmark" : "doc.on.doc",
-                    label: copiedRecently ? "已复制" : "复制批注",
-                    identifier: "marginNote.copy",
-                    tint: copiedRecently ? .green : secondaryIconColor
-                ) {
-                    copyContent()
-                }
-
-                if note.assistantMessageID != nil, let onLocateInSidebar {
-                    headerIconButton(
-                        systemImage: "sidebar.right",
-                        label: "在侧栏定位",
-                        identifier: "marginNote.locateInSidebar",
-                        tint: secondaryIconColor,
-                        action: onLocateInSidebar
-                    )
-                }
-
-                headerIconButton(
-                    systemImage: "trash",
-                    label: "删除批注",
-                    identifier: "marginNote.delete",
-                    tint: Color.red.opacity(isDark ? 0.86 : 0.78),
-                    action: onDelete
-                )
-
-                headerIconButton(
-                    systemImage: "chevron.up",
-                    label: "折叠批注",
-                    identifier: "marginNote.collapse",
-                    tint: secondaryIconColor,
-                    action: onCollapse
-                )
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-    }
-
-    private func headerIconButton(
-        systemImage: String,
-        label: String,
-        identifier: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 26, height: 26)
-                .contentShape(Circle())
+        .onChange(of: session.isStreaming) { _, streaming in
+            if streaming {
+                streamingPulse = false
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    streamingPulse = true
+                }
+            } else {
+                streamingPulse = false
+            }
         }
-        .buttonStyle(MarginNoteIconButtonStyle(isDark: isDark))
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
     }
 
-    // MARK: 原文摘录引用条
+    // MARK: 标题与流式指示
 
-    private var quoteBanner: some View {
-        HStack(alignment: .top, spacing: 7) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(tintColor)
-                .frame(width: 3)
-                .padding(.vertical, 1)
-
-            Text(note.quotedText.trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.system(size: 11.5, weight: .regular))
-                .foregroundStyle(.secondary)
+    private var titleHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(session.questionTitle)
+                .font(.system(size: isBottomSheet ? 13.5 : 14, weight: .semibold))
+                .foregroundStyle(titleColor)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("marginNote.title")
+
+            if session.isStreaming {
+                Circle()
+                    .fill(tintColor)
+                    .frame(width: 6.5, height: 6.5)
+                    .scaleEffect(streamingPulse ? 1.25 : 0.78)
+                    .opacity(streamingPulse ? 1.0 : 0.42)
+                    .accessibilityLabel("正在生成回答")
+            } else if let savedNote {
+                HStack(spacing: 4) {
+                    Button {
+                        if isEditing {
+                            commitEdit(for: savedNote)
+                        } else {
+                            draftMarkdown = savedNote.contentMarkdown
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                                isEditing = true
+                            }
+                        }
+                    } label: {
+                        Image(systemName: isEditing ? "checkmark" : "pencil")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(isEditing ? tintColor : mutedInkColor)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
+                    .accessibilityLabel(isEditing ? "完成编辑" : "编辑批注")
+                    .accessibilityIdentifier("marginNote.edit")
+
+                    Button {
+                        onDeleteSavedNote(savedNote.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Color.red.opacity(usesLightInk ? 0.82 : 0.76))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
+                    .accessibilityLabel("删除批注")
+                    .accessibilityIdentifier("marginNote.delete")
+                }
+            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(tintColor.opacity(isDark ? 0.12 : 0.07))
-        )
-        .accessibilityIdentifier("marginNote.quote")
     }
 
-    // MARK: 阅读态与编辑态
+    // MARK: 正文内容（原生 Markdown + LaTeX 公式）
 
-    private var readingContent: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            AIMarkdownMathView(content: note.contentMarkdown, fontSize: 13.5)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var readingBody: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            AIMarkdownMathView(
+                content: savedNote?.contentMarkdown ?? session.contentMarkdown,
+                fontSize: 13
+            )
+            .environment(\.colorScheme, effectiveColorScheme)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, 2)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("marginNote.body")
     }
 
-    private var editingContent: some View {
+    private var streamingPlaceholder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(tintColor)
+                Text("正在思考…")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(mutedInkColor)
+            }
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(mutedInkColor.opacity(0.18))
+                .frame(height: 10)
+                .frame(maxWidth: .infinity)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(mutedInkColor.opacity(0.13))
+                .frame(height: 10)
+                .frame(maxWidth: 168)
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("marginNote.streaming")
+    }
+
+    private func errorBody(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.orange)
+                    .padding(.top, 2)
+                Text(message)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(titleColor.opacity(0.88))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(action: onRetry) {
+                Label("重试", systemImage: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tintColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(tintColor.opacity(0.14), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("marginNote.retry")
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("marginNote.error")
+    }
+
+    private var editingBody: some View {
         VStack(spacing: 8) {
             TextEditor(text: $draftMarkdown)
-                .font(.system(size: 13.5))
+                .font(.system(size: 13))
+                .foregroundStyle(titleColor)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.035))
+                        .fill(usesLightInk ? Color.white.opacity(0.07) : Color.black.opacity(0.04))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(tintColor.opacity(0.45), lineWidth: 1)
+                        .strokeBorder(tintColor.opacity(0.48), lineWidth: 1)
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("marginNote.editor")
@@ -305,75 +301,250 @@ struct AIMarginNoteCardView: View {
                         isEditing = false
                     }
                 }
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(mutedInkColor)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
                 .background(
                     Capsule()
-                        .fill(isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                        .fill(usesLightInk ? Color.white.opacity(0.09) : Color.black.opacity(0.05))
                 )
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("marginNote.cancelEdit")
 
                 Button("保存") {
-                    commitEdit()
+                    if let savedNote {
+                        commitEdit(for: savedNote)
+                    }
                 }
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4.5)
                 .background(Capsule().fill(tintColor))
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("marginNote.saveEdit")
             }
         }
-        .padding(.horizontal, 11)
-        .padding(.top, 7)
-        .padding(.bottom, 10)
     }
 
-    private func commitEdit() {
+    // MARK: 底部极简 3 动作
+
+    private var minimalActionBar: some View {
+        HStack(spacing: 10) {
+            Button(action: onToggleSave) {
+                HStack(spacing: 4) {
+                    Image(systemName: session.isSavedAsNote ? "pin.fill" : "pin")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(session.isSavedAsNote ? "已保留批注" : "保留批注")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(session.isSavedAsNote ? tintColor : mutedInkColor)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
+            .disabled(!canSave)
+            .opacity(canSave ? 1 : 0.42)
+            .accessibilityIdentifier("marginNote.saveToggle")
+            .accessibilityValue(session.isSavedAsNote ? "已保留" : "未保留")
+
+            Button(action: onContinueInSidebar) {
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("继续追问")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(mutedInkColor)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
+            .accessibilityIdentifier("marginNote.locateInSidebar")
+
+            Spacer(minLength: 4)
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(mutedInkColor)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
+            .accessibilityLabel("关闭批注")
+            .accessibilityIdentifier("marginNote.collapse")
+        }
+    }
+
+    private func commitEdit(for note: AIMarginNote) {
         let trimmed = draftMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty, trimmed != note.contentMarkdown {
             var updated = note
             updated.contentMarkdown = trimmed
             updated.modifiedAt = Date()
-            onSave(updated)
+            onUpdateSavedNote(updated)
         }
         withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
             isEditing = false
         }
     }
+}
 
-    private func copyContent() {
-        UIPasteboard.general.string = note.contentMarkdown
-        copyFeedbackTask?.cancel()
-        withAnimation(.easeOut(duration: 0.16)) {
-            copiedRecently = true
+// MARK: - 划词就地「问 AI」极简内联输入框
+
+struct AIMarginInlineAskView: View {
+    let quote: AIQuoteContext
+    let isBottomSheet: Bool
+    let onSubmit: (String) -> Void
+    let onOpenSidebar: () -> Void
+    let onDismiss: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var draft = ""
+    @FocusState private var isFocused: Bool
+
+    private var usesLightInk: Bool {
+        !isBottomSheet || colorScheme == .dark
+    }
+
+    private var tintColor: Color {
+        AIMarginNoteTint.indigo.accentColor(for: usesLightInk ? .dark : .light)
+    }
+
+    private var titleColor: Color {
+        usesLightInk
+            ? Color(red: 0.95, green: 0.96, blue: 0.98)
+            : Color(red: 0.09, green: 0.10, blue: 0.13)
+    }
+
+    private var mutedInkColor: Color {
+        usesLightInk
+            ? Color(red: 0.92, green: 0.94, blue: 0.97).opacity(0.60)
+            : Color(red: 0.09, green: 0.10, blue: 0.13).opacity(0.56)
+    }
+
+    private var canSubmit: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tintColor)
+                Text("问 AI")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(titleColor)
+                Spacer()
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(mutedInkColor)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
+                .accessibilityLabel("取消提问")
+                .accessibilityIdentifier("marginNote.askDismiss")
+            }
+
+            HStack(alignment: .top, spacing: 7) {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(tintColor.opacity(0.75))
+                    .frame(width: 2.5)
+                Text(quote.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(mutedInkColor)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(usesLightInk ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
+            )
+
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("针对选中内容提问…", text: $draft, axis: .vertical)
+                    .font(.system(size: 13))
+                    .foregroundStyle(titleColor)
+                    .lineLimit(1...4)
+                    .focused($isFocused)
+                    .submitLabel(.send)
+                    .onSubmit(submitIfValid)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(usesLightInk ? Color.white.opacity(0.08) : Color.black.opacity(0.045))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(tintColor.opacity(isFocused ? 0.65 : 0.22), lineWidth: 1)
+                    )
+                    .accessibilityIdentifier("marginNote.askInput")
+
+                Button(action: submitIfValid) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(canSubmit ? tintColor : mutedInkColor.opacity(0.4))
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSubmit)
+                .accessibilityLabel("发送提问")
+                .accessibilityIdentifier("marginNote.askSubmit")
+            }
+
+            HStack {
+                Button(action: onOpenSidebar) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sidebar.right")
+                            .font(.system(size: 11))
+                        Text("切到完整侧栏")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(mutedInkColor)
+                }
+                .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
+                .accessibilityIdentifier("marginNote.askOpenSidebar")
+
+                Spacer()
+            }
         }
-        copyFeedbackTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.18)) {
-                copiedRecently = false
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("marginNote.askComposer")
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                isFocused = true
             }
         }
     }
+
+    private func submitIfValid() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        onSubmit(trimmed)
+    }
 }
 
-private struct MarginNoteIconButtonStyle: ButtonStyle {
-    let isDark: Bool
+private struct MarginSubtleButtonStyle: ButtonStyle {
+    let usesLightInk: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
-                Circle()
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(configuration.isPressed
-                          ? (isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
+                          ? (usesLightInk ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
                           : .clear)
             )
-            .scaleEffect(configuration.isPressed ? 0.90 : 1.0)
-            .animation(.spring(response: 0.16, dampingFraction: 0.76), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .animation(.spring(response: 0.16, dampingFraction: 0.78), value: configuration.isPressed)
     }
 }
