@@ -3,8 +3,16 @@ import Foundation
 import Observation
 import UIKit
 
+/// 保留 Combine 的 $ 属性，在子类的访问器中同时接入 SwiftUI Observation。
+/// 仅使用 @ObservationIgnored @Published 会让直接读取页边状态的视图漏掉流式更新。
+@MainActor
+class AIChatPublishedState {
+    @Published fileprivate(set) var highlightedMessageID: UUID?
+    @Published fileprivate(set) var activeMarginSession: AIMarginLiveSession?
+}
+
 @Observable @MainActor
-final class AIChatController: AIChatSessionProviding {
+final class AIChatController: AIChatPublishedState, AIChatSessionProviding {
     static let shared = AIChatController()
 
     var configuration: AIConfiguration {
@@ -21,7 +29,21 @@ final class AIChatController: AIChatSessionProviding {
     private var settings: AIConfiguration
     private(set) var conversations: [AIConversation] = []
     private(set) var activeConversationID: UUID?
-    @ObservationIgnored @Published private(set) var highlightedMessageID: UUID?
+    override fileprivate(set) var highlightedMessageID: UUID? {
+        get {
+            access(keyPath: \.highlightedMessageID)
+            return super.highlightedMessageID
+        }
+        set { withMutation(keyPath: \.highlightedMessageID) { super.highlightedMessageID = newValue } }
+    }
+    override fileprivate(set) var activeMarginSession: AIMarginLiveSession? {
+        get {
+            access(keyPath: \.activeMarginSession)
+            return super.activeMarginSession
+        }
+        set { withMutation(keyPath: \.activeMarginSession) { super.activeMarginSession = newValue } }
+    }
+    @ObservationIgnored private var marginTask: Task<Void, Never>?
     @ObservationIgnored private var clearHighlightTask: Task<Void, Never>?
     private(set) var isStreaming = false
     private(set) var streamingContent = ""
@@ -113,9 +135,7 @@ final class AIChatController: AIChatSessionProviding {
     }
 
     var activeConversation: AIConversation? {
-        // @Published 由 Combine 管理。让读取当前消息列表的 SwiftUI 侧栏也追踪同会话内的定位。
-        access(keyPath: \.highlightedMessageID)
-        return conversations.first { $0.id == activeConversationID }
+        conversations.first { $0.id == activeConversationID }
     }
 
     var hasActiveAPIKey: Bool { hasAPIKey(for: configuration.provider) }
@@ -252,6 +272,7 @@ final class AIChatController: AIChatSessionProviding {
         guard notebookID != id || self.isReadOnlyDocument != isReadOnlyDocument else { return }
         // A failure reported for the notebook already open must stop writes immediately.
         if notebookID == id, isReadOnlyDocument { self.isReadOnlyDocument = true }
+        dismissActiveMarginSession()
         stopStreaming()
         persistConversations()
         let saveError = hasUnsavedConversations && !self.isReadOnlyDocument ? lastErrorMessage : nil
@@ -292,7 +313,7 @@ final class AIChatController: AIChatSessionProviding {
         }) else { return }
         selectConversation(target.id)
         clearHighlightTask?.cancel()
-        withMutation(keyPath: \.highlightedMessageID) { highlightedMessageID = messageID }
+        highlightedMessageID = messageID
         clearHighlightTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
@@ -304,11 +325,12 @@ final class AIChatController: AIChatSessionProviding {
         clearHighlightTask?.cancel()
         clearHighlightTask = nil
         guard highlightedMessageID != nil else { return }
-        withMutation(keyPath: \.highlightedMessageID) { highlightedMessageID = nil }
+        highlightedMessageID = nil
     }
 
     func deleteConversation(_ id: UUID) {
         guard conversations.contains(where: { $0.id == id }) else { return }
+        if activeMarginSession?.conversationID == id { dismissActiveMarginSession() }
         if activeConversationID == id {
             stopStreaming()
             resetComposer()
@@ -363,8 +385,7 @@ final class AIChatController: AIChatSessionProviding {
         switch action {
         case .translate, .explain:
             guard let quote else { return }
-            let template = action == .translate ? configuration.translationPrompt : configuration.explainPrompt
-            send(template.replacingOccurrences(of: "{targetLanguage}", with: configuration.targetLanguage), quote: quote)
+            send(selectionPrompt(for: action), quote: quote)
         case .summarizePage, .translatePage, .generateFlashcard:
             if let pageContext {
                 // 兼容显式传入的快照。存在截图只表示请求预览，不能据此直接发送。
@@ -379,6 +400,129 @@ final class AIChatController: AIChatSessionProviding {
         case .ask:
             break
         }
+    }
+
+    // MARK: - 划词就地问答
+
+    private func selectionPrompt(for action: AIQuickAction) -> String {
+        if action == .ask { return "请用\(configuration.targetLanguage)解答引用内容中的问题，并简要说明理由。" }
+        let template = action == .translate ? configuration.translationPrompt : configuration.explainPrompt
+        return template.replacingOccurrences(of: "{targetLanguage}", with: configuration.targetLanguage)
+    }
+
+    func startInlineMarginAction(_ action: AIQuickAction, quote: AIQuoteContext, customPrompt: String? = nil) {
+        guard notebookID != nil, [.translate, .explain, .ask].contains(action) else { return }
+        var quote = quote
+        // 旧版划词回调仅有文字，只有编辑器能确定当前页时才可回退为该页的锚点。
+        if quote.anchor == nil, let pageID = pageCallbacks?.currentPageIDProvider() {
+            quote.anchor = AIQuotedSelectionAnchor(pageID: pageID, linePDFRects: [])
+        }
+        guard let anchor = quote.anchor else { return }
+        cancelMarginRequest()
+        let custom = customPrompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let prompt = custom.isEmpty ? selectionPrompt(for: action) : custom
+        var user = AIMessage(role: .user, content: prompt, quote: quote)
+        let title = custom.isEmpty ? "\(action.title)：\(Self.title(for: user))" : custom
+        user.marginQuestion = .init(action: action, title: title)
+        // 正在生成或等待重试的侧栏问答保留其原有上下文，页边请求不占用其输入框和流。
+        let conversation = isStreaming || canRetryLastMessage ? nil : activeConversation
+        let sessionID = UUID()
+        let empty = quote.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        activeMarginSession = AIMarginLiveSession(
+            id: sessionID, pageID: anchor.pageID, action: action, questionTitle: title,
+            quotedText: quote.text, anchor: anchor, isStreaming: !empty,
+            errorMessage: empty ? "未读取到选中的文字，请重新划词。" : nil, conversationID: conversation?.id
+        )
+        guard !empty else { return }
+        let settings = configuration
+        let previousID = conversation?.messages.last?.id
+        let messages = chatHistory((conversation?.messages ?? []) + [user])
+        let tokens = AIUsageStore.estimateInputTokens(messages: messages, hasImage: false)
+        marginTask = streamChat(settings: settings, messages: messages, image: nil) { [weak self] delta in
+            await self?.receiveMarginDelta(delta, sessionID: sessionID)
+        } onFinish: { [weak self] error in
+            self?.finishMarginReply(sessionID: sessionID, user: user, previousID: previousID,
+                                    model: settings.model, inputTokens: tokens, error: error)
+        }
+    }
+
+    private func receiveMarginDelta(_ text: String, sessionID: UUID) {
+        guard activeMarginSession?.id == sessionID else { return }
+        activeMarginSession?.contentMarkdown += text
+    }
+
+    private func finishMarginReply(sessionID: UUID, user: AIMessage, previousID: UUID?,
+                                   model: String, inputTokens: Int, error: Error?) {
+        guard var session = activeMarginSession, session.id == sessionID else { return }
+        marginTask = nil
+        session.isStreaming = false
+        if error != nil || session.contentMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            session.errorMessage = error?.localizedDescription ?? AIError.decodingFailed("模型没有返回文本。").localizedDescription
+            activeMarginSession = session
+            return
+        }
+        // 仅在成功后成对提交，避免取消、失败或迟到的回调给侧栏留下孤立提问。
+        let answer = AIMessage(role: .assistant, content: session.contentMarkdown, modelName: model)
+        if let index = conversations.firstIndex(where: { $0.id == session.conversationID }),
+           conversations[index].messages.last?.id == previousID {
+            if conversations[index].messages.isEmpty { conversations[index].title = Self.title(for: user) }
+            conversations[index].messages += [user, answer]
+            conversations[index].updatedAt = Date()
+        } else {
+            // 等待期间侧栏可能已开始另一轮对话，不能插入到用户问题和回复之间。
+            let conversation = AIConversation(title: Self.title(for: user), messages: [user, answer])
+            conversations.insert(conversation, at: 0)
+            session.conversationID = conversation.id
+            if activeConversationID == nil { activeConversationID = conversation.id }
+        }
+        session.assistantMessageID = answer.id
+        session.modelName = model
+        recordUsage(inputTokens: inputTokens, content: session.contentMarkdown)
+        session.errorMessage = didChangeConversations(reportToSidebar: false)
+        activeMarginSession = session
+    }
+
+    func openSavedMarginNote(_ note: AIMarginNote, on pageID: UUID) {
+        cancelMarginRequest()
+        let user = note.assistantMessageID.flatMap { precedingUser(forAssistantMessageID: $0) }
+        let source = user?.quote?.anchor
+        let anchor = AIQuotedSelectionAnchor(
+            pageID: pageID, pdfAssetID: source?.pdfAssetID, pdfPageIndex: source?.pdfPageIndex,
+            linePDFRects: note.linePDFRects, textSource: note.textSource,
+            normalizedFallbackRect: note.normalizedFallbackRect
+        )
+        let question: AIMessage.MarginQuestion
+        if let original = user?.marginQuestion {
+            question = original
+        } else if let user, let action = [AIQuickAction.translate, .explain, .ask].first(where: {
+            selectionPrompt(for: $0) == user.content
+        }) {
+            question = .init(action: action, title: "\(action.title)：\(Self.title(for: user))")
+        } else {
+            question = .init(action: .ask, title: user?.content ?? String(note.quotedText.prefix(24)))
+        }
+        activeMarginSession = AIMarginLiveSession(
+            id: note.id, pageID: pageID, action: question.action, questionTitle: question.title, quotedText: note.quotedText,
+            anchor: anchor, contentMarkdown: note.contentMarkdown, isSavedAsNote: true, savedNoteID: note.id,
+            conversationID: note.conversationID, assistantMessageID: note.assistantMessageID, modelName: note.modelName
+        )
+    }
+
+    func markActiveMarginSessionSaved(noteID: UUID?) {
+        guard var session = activeMarginSession, !session.isStreaming, session.errorMessage == nil else { return }
+        session.savedNoteID = noteID
+        session.isSavedAsNote = noteID != nil
+        activeMarginSession = session
+    }
+
+    func dismissActiveMarginSession() {
+        cancelMarginRequest()
+        activeMarginSession = nil
+    }
+
+    private func cancelMarginRequest() {
+        marginTask?.cancel()
+        marginTask = nil
     }
 
     // MARK: - 整页快捷操作
@@ -664,7 +808,6 @@ final class AIChatController: AIChatSessionProviding {
     private func startReply(in conversation: AIConversation, userIndex: Int, replacementID: UUID?,
                             outgoingImage: AIImageAttachment? = nil, pageAction: PageAction? = nil) {
         let settings = configuration
-        let key = apiKey(for: settings.provider)
         let user = conversation.messages[userIndex]
         let image = outgoingImage ?? (recentImage?.userID == user.id ? recentImage?.attachment : nil)
         if image != nil, !modelVisionCapability.allowsImageInput {
@@ -680,8 +823,7 @@ final class AIChatController: AIChatSessionProviding {
         if pageAction != nil {
             messages = [user]
         } else {
-            messages = Array(conversation.messages[...userIndex].filter { !$0.isError }
-                .suffix(settings.maxHistoryMessages).drop(while: { $0.role == .assistant }))
+            messages = chatHistory(conversation.messages[...userIndex])
         }
         let request = Reply(
             conversationID: conversation.id, userID: user.id, replacementID: replacementID, model: settings.model,
@@ -694,16 +836,32 @@ final class AIChatController: AIChatSessionProviding {
         lastErrorMessage = nil
 
         let token = request.token
-        let onDelta: @Sendable (String) async -> Void = { [weak self] text in
+        streamTask = streamChat(settings: settings, messages: messages, image: image) { [weak self] text in
             await self?.receive(text, token: token)
+        } onFinish: { [weak self] error in
+            self?.finishReply(token: token, error: error)
         }
-        streamTask = Task { [weak self, client] in
+    }
+
+    private func chatHistory(_ messages: some Sequence<AIMessage>) -> [AIMessage] {
+        Array(messages.filter { !$0.isError }
+            .suffix(configuration.maxHistoryMessages).drop(while: { $0.role == .assistant }))
+    }
+
+    private func streamChat(
+        settings: AIConfiguration, messages: [AIMessage], image: AIImageAttachment?,
+        onDelta: @escaping @Sendable (String) async -> Void,
+        onFinish: @escaping @MainActor (Error?) -> Void
+    ) -> Task<Void, Never> {
+        let key = apiKey(for: settings.provider)
+        return Task { [client] in
+            guard !Task.isCancelled else { return }
             do {
                 try await client.streamChat(configuration: settings, apiKey: key, messages: messages,
                                             image: image, onDelta: onDelta)
-                self?.finishReply(token: token, error: nil)
+                onFinish(nil)
             } catch {
-                self?.finishReply(token: token, error: error)
+                onFinish(error)
             }
         }
     }
@@ -728,10 +886,7 @@ final class AIChatController: AIChatSessionProviding {
             canRetryLastMessage = error != nil
         }
         guard !content.isEmpty else { return }
-        usageSummary = usageStore.record(
-            inputTokens: reply.estimatedInputTokens,
-            outputTokens: AIUsageStore.estimateTokens(for: content)
-        )
+        recordUsage(inputTokens: reply.estimatedInputTokens, content: content)
 
         guard let index = conversations.firstIndex(where: { $0.id == reply.conversationID }),
               let userIndex = conversations[index].messages.firstIndex(where: { $0.id == reply.userID }) else { return }
@@ -747,19 +902,30 @@ final class AIChatController: AIChatSessionProviding {
         didChangeConversations()
     }
 
-    private func didChangeConversations() {
-        conversations.sort { $0.updatedAt > $1.updatedAt }
-        hasUnsavedConversations = !isReadOnlyDocument
-        persistConversations()
+    private func recordUsage(inputTokens: Int, content: String) {
+        usageSummary = usageStore.record(
+            inputTokens: inputTokens, outputTokens: AIUsageStore.estimateTokens(for: content)
+        )
     }
 
-    private func persistConversations() {
-        guard let notebookID, !isReadOnlyDocument, hasUnsavedConversations else { return }
+    @discardableResult
+    private func didChangeConversations(reportToSidebar: Bool = true) -> String? {
+        conversations.sort { $0.updatedAt > $1.updatedAt }
+        hasUnsavedConversations = !isReadOnlyDocument
+        return persistConversations(reportToSidebar: reportToSidebar)
+    }
+
+    @discardableResult
+    private func persistConversations(reportToSidebar: Bool = true) -> String? {
+        guard let notebookID, !isReadOnlyDocument, hasUnsavedConversations else { return nil }
         do {
             try conversationStore.save(conversations, notebookID: notebookID, isReadOnlyDocument: isReadOnlyDocument)
             hasUnsavedConversations = false
+            return nil
         } catch {
-            lastErrorMessage = "无法保存 AI 对话：\(error.localizedDescription)"
+            let message = "无法保存 AI 对话：\(error.localizedDescription)"
+            if reportToSidebar { lastErrorMessage = message }
+            return message
         }
     }
 

@@ -1,7 +1,140 @@
 import PDFKit
 
-/// 所有输出均在页面坐标系内。页面的滚动缩放由外层视口处理，高亮不再乘 zoom。
 enum AIMarginNoteLayoutEngine {
+    /// 根据自然纸框预判展开后的空间，避免在居中和左移两个状态之间反复切换。
+    static func resolvePresentationMode(
+        viewportSize: CGSize, paperFrameInViewport: CGRect, viewportZoom: CGFloat,
+        minimumExternalMarginWidth: CGFloat = 236
+    ) -> AIMarginPresentationMode {
+        guard viewportSize.width > viewportSize.height,
+              isValid(viewportSize), isValid(paperFrameInViewport),
+              viewportZoom > 0, viewportZoom <= 1.35,
+              minimumExternalMarginWidth.isFinite, minimumExternalMarginWidth > 0 else { return .bottomSheet }
+        let shift = recommendedPaperHorizontalShift(
+            viewportSize: viewportSize, naturalPaperFrame: paperFrameInViewport,
+            hasActiveMarginAnswer: true, desiredMarginWidth: max(290, minimumExternalMarginWidth)
+        )
+        let trailing = viewportSize.width - (paperFrameInViewport.maxX + shift)
+        return trailing >= minimumExternalMarginWidth ? .externalMargin(trailingWidth: trailing) : .bottomSheet
+    }
+
+    /// 仅在纸外模式展开时对自然纸框应用一次此偏移。动画期间布局始终使用实测纸框。
+    static func recommendedPaperHorizontalShift(
+        viewportSize: CGSize, naturalPaperFrame: CGRect, hasActiveMarginAnswer: Bool,
+        desiredMarginWidth: CGFloat = 290, leadingMinPadding: CGFloat = 20
+    ) -> CGFloat {
+        guard hasActiveMarginAnswer, viewportSize.width > viewportSize.height,
+              isValid(viewportSize), isValid(naturalPaperFrame),
+              desiredMarginWidth.isFinite, desiredMarginWidth > 0, leadingMinPadding.isFinite else { return 0 }
+        let available = max(0, naturalPaperFrame.minX - max(0, leadingMinPadding))
+        let needed = max(0, desiredMarginWidth - (viewportSize.width - naturalPaperFrame.maxX))
+        return -min(available, needed)
+    }
+
+    /// paperFrameInViewport 已包含纸页的平移、滚动和缩放。zoom 只参与模式判定。
+    static func computeExternalLayouts(
+        notes: [AIMarginNote],
+        activeLiveSession: AIMarginLiveSession?,
+        expandedNoteID: UUID?,
+        pdfPage: PDFPage?,
+        pageSize: CGSize,
+        paperFrameInViewport paper: CGRect,
+        viewportSize: CGSize,
+        extraRotation: Int,
+        viewportZoom: CGFloat
+    ) -> (mode: AIMarginPresentationMode, layouts: [AIMarginExternalAnchorLayout], liveLayout: AIMarginExternalAnchorLayout?) {
+        let mode = resolvePresentationMode(viewportSize: viewportSize, paperFrameInViewport: paper,
+                                           viewportZoom: viewportZoom)
+        guard isValid(pageSize), isValid(viewportSize), isValid(paper),
+              !notes.isEmpty || activeLiveSession != nil else { return (mode, [], nil) }
+        let viewport = CGRect(origin: .zero, size: viewportSize)
+        let projection = PageProjection(pdfPage: pdfPage, size: pageSize, extraRotation: extraRotation)
+        let toViewport = CGAffineTransform(a: paper.width / pageSize.width, b: 0,
+                                           c: 0, d: paper.height / pageSize.height,
+                                           tx: paper.minX, ty: paper.minY)
+        func highlights(_ rects: [AIMarginCodableRect], _ fallback: AIMarginCodableRect?) -> [CGRect] {
+            projection.highlights(rects, fallback: fallback).map { $0.applying(toViewport) }
+        }
+
+        var selections = notes.map { (id: $0.id, lines: highlights($0.linePDFRects, $0.normalizedFallbackRect)) }
+        // 保留或重新打开时复用同一个位置，防止重复参加防碰撞排布。
+        let liveIndex = activeLiveSession.map { session -> Int in
+            let id = session.savedNoteID ?? session.id
+            if let index = selections.firstIndex(where: { $0.id == id }) { return index }
+            selections.append((id, highlights(session.anchor.linePDFRects, session.anchor.normalizedFallbackRect)))
+            return selections.count - 1
+        }
+        let origins = selections.map { selection -> CGPoint in
+            let visible = selection.lines.compactMap { clipped($0, to: viewport) }
+            let lines = visible.isEmpty ? selection.lines : visible
+            let start = connectorStart(lines: lines, anchor: paper, side: .trailing, target: viewport)
+            return CGPoint(x: start.x, y: min(viewport.maxY, max(0, start.y)))
+        }
+        let step = min(32, viewport.height / CGFloat(origins.count))
+        let centers = pillCenters(targets: origins.map(\.y), column: viewport, height: step, gap: 0)
+        let layouts = selections.indices.map { index -> AIMarginExternalAnchorLayout in
+            let selection = selections[index]
+            let origin = origins[index]
+            let expanded = liveIndex.map { $0 == index } ?? (expandedNoteID == selection.id)
+            let dotX = min(viewport.maxX, max(0, paper.maxX + (expanded ? 24 : 16)))
+            return AIMarginExternalAnchorLayout(
+                noteID: selection.id, highlightViewportRects: selection.lines,
+                anchorOriginInViewport: origin, paperRightEdgeX: paper.maxX,
+                connectorEndInViewport: CGPoint(x: dotX, y: origin.y),
+                marginAnswerFrame: answerFrame(mode: mode, paper: paper, viewport: viewport, originY: origin.y),
+                edgeAnchorCenter: CGPoint(x: paper.maxX + 16, y: centers[index])
+            )
+        }
+        return (mode, Array(layouts.prefix(notes.count)), liveIndex.map { layouts[$0] })
+    }
+
+    private static func answerFrame(mode: AIMarginPresentationMode, paper: CGRect,
+                                    viewport: CGRect, originY: CGFloat) -> CGRect {
+        guard case .externalMargin = mode else { return .zero }
+        // 给纸外圆点、右侧和上下边界留白，标题首行尽量与选区对齐。
+        let x = max(0, paper.maxX) + 34
+        let width = min(320, viewport.maxX - x - 12)
+        let height = min(320, viewport.height - 32)
+        guard width > 0, height > 0 else { return .zero }
+        let y = max(16, min(originY - 16, viewport.maxY - 16 - height))
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    private static func isValid(_ size: CGSize) -> Bool {
+        size.width.isFinite && size.height.isFinite && size.width > 0 && size.height > 0
+    }
+
+    private static func isValid(_ rect: CGRect) -> Bool {
+        isValid(rect.size) && rect.minX.isFinite && rect.maxX.isFinite && rect.minY.isFinite && rect.maxY.isFinite
+    }
+
+    /// 原生 PDF 和 OCR 均保存原始 cropBox 坐标，与页面渲染共用裁剪、旋转及 Y 轴翻转。
+    private struct PageProjection {
+        let page: CGRect
+        let pdfToView: CGAffineTransform?
+
+        init(pdfPage: PDFPage?, size: CGSize, extraRotation: Int) {
+            let bounds = CGRect(origin: .zero, size: size)
+            page = bounds
+            pdfToView = pdfPage.flatMap {
+                PDFPageRenderer.drawingTransform(for: $0, in: bounds, extraRotation: extraRotation)
+            }?.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height))
+        }
+
+        func highlights(_ rects: [AIMarginCodableRect], fallback: AIMarginCodableRect?) -> [CGRect] {
+            if let pdfToView {
+                let lines = rects.compactMap { clipped($0.cgRect.applying(pdfToView), to: page) }
+                if !lines.isEmpty { return lines }
+            }
+            if let fallback {
+                let rect = fallback.cgRect.applying(CGAffineTransform(scaleX: page.width, y: page.height))
+                if let rect = clipped(rect, to: page) { return [rect] }
+            }
+            return []
+        }
+    }
+
+    /// 兼容旧页面内覆盖层。所有输出均在页面坐标系内。
     static func computeLayouts(
         notes: [AIMarginNote],
         expandedNoteID: UUID?,
@@ -15,25 +148,12 @@ enum AIMarginNoteLayoutEngine {
     ) -> [AIMarginNoteVisualLayout] {
         guard !notes.isEmpty, pageSize.width.isFinite, pageSize.height.isFinite,
               pageSize.width > 0, pageSize.height > 0 else { return [] }
-        let page = CGRect(origin: .zero, size: pageSize)
+        let projection = PageProjection(pdfPage: pdfPage, size: pageSize, extraRotation: extraRotation)
+        let page = projection.page
         let region = visibleRegion.flatMap { clipped($0, to: page) } ?? page
         let scale = viewportZoom.isFinite ? 1 / max(1, viewportZoom) : 1
         let gap = 8 * scale
-        let pdfToView = pdfPage.flatMap {
-            PDFPageRenderer.drawingTransform(for: $0, in: page, extraRotation: extraRotation)
-        }?.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: page.height))
-
-        let highlights = notes.map { note -> [CGRect] in
-            if let pdfToView {
-                let lines = note.linePDFRects.compactMap { clipped($0.cgRect.applying(pdfToView), to: page) }
-                if !lines.isEmpty { return lines }
-            }
-            if let fallback = note.normalizedFallbackRect {
-                let rect = fallback.cgRect.applying(CGAffineTransform(scaleX: page.width, y: page.height))
-                if let rect = clipped(rect, to: page) { return [rect] }
-            }
-            return []
-        }
+        let highlights = notes.map { projection.highlights($0.linePDFRects, fallback: $0.normalizedFallbackRect) }
         let anchors = highlights.map { lines in
             lines.isEmpty ? CGRect(x: page.midX, y: page.midY, width: 0, height: 0)
                 : lines.reduce(CGRect.null) { $0.union($1) }
@@ -50,7 +170,7 @@ enum AIMarginNoteLayoutEngine {
                           height: min(height, (column.height - spacing * (count - 1)) / count))
         let card = CGSize(width: min(region.width, max(0, cardVisualSize.width * scale)),
                           height: min(region.height, max(0, cardVisualSize.height * scale)))
-        let centers = pillCenters(anchors: anchors, column: column, height: pill.height, gap: spacing)
+        let centers = pillCenters(targets: anchors.map(\.midY), column: column, height: pill.height, gap: spacing)
 
         return notes.indices.map { index in
             let note = notes[index]
@@ -81,12 +201,12 @@ enum AIMarginNoteLayoutEngine {
 
     /// 从每个目标 Y 扣除其序号所需的间距，合并逆序的相邻组并取均值，
     /// 使拥挤的胶囊在锚点两侧均匀错开。返回值仍按 notes 的输入顺序排列。
-    private static func pillCenters(anchors: [CGRect], column: CGRect, height: CGFloat, gap: CGFloat) -> [CGFloat] {
-        let order = anchors.indices.sorted { anchors[$0].midY < anchors[$1].midY }
+    private static func pillCenters(targets: [CGFloat], column: CGRect, height: CGFloat, gap: CGFloat) -> [CGFloat] {
+        let order = targets.indices.sorted { targets[$0] < targets[$1] }
         let step = height + gap
         var groups: [(mean: CGFloat, count: Int)] = []
         for (rank, index) in order.enumerated() {
-            var mean = anchors[index].midY - CGFloat(rank) * step
+            var mean = targets[index] - CGFloat(rank) * step
             var count = 1
             while let last = groups.last, last.mean > mean {
                 groups.removeLast()

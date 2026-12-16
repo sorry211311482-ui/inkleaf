@@ -162,6 +162,129 @@ final class AIMarginNoteEngineTests: XCTestCase {
         )
     }
 
+    func testExternalModeUsesReclaimableWidthAndFallsBackInPortraitSplitViewOrHighZoom() {
+        let landscape = CGSize(width: 1200, height: 820)
+        func mode(_ frame: CGRect, _ zoom: CGFloat = 1, size: CGSize? = nil, minimum: CGFloat = 236)
+            -> AIMarginPresentationMode {
+            AIMarginNoteLayoutEngine.resolvePresentationMode(
+                viewportSize: size ?? landscape, paperFrameInViewport: frame,
+                viewportZoom: zoom, minimumExternalMarginWidth: minimum
+            )
+        }
+        let wide = CGRect(x: 200, y: 0, width: 640, height: 820)
+        XCTAssertEqual(mode(wide), .externalMargin(trailingWidth: 360))
+        let exact = CGRect(x: 128, y: -35, width: 944, height: 1200)
+        XCTAssertEqual(mode(exact, 1.35), .externalMargin(trailingWidth: 236))
+        XCTAssertEqual(mode(exact, minimum: 237), .bottomSheet)
+        XCTAssertEqual(mode(exact.insetBy(dx: -0.25, dy: 0)), .bottomSheet)
+        XCTAssertEqual(mode(wide, 1.351), .bottomSheet)
+        XCTAssertEqual(mode(wide, .nan), .bottomSheet)
+        XCTAssertEqual(mode(.zero), .bottomSheet)
+        XCTAssertEqual(mode(CGRect(x: 210, y: 0, width: 400, height: 600),
+                            size: CGSize(width: 820, height: 1200)), .bottomSheet)
+        XCTAssertEqual(mode(CGRect(x: 6, y: 0, width: 528, height: 780),
+                            size: CGSize(width: 540, height: 420)), .bottomSheet)
+    }
+
+    func testRecommendedPaperShiftStopsAtLeadingPaddingAndRestoresNaturalCenter() {
+        let viewport = CGSize(width: 1200, height: 820)
+        func shift(_ paper: CGRect, active: Bool = true, padding: CGFloat = 20) -> CGFloat {
+            AIMarginNoteLayoutEngine.recommendedPaperHorizontalShift(
+                viewportSize: viewport, naturalPaperFrame: paper, hasActiveMarginAnswer: active,
+                leadingMinPadding: padding
+            )
+        }
+        let centered = CGRect(x: 200, y: 0, width: 800, height: 820)
+        XCTAssertEqual(shift(centered, active: false), 0)
+        let shifted = centered.offsetBy(dx: shift(centered), dy: 0)
+        XCTAssertEqual(viewport.width - shifted.maxX, 290)
+        XCTAssertEqual(shift(shifted), 0)
+        let large = CGRect(x: 142, y: 0, width: 916, height: 820)
+        XCTAssertEqual(large.minX + shift(large), 20)
+        XCTAssertEqual(large.minX + shift(large, padding: 36), 36)
+        XCTAssertEqual(shift(large.offsetBy(dx: -140, dy: 0)), 0)
+        XCTAssertEqual(AIMarginNoteLayoutEngine.recommendedPaperHorizontalShift(
+            viewportSize: CGSize(width: 820, height: 1200), naturalPaperFrame: centered,
+            hasActiveMarginAnswer: true), 0)
+    }
+
+    func testViewportAnchorsAvoidCollisionsWhileConnectorsStayHorizontalAndAnswersOutsidePaper() throws {
+        let paper = CGRect(x: 102, y: 0, width: 808, height: 820)
+        let viewport = CGRect(x: 0, y: 0, width: 1200, height: 820)
+        let notes = [0.99, 0.002, 0.5, 0.99, 0.002, 0.5, 0.5].map {
+            note(fallback: CGRect(x: 0.25, y: $0, width: 0.5, height: 0.01), side: .leading)
+        }
+        let result = AIMarginNoteLayoutEngine.computeExternalLayouts(
+            notes: notes, activeLiveSession: nil, expandedNoteID: notes[0].id, pdfPage: nil,
+            pageSize: CGSize(width: 404, height: 410), paperFrameInViewport: paper,
+            viewportSize: viewport.size, extraRotation: 0, viewportZoom: 1.2
+        )
+        XCTAssertEqual(result.mode, .externalMargin(trailingWidth: 290))
+        XCTAssertNil(result.liveLayout)
+        XCTAssertEqual(result.layouts.map(\.id), notes.map(\.id))
+        for layout in result.layouts {
+            let line = try XCTUnwrap(layout.highlightViewportRects.first)
+            XCTAssertEqual(line.minX, 304, accuracy: 0.001)
+            XCTAssertEqual(line.width, 404, accuracy: 0.001)
+            XCTAssertEqual(layout.anchorOriginInViewport, CGPoint(x: line.maxX, y: line.midY))
+            XCTAssertEqual(layout.paperRightEdgeX, paper.maxX)
+            XCTAssertLessThan(layout.anchorOriginInViewport.x, paper.maxX)
+            XCTAssertGreaterThan(layout.connectorEndInViewport.x, paper.maxX)
+            XCTAssertEqual(layout.connectorEndInViewport.y, layout.anchorOriginInViewport.y)
+            XCTAssertLessThan(layout.connectorEndInViewport.x, layout.marginAnswerFrame.minX)
+            XCTAssertTrue(viewport.contains(layout.marginAnswerFrame))
+            XCTAssertGreaterThanOrEqual(layout.marginAnswerFrame.minY, 16)
+            XCTAssertLessThanOrEqual(layout.marginAnswerFrame.maxY, viewport.height - 16)
+            XCTAssertEqual(layout.edgeAnchorCenter.x, paper.maxX + 16)
+            XCTAssertTrue(viewport.contains(layout.edgeAnchorCenter))
+        }
+        let ys = result.layouts.map(\.edgeAnchorCenter.y).sorted()
+        for (first, second) in zip(ys, ys.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(second - first, 31.99)
+        }
+    }
+
+    func testLiveLayoutUsesActualPannedFrameAndSharesSavedAnchorWithoutExtraSpacing() throws {
+        let quote = selectionQuote()
+        var anchor = try XCTUnwrap(quote.anchor)
+        anchor.normalizedFallbackRect = AIMarginCodableRect(CGRect(x: 0.5, y: 0.4, width: 0.1, height: 0.02))
+        var session = AIMarginLiveSession(id: UUID(), pageID: anchor.pageID, action: .ask,
+                                          questionTitle: "问题", quotedText: quote.text, anchor: anchor)
+        func resolve(_ notes: [AIMarginNote], paper: CGRect, zoom: CGFloat) ->
+            (mode: AIMarginPresentationMode, layouts: [AIMarginExternalAnchorLayout], liveLayout: AIMarginExternalAnchorLayout?) {
+            AIMarginNoteLayoutEngine.computeExternalLayouts(
+                notes: notes, activeLiveSession: session, expandedNoteID: nil, pdfPage: nil,
+                pageSize: CGSize(width: 600, height: 800), paperFrameInViewport: paper,
+                viewportSize: CGSize(width: 1200, height: 820), extraRotation: 0, viewportZoom: zoom
+            )
+        }
+        let panned = CGRect(x: -200, y: -300, width: 1600, height: 2000)
+        let zoomed = resolve([], paper: panned, zoom: 2.5)
+        XCTAssertEqual(zoomed.mode, .bottomSheet)
+        XCTAssertTrue(zoomed.layouts.isEmpty)
+        let live = try XCTUnwrap(zoomed.liveLayout)
+        XCTAssertEqual(live.id, session.id)
+        let line = try XCTUnwrap(live.highlightViewportRects.first)
+        XCTAssertEqual(line.minX, 600, accuracy: 0.001)
+        XCTAssertEqual(line.minY, 500, accuracy: 0.001)
+        XCTAssertEqual(line.width, 160, accuracy: 0.001)
+        XCTAssertEqual(line.height, 40, accuracy: 0.001)
+        XCTAssertEqual(live.marginAnswerFrame, .zero)
+        XCTAssertEqual(live.edgeAnchorCenter.x, panned.maxX + 16)
+        XCTAssertLessThanOrEqual(live.connectorEndInViewport.x, 1200)
+        let saved = note(fallback: anchor.normalizedFallbackRect?.cgRect)
+        session.savedNoteID = saved.id
+        session.isSavedAsNote = true
+        let paper = CGRect(x: 200, y: 20, width: 800, height: 760)
+        let reopened = resolve([saved], paper: paper, zoom: 1)
+        XCTAssertEqual(reopened.mode, .externalMargin(trailingWidth: 290))
+        XCTAssertEqual(reopened.liveLayout, reopened.layouts.first)
+        XCTAssertEqual(reopened.liveLayout?.id, saved.id)
+        XCTAssertEqual(reopened.liveLayout?.paperRightEdgeX, paper.maxX)
+        XCTAssertEqual(reopened.liveLayout?.edgeAnchorCenter.y, reopened.liveLayout?.anchorOriginInViewport.y)
+        XCTAssertNil(resolve([], paper: .zero, zoom: 1).liveLayout)
+    }
+
     @MainActor
     func testNativeAndOCRSelectionsAlignWithRenderedInkAcrossRotationsAndZoom() async throws {
         for scan in [false, true] {
@@ -184,6 +307,22 @@ final class AIMarginNoteEngineTests: XCTestCase {
                     token.pdfRect, page: page, pageSize: size, extraRotation: rotation
                 )
                 let image = try XCTUnwrap(PDFPageRenderer.render(page: page, size: size, extraRotation: rotation))
+                let paper = CGRect(x: 80, y: 31, width: size.width * 0.75, height: size.height * 0.75)
+                let external = AIMarginNoteLayoutEngine.computeExternalLayouts(
+                    notes: [item], activeLiveSession: nil, expandedNoteID: item.id, pdfPage: page,
+                    pageSize: size, paperFrameInViewport: paper, viewportSize: CGSize(width: 1250, height: 850),
+                    extraRotation: rotation, viewportZoom: 1.2
+                )
+                let projected = try XCTUnwrap(external.layouts.first)
+                let line = try XCTUnwrap(projected.highlightViewportRects.first)
+                XCTAssertEqual(line.minX, paper.minX + expected.minX * 0.75, accuracy: 0.001)
+                XCTAssertEqual(line.minY, paper.minY + expected.minY * 0.75, accuracy: 0.001)
+                XCTAssertEqual(line.width, expected.width * 0.75, accuracy: 0.001)
+                XCTAssertEqual(line.height, expected.height * 0.75, accuracy: 0.001)
+                XCTAssertEqual(projected.anchorOriginInViewport, CGPoint(x: line.maxX, y: line.midY))
+                XCTAssertEqual(projected.connectorEndInViewport.y, line.midY)
+                XCTAssertGreaterThan(projected.connectorEndInViewport.x, paper.maxX)
+                XCTAssertGreaterThan(projected.marginAnswerFrame.minX, paper.maxX)
                 for zoom: CGFloat in [1, 2, 2.77, 3, 4] {
                     let layout = try XCTUnwrap(layouts([item], expanded: item.id, page: page,
                                                        size: size, rotation: rotation, zoom: zoom).first)
@@ -427,6 +566,13 @@ final class AIMarginNoteEngineTests: XCTestCase {
         let json = #"{"text":"旧引用","notebookName":"旧笔记","sourceKind":"pdfSelection"}"#
         let quote = try JSONDecoder().decode(AIQuoteContext.self, from: Data(json.utf8))
         XCTAssertNil(quote.anchor)
+        let oldMessage = """
+        {"id":"\(UUID())","role":"user","content":"旧提示词","quote":\(json),
+         "hasImageAttachment":false,"createdAt":0,"isError":false}
+        """
+        let decoded = try JSONDecoder().decode(AIMessage.self, from: Data(oldMessage.utf8))
+        XCTAssertNil(decoded.marginQuestion)
+        XCTAssertEqual(decoded.quote, quote)
         let request = AIMarginNotePinRequest(conversationID: nil, assistantMessageID: UUID(),
                                              quotedText: quote.text, contentMarkdown: "回答", modelName: nil,
                                              anchor: quote.anchor)

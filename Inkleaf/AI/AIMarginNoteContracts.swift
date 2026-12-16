@@ -93,6 +93,56 @@ struct PDFTextSelectionPayload: Equatable, Sendable {
     var source: PDFPageTextSource
 }
 
+// MARK: - 视口级页边问答
+
+enum AIMarginPresentationMode: Equatable, Sendable {
+    /// 包含按建议左移纸页后可以利用的右侧留白（视口点数）。
+    case externalMargin(trailingWidth: CGFloat)
+    case bottomSheet
+}
+
+/// 所有坐标均以编辑器视口左上角为原点，可直接在滚动容器外绘制。
+struct AIMarginExternalAnchorLayout: Identifiable, Equatable, Sendable {
+    var id: UUID { noteID }
+    /// 未保留的实时问答使用会话 ID，保留后与对应的批注共用一个锚点。
+    let noteID: UUID
+    let highlightViewportRects: [CGRect]
+    let anchorOriginInViewport: CGPoint
+    let paperRightEdgeX: CGFloat
+    let connectorEndInViewport: CGPoint
+    /// 纸外答案的可用区域。使用底部浮卡时为 .zero。
+    let marginAnswerFrame: CGRect
+    /// 横坐标始终为实测纸页右边缘 + 16pt。若纸边已移出视口，不能把锚点钳回正文。
+    let edgeAnchorCenter: CGPoint
+}
+
+/// 本次划词问答的临时状态。仅成功的问答进入会话历史，保留批注仍由编辑器写入 Page。
+struct AIMarginLiveSession: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let pageID: UUID
+    let action: AIQuickAction
+    var questionTitle: String
+    let quotedText: String
+    let anchor: AIQuotedSelectionAnchor
+    var contentMarkdown = ""
+    var isStreaming = false
+    var errorMessage: String?
+    var isSavedAsNote = false
+    var savedNoteID: UUID?
+    var conversationID: UUID?
+    var assistantMessageID: UUID?
+    var modelName: String?
+
+    /// 沿用侧栏的保存入口，流式片段或失败的问答不能作为完整回复落盘。
+    var pinRequest: AIMarginNotePinRequest? {
+        guard !isStreaming, errorMessage == nil, let assistantMessageID, !contentMarkdown.isEmpty else { return nil }
+        return AIMarginNotePinRequest(
+            conversationID: conversationID, assistantMessageID: assistantMessageID,
+            quotedText: quotedText, contentMarkdown: contentMarkdown, modelName: modelName, anchor: anchor
+        )
+    }
+}
+
 // MARK: - 纯函数几何布局输出（AIMarginNoteLayoutEngine）
 
 struct AIMarginNoteVisualLayout: Identifiable, Equatable, Sendable {
