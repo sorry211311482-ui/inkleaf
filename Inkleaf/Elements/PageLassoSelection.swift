@@ -39,6 +39,7 @@ extension PageElement {
         case .text:
             let bounds = lassoBounds
             return ImageCorner.allCases.allSatisfy { loop.contains($0.point(in: bounds)) }
+                || loop.contains(CGPoint(x: bounds.midX, y: bounds.midY))
         case .image(let image):
             return ImageCorner.allCases.allSatisfy { loop.contains($0.position(in: image)) }
         case .tape(let tape):

@@ -1652,7 +1652,8 @@ struct EditorView: View {
                         TextPresetBarView(preset: Binding(
                             get: { textPreset },
                             set: { if let data = try? JSONEncoder().encode($0) { storedTextPreset = data } }
-                        ), paper: currentPage?.paperFormat.color ?? .white)
+                        ), paper: currentPage?.paperFormat.color ?? .white,
+                           onDelete: activeSelectedText == nil ? nil : deleteActiveText)
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
@@ -1663,7 +1664,9 @@ struct EditorView: View {
                         onShapeFill: canFillSelection ? fillSelectedShapes : nil,
                         onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
                         onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                        onDeleteMixedSelection: activeMixedSelection == nil ? nil : deleteMixedSelection,
                         textFormatting: textDraft == nil ? nil : textFormatting,
+                        onDeleteText: textDraft == nil ? nil : deleteActiveText,
                         onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
                         onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
                         onInsertPhoto: choosePhoto,
@@ -2749,6 +2752,50 @@ struct EditorView: View {
         }
     }
 
+    private var activeSelectedText: (pageID: UUID, box: TextElement)? {
+        guard tools.mode == .text, let selection = textSelection,
+              let index = model.index(of: selection.pageID),
+              let element = model.pages[index].elements.first(where: { $0.id == selection.id }),
+              case .text(let box) = element else {
+            return nil
+        }
+        return (selection.pageID, box)
+    }
+
+    private func deleteActiveText() {
+        if let draft = textDraft {
+            let pageID = draft.pageID
+            let elementID = draft.element.id
+            let replacesExisting = draft.replacesExisting
+            textFormatting.view?.resignFirstResponder()
+            textDraft = nil
+            textSelection = nil
+            if replacesExisting {
+                let canvas = canvasViewport.canvas(for: pageID)
+                model.removeElement(elementID, on: pageID, undoManager: canvas?.undoManager)
+                controller.canvas = canvas
+                controller.bump()
+            }
+            return
+        }
+        guard let selection = activeSelectedText else { return }
+        deleteText(selection.box.id, on: selection.pageID)
+    }
+
+    private func deleteText(_ id: UUID, on pageID: UUID) {
+        if textDraft?.element.id == id {
+            textFormatting.view?.resignFirstResponder()
+            textDraft = nil
+        }
+        if textSelection?.id == id {
+            textSelection = nil
+        }
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.removeElement(id, on: pageID, undoManager: canvas?.undoManager)
+        controller.canvas = canvas
+        controller.bump()
+    }
+
     private func selectedText(on page: Page) -> TextElement? {
         guard tools.mode == .text, let selection = textSelection, selection.pageID == page.id,
               let element = page.elements.first(where: { $0.id == selection.id }), case .text(let box) = element else {
@@ -2791,6 +2838,11 @@ struct EditorView: View {
                                 textSelection = (page.id, box.id)
                             }
                         })
+                        .contextMenu {
+                            Button("编辑文本", systemImage: "pencil") { editText(box, on: page.id) }
+                            Button("删除文本框", systemImage: "trash", role: .destructive) { deleteText(box.id, on: page.id) }
+                                .accessibilityIdentifier("editor.text.contextDelete")
+                        }
                         .offset(x: box.origin.x, y: box.origin.y)
                 }
             }
@@ -2802,7 +2854,8 @@ struct EditorView: View {
                     model.updateElement(.text(box), on: page.id, undoManager: canvas?.undoManager)
                     controller.canvas = canvas
                     controller.bump()
-                }, onEdit: { editText(selected, on: page.id) })
+                }, onEdit: { editText(selected, on: page.id) },
+                   onDelete: { deleteText(selected.id, on: page.id) })
             }
 
             if let draft = textDraft, draft.pageID == page.id {
@@ -2997,6 +3050,11 @@ struct EditorView: View {
         } catch {
             selectionError = "无法复制选区。"
         }
+    }
+
+    private func deleteMixedSelection() {
+        guard let selection = activeMixedSelection else { return }
+        editSelection(selection, .delete)
     }
 
     private func pastePageSelection(on pageID: UUID, at point: CGPoint, pageSize: CGSize) {

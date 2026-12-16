@@ -65,6 +65,7 @@ struct TextBoxSelection: View {
     let pageSize: CGSize
     let onChange: (TextElement) -> Void
     let onEdit: () -> Void
+    let onDelete: () -> Void
 
     @GestureState private var movement: CGSize = .zero
     @GestureState private var widthChange: CGFloat = 0
@@ -75,6 +76,11 @@ struct TextBoxSelection: View {
             .contentShape(Rectangle())
             .gesture(drag)
             .simultaneousGesture(TapGesture(count: 2).onEnded { onEdit() })
+            .contextMenu {
+                Button("编辑文本", systemImage: "pencil") { onEdit() }
+                Button("删除文本框", systemImage: "trash", role: .destructive) { onDelete() }
+                    .accessibilityIdentifier("editor.text.contextDelete")
+            }
             .accessibilityIdentifier("editor.text.selected")
             .overlay(Rectangle().strokeBorder(Color.accentColor))
             .overlay(alignment: .trailing) {

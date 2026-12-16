@@ -126,4 +126,69 @@ final class SmartShapeAndLassoTests: XCTestCase {
         XCTAssertEqual(clampedMin.center.y, original.center.y, accuracy: 0.001)
         XCTAssertGreaterThanOrEqual(min(clampedMin.frame.width, clampedMin.frame.height), 47.99, "最小缩小不应小于 48pt")
     }
+
+    @MainActor
+    func testTextBoxRemovalSupportsUndoAndPersistence() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = NotebookStore(directory: directory)
+        let notebook = Notebook(name: "TextBoxDelete", cover: .forest, paper: .blank)
+        let model = EditorModel(notebook: notebook, store: store)
+        let pageID = try XCTUnwrap(model.currentPageID)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+
+        let normalBox = TextElement(origin: CGPoint(x: 40, y: 40), width: 220, text: "普通文本框", color: color)
+        let oversizedText = (1...24).map { "第 \($0) 行：用于验证超大长文本文本框删除与撤销恢复的测试内容。" }.joined(separator: "\n")
+        let oversizedBox = TextElement(origin: CGPoint(x: 16, y: 120), width: 560, text: oversizedText, color: color)
+
+        undo.beginUndoGrouping()
+        model.addElement(.text(normalBox), to: pageID, undoManager: undo)
+        undo.endUndoGrouping()
+        undo.beginUndoGrouping()
+        model.addElement(.text(oversizedBox), to: pageID, undoManager: undo)
+        undo.endUndoGrouping()
+        XCTAssertEqual(model.pages.first?.elements.count, 2)
+
+        undo.beginUndoGrouping()
+        model.removeElement(oversizedBox.id, on: pageID, undoManager: undo)
+        undo.endUndoGrouping()
+        XCTAssertEqual(model.pages.first?.elements, [.text(normalBox)])
+        model.saveNow()
+        XCTAssertEqual(EditorModel(notebook: notebook, store: store).pages.first?.elements, [.text(normalBox)])
+
+        undo.undo()
+        XCTAssertEqual(model.pages.first?.elements, [.text(normalBox), .text(oversizedBox)])
+
+        undo.beginUndoGrouping()
+        model.removeElement(normalBox.id, on: pageID, undoManager: undo)
+        undo.endUndoGrouping()
+        XCTAssertEqual(model.pages.first?.elements, [.text(oversizedBox)])
+        undo.undo()
+        XCTAssertEqual(model.pages.first?.elements, [.text(normalBox), .text(oversizedBox)])
+    }
+
+    func testLassoEnclosesOversizedTextBoxWhenLoopCoversCenter() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+
+        let oversizedText = (1...24).map { "超大文本框测试段落 \($0) —— 撑满整页内容。" }.joined(separator: "\n")
+        let box = TextElement(origin: CGPoint(x: 10, y: 10), width: 580, text: oversizedText, color: color)
+        let element = PageElement.text(box)
+        let bounds = element.lassoBounds
+        XCTAssertGreaterThan(bounds.height, 400)
+
+        // Small loop around the center of the oversized text box (none of the 4 corners are inside)
+        let centerLoop = Path(CGRect(x: bounds.midX - 40, y: bounds.midY - 40, width: 80, height: 80))
+        let selected = PageLassoSelection.enclosed(on: UUID(), by: centerLoop, elements: [element],
+                                                   drawing: PKDrawing(), settings: settings)
+        XCTAssertEqual(selected?.elements, [element], "套索圈中超大文本框中心应能选中该文本框")
+
+        settings.lassoFilterText = false
+        let filteredOut = PageLassoSelection.enclosed(on: UUID(), by: centerLoop, elements: [element],
+                                                      drawing: PKDrawing(), settings: settings)
+        XCTAssertNil(filteredOut, "关闭文本套索过滤后不应选中文本框")
+    }
 }

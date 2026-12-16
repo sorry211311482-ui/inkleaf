@@ -14,7 +14,9 @@ struct FloatingToolBar: View {
     var onShapeFill: ((ElementColor?) -> Void)?
     var onCopyMixedSelection: (() -> Void)?
     var onConvertToText: (() -> Void)?
+    var onDeleteMixedSelection: (() -> Void)? = nil
     var textFormatting: TextFormattingController?
+    var onDeleteText: (() -> Void)? = nil
     var onCropImage: (() -> Void)?
     var onDeleteImage: (() -> Void)?
     var onInsertPhoto: (() -> Void)?
@@ -961,7 +963,7 @@ struct FloatingToolBar: View {
 
         colorButton(enabled: tools.mode == .transform)
 
-        if onShapeFill != nil || onCopyMixedSelection != nil || onConvertToText != nil {
+        if onShapeFill != nil || onCopyMixedSelection != nil || onConvertToText != nil || onDeleteMixedSelection != nil {
             smallDivider
         }
 
@@ -1004,6 +1006,24 @@ struct FloatingToolBar: View {
             }
             .accessibilityLabel("填充")
             .accessibilityIdentifier("tool.shape.fill")
+        }
+
+        if let onDeleteMixedSelection {
+            Button(role: .destructive, action: onDeleteMixedSelection) {
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isDark ? Color(red: 1.0, green: 0.42, blue: 0.40)
+                                            : Color(red: 0.86, green: 0.22, blue: 0.20))
+                    .frame(width: 30, height: 30)
+                    .background(
+                        Color.red.opacity(isDark ? 0.16 : 0.08),
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("删除选区")
+            .accessibilityIdentifier("tool.lasso.delete")
         }
     }
 
@@ -1075,6 +1095,25 @@ struct FloatingToolBar: View {
         .tint(primaryIconColor)
         .accessibilityLabel("段落对齐")
         .accessibilityIdentifier("tool.text.align")
+
+        if let onDeleteText {
+            smallDivider
+            Button(role: .destructive, action: onDeleteText) {
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isDark ? Color(red: 1.0, green: 0.42, blue: 0.40)
+                                            : Color(red: 0.86, green: 0.22, blue: 0.20))
+                    .frame(width: 30, height: 30)
+                    .background(
+                        Color.red.opacity(isDark ? 0.16 : 0.08),
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("删除文本框")
+            .accessibilityIdentifier("textBox.delete")
+        }
     }
 
     // MARK: 图片

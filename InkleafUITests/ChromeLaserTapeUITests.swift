@@ -175,4 +175,95 @@ final class ChromeLaserTapeUITests: XCTestCase {
         XCTAssertTrue(strip.waitForExistence(timeout: 5))
         XCTAssertEqual(strip.value as? String, "已揭开")
     }
+
+    func testDeleteNormalAndOversizedTextBoxFromTopBarAndUndo() throws {
+        let app = createNotebook("TextBoxDelete")
+        let firstPage = page(1, in: app)
+        let undo = app.buttons["tool.undo"]
+        let deleteButton = app.buttons["textBox.delete"]
+        let selectedBox = app.descendants(matching: .any)["editor.text.selected"].firstMatch
+        let textBoxes = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "page.text."))
+
+        app.buttons["tool.text"].tap()
+        XCTAssertTrue(app.buttons["tool.textPreset.size"].waitForExistence(timeout: 5))
+        XCTAssertFalse(deleteButton.exists, "未选中文本框时顶部格式栏不应显示删除按钮")
+
+        let closeGuide = app.buttons["editor.textGuide.close"]
+        if closeGuide.exists { closeGuide.tap() }
+
+        // 1. 插入普通文本框 → 选中 → 从顶部格式栏删除 → 撤销恢复
+        firstPage.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.22)).tap()
+        let input = app.textViews["editor.text.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3), "编辑态顶部格式栏应显示删除按钮")
+        input.typeText("Short Note")
+        firstPage.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.85)).tap()
+        XCTAssertTrue(input.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(textBoxes.count, 1)
+
+        // 单击普通文本框进入选中态（顶部显示 24 pt | 系统字体 | B | I | 对齐 | 垃圾桶）
+        firstPage.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.25)).tap()
+        XCTAssertTrue(selectedBox.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tool.textPreset.size"].exists)
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3), "选中态顶部格式栏应显示删除按钮")
+        XCTAssertTrue(deleteButton.isHittable)
+
+        deleteButton.tap()
+        XCTAssertTrue(selectedBox.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(deleteButton.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(textBoxes.count, 0)
+
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        XCTAssertTrue(textBoxes.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(textBoxes.count, 1)
+
+        // 2. 插入超大长文本文本框 → 选中 → 验证顶部格式栏删除按钮可见可点 → 删除 → 撤销恢复 → 编辑态也可一键删除
+        firstPage.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.34)).tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let longText = (1...14).map { "Line \($0): Oversized text box content filling the page." }.joined(separator: "\n")
+        input.typeText(longText)
+        // 用工具切换提交超大文本框（防止页面几乎被占满点不到空白处）
+        app.buttons["tool.pen"].tap()
+        XCTAssertTrue(input.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(textBoxes.count, 2)
+
+        app.buttons["tool.text"].tap()
+        XCTAssertTrue(app.buttons["tool.textPreset.size"].waitForExistence(timeout: 5))
+        // 点击超大文本框内部选中它
+        firstPage.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.55)).tap()
+        XCTAssertTrue(selectedBox.waitForExistence(timeout: 5))
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3), "超大文本框选中后顶部格式栏必须显示删除按钮")
+        XCTAssertTrue(deleteButton.isHittable)
+
+        if let screenshotDir = ProcessInfo.processInfo.environment["INKLEAF_SCREENSHOT_DIR"], !screenshotDir.isEmpty {
+            let png = XCUIScreen.main.screenshot().pngRepresentation
+            let outURL = URL(fileURLWithPath: screenshotDir).appendingPathComponent("textbox-selected-delete-topbar.png")
+            try? png.write(to: outURL)
+        }
+
+        deleteButton.tap()
+        XCTAssertTrue(selectedBox.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(deleteButton.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(textBoxes.count, 1, "超大文本框应已从页面彻底移除")
+
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        XCTAssertTrue(textBoxes.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(textBoxes.count, 2, "撤销后超大文本框应恢复")
+
+        // 双击超大文本框进入编辑态，验证编辑态格式栏同样可以一键删除
+        firstPage.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.55)).doubleTap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
+        if let screenshotDir = ProcessInfo.processInfo.environment["INKLEAF_SCREENSHOT_DIR"], !screenshotDir.isEmpty {
+            let png = XCUIScreen.main.screenshot().pngRepresentation
+            let outURL = URL(fileURLWithPath: screenshotDir).appendingPathComponent("textbox-editing-delete-topbar.png")
+            try? png.write(to: outURL)
+        }
+        deleteButton.tap()
+        XCTAssertTrue(input.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(deleteButton.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(textBoxes.count, 1)
+    }
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "cf98b4734f902b4552430d8078fd6a3a7bd1b859",
-  "codeBaselineShort": "cf98b47",
+  "codeBaselineCommit": "2f97d9b4de6932c3effa96b544569f3353be9010",
+  "codeBaselineShort": "2f97d9b",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 104,
-    "sourceLines": 47403,
+    "sourceLines": 47532,
     "unitTestFiles": 39,
-    "unitTestMethods": 418,
+    "unitTestMethods": 420,
     "uiTestFiles": 27,
-    "uiTestMethods": 146
+    "uiTestMethods": 147
   },
   "hotPaths": [
     {
@@ -71,11 +71,11 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 2513
+              "line": 2516
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 2552
+              "line": 2555
             },
             {
               "label": "handlePDFTextAIAction",
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 2186
+              "line": 2189
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 2090
+              "line": 2093
             }
           ]
         },
@@ -1389,7 +1389,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3613,
+        "lines": 3671,
         "types": [
           {
             "kind": "struct",
@@ -1414,27 +1414,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 3111
+            "line": 3169
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 3466
+            "line": 3524
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 3526
+            "line": 3584
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 3536
+            "line": 3594
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 3553
+            "line": 3611
           }
         ]
       },
@@ -1487,7 +1487,7 @@
       },
       {
         "file": "Inkleaf/Editor/FloatingToolBar.swift",
-        "lines": 1215,
+        "lines": 1254,
         "types": [
           {
             "kind": "struct",
@@ -1734,7 +1734,7 @@
       },
       {
         "file": "Inkleaf/Editor/TextPresetBarView.swift",
-        "lines": 233,
+        "lines": 258,
         "types": [
           {
             "kind": "struct",
@@ -1754,12 +1754,12 @@
           {
             "kind": "struct",
             "name": "PresetTextDraftEditor",
-            "line": 170
+            "line": 195
           },
           {
             "kind": "struct",
             "name": "TextGuideCapsule",
-            "line": 193
+            "line": 218
           }
         ]
       },
@@ -1930,7 +1930,7 @@
       },
       {
         "file": "Inkleaf/Elements/PageLassoSelection.swift",
-        "lines": 248,
+        "lines": 249,
         "types": [
           {
             "kind": "struct",
@@ -1940,12 +1940,12 @@
           {
             "kind": "struct",
             "name": "LassoTransformPreview",
-            "line": 133
+            "line": 134
           },
           {
             "kind": "struct",
             "name": "PageLassoMoveSurface",
-            "line": 138
+            "line": 139
           }
         ]
       },
@@ -1973,7 +1973,7 @@
       },
       {
         "file": "Inkleaf/Elements/TextBoxEditor.swift",
-        "lines": 179,
+        "lines": 185,
         "types": [
           {
             "kind": "struct",
@@ -1988,17 +1988,17 @@
           {
             "kind": "struct",
             "name": "TextBoxEditor",
-            "line": 116
+            "line": 122
           },
           {
             "kind": "class",
             "name": "Coordinator",
-            "line": 151
+            "line": 157
           },
           {
             "kind": "class",
             "name": "FocusedTextView",
-            "line": 171
+            "line": 177
           }
         ]
       },
@@ -4781,6 +4781,14 @@
         {
           "name": "testImageCornerResizeKeepsFixedCenterAndAspectRatioAndPageBounds",
           "line": 89
+        },
+        {
+          "name": "testTextBoxRemovalSupportsUndoAndPersistence",
+          "line": 131
+        },
+        {
+          "name": "testLassoEnclosesOversizedTextBoxWhenLoopCoversCenter",
+          "line": 171
         }
       ]
     },
@@ -4941,6 +4949,10 @@
         {
           "name": "testLaserDoesNotAddUndoAndTapeCanRevealUndoDeleteAndReopen",
           "line": 127
+        },
+        {
+          "name": "testDeleteNormalAndOversizedTextBoxFromTopBarAndUndo",
+          "line": 179
         }
       ]
     },
