@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "769ad0b388acc95c7afd63fd0193432516b51827",
-  "codeBaselineShort": "769ad0b",
+  "codeBaselineCommit": "db3fbc0dc10ab82619fc360a65ce59028c48fdbe",
+  "codeBaselineShort": "db3fbc0",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -10,10 +10,10 @@
     "project.yml"
   ],
   "stats": {
-    "sourceFiles": 99,
-    "sourceLines": 44726,
-    "unitTestFiles": 38,
-    "unitTestMethods": 390,
+    "sourceFiles": 101,
+    "sourceLines": 45111,
+    "unitTestFiles": 39,
+    "unitTestMethods": 403,
     "uiTestFiles": 26,
     "uiTestMethods": 145
   },
@@ -194,11 +194,11 @@
             },
             {
               "label": "setCurrentPage",
-              "line": 383
+              "line": 426
             },
             {
               "label": "saveNow",
-              "line": 720
+              "line": 766
             }
           ]
         },
@@ -220,7 +220,7 @@
           "symbols": [
             {
               "label": "hasDrawingFile / loadDrawingWithByteCount",
-              "line": 240
+              "line": 242
             }
           ]
         }
@@ -238,7 +238,7 @@
             },
             {
               "label": "AIModuleHooks",
-              "line": 693
+              "line": 710
             }
           ]
         },
@@ -273,15 +273,15 @@
           "symbols": [
             {
               "label": "AIChatController",
-              "line": 6
+              "line": 7
             },
             {
               "label": "triggerQuickAction",
-              "line": 325
+              "line": 353
             },
             {
               "label": "send",
-              "line": 607
+              "line": 646
             }
           ]
         },
@@ -473,12 +473,12 @@
     "AI": [
       {
         "file": "Inkleaf/AI/AIChatController.swift",
-        "lines": 760,
+        "lines": 799,
         "types": [
           {
             "kind": "class",
             "name": "AIChatController",
-            "line": 6
+            "line": 7
           }
         ]
       },
@@ -495,7 +495,7 @@
       },
       {
         "file": "Inkleaf/AI/AIContracts.swift",
-        "lines": 749,
+        "lines": 766,
         "types": [
           {
             "kind": "enum",
@@ -540,92 +540,92 @@
           {
             "kind": "struct",
             "name": "AIImageAttachment",
-            "line": 357
+            "line": 358
           },
           {
             "kind": "enum",
             "name": "AIMessageRole",
-            "line": 379
+            "line": 380
           },
           {
             "kind": "struct",
             "name": "AIMessage",
-            "line": 386
+            "line": 387
           },
           {
             "kind": "struct",
             "name": "AIConversation",
-            "line": 418
+            "line": 419
           },
           {
             "kind": "struct",
             "name": "AIPageContextSnapshot",
-            "line": 441
+            "line": 442
           },
           {
             "kind": "struct",
             "name": "AIFlashcardDraft",
-            "line": 451
+            "line": 452
           },
           {
             "kind": "enum",
             "name": "AIConnectionTestResult",
-            "line": 457
+            "line": 458
           },
           {
             "kind": "enum",
             "name": "AIError",
-            "line": 463
+            "line": 464
           },
           {
             "kind": "enum",
             "name": "AIModelVisionCapability",
-            "line": 503
+            "line": 504
           },
           {
             "kind": "enum",
             "name": "AIPageActionFailureReason",
-            "line": 509
+            "line": 510
           },
           {
             "kind": "struct",
             "name": "AIPageAttachmentConfirmation",
-            "line": 518
+            "line": 519
           },
           {
             "kind": "struct",
             "name": "AIPageActionRetryContext",
-            "line": 531
+            "line": 532
           },
           {
             "kind": "struct",
             "name": "AIPageMaterialExtractionResult",
-            "line": 539
+            "line": 540
           },
           {
             "kind": "enum",
             "name": "AISidebarMetrics",
-            "line": 555
+            "line": 556
           },
           {
             "kind": "protocol",
             "name": "AIKeychainStoring",
-            "line": 564
+            "line": 565
           },
           {
             "kind": "struct",
             "name": "AINotebookActionCallbacks",
-            "line": 571
+            "line": 572
           },
           {
             "kind": "protocol",
             "name": "AIChatSessionProviding",
-            "line": 607
+            "line": 617
           },
           {
             "kind": "enum",
             "name": "AIModuleHooks",
-            "line": 693
+            "line": 710
           }
         ]
       },
@@ -664,6 +664,63 @@
             "kind": "enum",
             "name": "AILocalSecrets",
             "line": 3
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIMarginNoteContracts.swift",
+        "lines": 117,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "AIMarginSide",
+            "line": 7
+          },
+          {
+            "kind": "enum",
+            "name": "AIMarginNoteTint",
+            "line": 13
+          },
+          {
+            "kind": "struct",
+            "name": "AIMarginCodableRect",
+            "line": 21
+          },
+          {
+            "kind": "struct",
+            "name": "AIQuotedSelectionAnchor",
+            "line": 40
+          },
+          {
+            "kind": "struct",
+            "name": "AIMarginNote",
+            "line": 53
+          },
+          {
+            "kind": "struct",
+            "name": "AIMarginNotePinRequest",
+            "line": 80
+          },
+          {
+            "kind": "struct",
+            "name": "PDFTextSelectionPayload",
+            "line": 90
+          },
+          {
+            "kind": "struct",
+            "name": "AIMarginNoteVisualLayout",
+            "line": 98
+          }
+        ]
+      },
+      {
+        "file": "Inkleaf/AI/AIMarginNoteLayoutEngine.swift",
+        "lines": 164,
+        "types": [
+          {
+            "kind": "enum",
+            "name": "AIMarginNoteLayoutEngine",
+            "line": 4
           }
         ]
       },
@@ -1170,7 +1227,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorModel.swift",
-        "lines": 730,
+        "lines": 776,
         "types": [
           {
             "kind": "class",
@@ -2637,7 +2694,7 @@
       },
       {
         "file": "Inkleaf/Storage/NotebookStore.swift",
-        "lines": 307,
+        "lines": 309,
         "types": [
           {
             "kind": "struct",
@@ -2647,12 +2704,12 @@
           {
             "kind": "struct",
             "name": "NotebookDocument",
-            "line": 109
+            "line": 111
           },
           {
             "kind": "struct",
             "name": "NotebookStore",
-            "line": 157
+            "line": 159
           }
         ]
       },
@@ -2993,6 +3050,64 @@
         {
           "name": "testLateExtractionCannotSendAfterPageOrNotebookChanges",
           "line": 1147
+        }
+      ]
+    },
+    {
+      "file": "InkleafTests/AIMarginNoteEngineTests.swift",
+      "class": "AIMarginNoteEngineTests",
+      "methods": [
+        {
+          "name": "testLegacyNotebookKeepsPageMetadataAndRoundTripsNewNotes",
+          "line": 30
+        },
+        {
+          "name": "testMarginNoteCRUDUndoRedoAndLookupIgnoreNoOps",
+          "line": 65
+        },
+        {
+          "name": "testDebouncedSaveReopensLatestEdit",
+          "line": 114
+        },
+        {
+          "name": "testDuplicateRenewsEveryNoteIDAndMoveRotateDeletePreserveOwnership",
+          "line": 130
+        },
+        {
+          "name": "testNativeAndOCRSelectionsAlignWithRenderedInkAcrossRotationsAndZoom",
+          "line": 166
+        },
+        {
+          "name": "testMultilineConnectorStartsOnTheOutermostRealLineAndFacesPill",
+          "line": 207
+        },
+        {
+          "name": "testNormalizedFallbackAndAnchorlessNotesNeedNoPDF",
+          "line": 222
+        },
+        {
+          "name": "testCrowdedPillsRespectTopAndBottomPreserveOrderAndSeparateEvenAcrossSides",
+          "line": 244
+        },
+        {
+          "name": "testExpandedCardFlipsSideAndClampsToPannedViewport",
+          "line": 269
+        },
+        {
+          "name": "testCardMovesAboveOrBelowWideHighlightAndConnectorFacesText",
+          "line": 287
+        },
+        {
+          "name": "testQuoteSurvivesQuickActionStreamingRegenerationAndSessionReload",
+          "line": 326
+        },
+        {
+          "name": "testQuoteStopsAtNearestUserAndFocusValidatesConversationBeforeSwitching",
+          "line": 373
+        },
+        {
+          "name": "testLegacyQuoteAndCallbackDefaultsRemainCompatible",
+          "line": 426
         }
       ]
     },
