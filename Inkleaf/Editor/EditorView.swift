@@ -1754,25 +1754,20 @@ struct EditorView: View {
         return !page.aiMarginNotes.isEmpty || hasActiveMarginPanel
     }
 
-    /// 横屏且处于铺满宽度（`.fitWidth` / 纵向滚动）时，为纸外页边回答或收起态微锚点预留干净的右侧纸外空间；
-    /// `.fitPage` 模式白纸两侧原本即有自然留白，保持 0 预留并交由 `recommendedPaperHorizontalShift` 微左移。
+    /// 横屏且处于铺满宽度（`.fitWidth` / 纵向滚动）时，仅在有活跃纸外页边回答/提问时预留右侧纸外空间；
+    /// 收起态不预留 64pt 空边，保证书页居中舒展；`.fitPage` 模式由 `recommendedPaperHorizontalShift` 微左移。
     private func externalMarginTrailingReserve(in fullViewportSize: CGSize) -> CGFloat {
         guard fullViewportSize.width > fullViewportSize.height,
               fullViewportSize.width >= 760,
               zoom <= 1.35,
               !showingAISidebar,
+              hasActiveMarginPanel,
               let page = currentPage,
               page.paperFormat.size != .whiteboard,
               notebook.kind != .whiteboard else { return 0 }
         let fillsWidth = settings.scrollDirection == .vertical || settings.pageFitMode == .fitWidth
         guard fillsWidth else { return 0 }
-        if hasActiveMarginPanel {
-            return min(308, max(256, fullViewportSize.width * 0.27))
-        }
-        if !page.aiMarginNotes.isEmpty {
-            return 64
-        }
-        return 0
+        return min(308, max(256, fullViewportSize.width * 0.27))
     }
 
     private func externalMarginPaperShift(in fullViewportSize: CGSize, trailingReserve: CGFloat) -> CGFloat {
@@ -1831,7 +1826,7 @@ struct EditorView: View {
 
     @MainActor
     private func refreshMeasuredPaperFrame() {
-        guard currentPageHasMarginContent, let pageID = currentPage?.id else { return }
+        guard hasActiveMarginPanel, let pageID = currentPage?.id else { return }
         guard let globalRect = canvasViewport.paperFrameInGlobalCoordinates(for: pageID) else { return }
         let localRect = CGRect(
             x: globalRect.minX - viewportGlobalOrigin.x,
@@ -1893,7 +1888,7 @@ struct EditorView: View {
                 .animation(.spring(response: 0.34, dampingFraction: 0.86), value: trailingReserve)
                 .animation(.spring(response: 0.34, dampingFraction: 0.86), value: paperShift)
 
-                if currentPageHasMarginContent, let page = currentPage {
+                if hasActiveMarginPanel, let page = currentPage {
                     let pageWidth: CGFloat = settings.scrollDirection == .vertical
                         ? max(1, contentSize.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
                         : horizontalPageWidth(for: page, in: contentSize)
@@ -1920,15 +1915,6 @@ struct EditorView: View {
                         viewportSize: fullViewportSize,
                         extraRotation: page.rotationDegrees,
                         viewportZoom: zoom,
-                        onOpenSavedNote: { note in
-                            pendingInlineAskQuote = nil
-                            let aiController = ensureAIControllerReady()
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                                expandedMarginNoteID = note.id
-                                aiController.openSavedMarginNote(note, on: page.id)
-                            }
-                            DispatchQueue.main.async { refreshMeasuredPaperFrame() }
-                        },
                         onToggleSaveSession: { session in
                             toggleSaveMarginSession(session, on: page.id)
                         },
@@ -2451,6 +2437,10 @@ struct EditorView: View {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
 
+            // 纸面同坐标系蓝色虚线下划线与轻点命中层（位于画布与链接之上、文字选择层之下）。
+            marginUnderlineLayer(on: page, isActive: isActive, pageSize: pageSize,
+                                 renderingZoom: renderingZoom)
+
             // `A|` 模式：直接拖选；画笔/阅读模式：常驻手指长按划选（Pencil 书写与翻页滚动零干扰）。
             pdfTextSelectionLayer(on: page, isActive: isActive, pageSize: pageSize,
                                   renderingZoom: renderingZoom, pdfLinks: pdfLinks)
@@ -2511,6 +2501,74 @@ struct EditorView: View {
         activePDFText = resolved
     }
 
+    /// 纸面同坐标系蓝色虚线下划线层：与 PDF 渲染共享坐标系，50%–400% 缩放与四向旋转下 0 像素漂移。
+    @ViewBuilder
+    private func marginUnderlineLayer(on page: Page, isActive: Bool, pageSize: CGSize,
+                                      renderingZoom: CGFloat) -> some View {
+        let pageSession = activePageMarginSession?.pageID == page.id ? activePageMarginSession : nil
+        let pageAskQuote = activePageInlineAskQuote?.anchor?.pageID == page.id ? activePageInlineAskQuote : nil
+        if !page.aiMarginNotes.isEmpty || pageSession != nil || pageAskQuote != nil {
+            let pdfPage = page.pdfSource.flatMap { source in
+                PDFDocumentCache.shared.page(
+                    at: model.pdfURL(assetID: source.assetID),
+                    index: source.pageIndex
+                )
+            }
+            AIMarginPageUnderlineOverlayView(
+                notes: page.aiMarginNotes,
+                activeLiveSession: pageSession,
+                pendingAskQuote: pageAskQuote,
+                expandedNoteID: isActive ? expandedMarginNoteID : nil,
+                pdfPage: pdfPage,
+                pageSize: pageSize,
+                extraRotation: page.rotationDegrees,
+                renderingZoom: renderingZoom,
+                isTapEnabled: marginUnderlineTapEnabled(on: page, isActive: isActive),
+                onTapNote: { note in
+                    toggleMarginNote(note, on: page.id)
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    private func marginUnderlineTapEnabled(on page: Page, isActive: Bool) -> Bool {
+        guard isActive, overlayTool == nil, !page.aiMarginNotes.isEmpty else { return false }
+        guard !hasActivePDFTextSelection else { return false }
+        // `A|` 模式由 PDFTextSelectionView.onTapMarginAnnotation 统一分流轻点，不重复抢手势。
+        guard tools.mode != .pdfText else { return false }
+        guard isReadOnlyMode || tools.mode == .ink else { return false }
+        if textDraft != nil || textSelection != nil || mixedSelection != nil
+            || imageSelection != nil || selectedImage != nil {
+            return false
+        }
+        if isEditingCanvas && settings.fingerDrawingEnabled {
+            return false
+        }
+        return true
+    }
+
+    private func toggleMarginNote(_ note: AIMarginNote, on pageID: UUID) {
+        let currentExpandedID = activePageMarginSession?.savedNoteID
+            ?? activePageMarginSession?.id
+            ?? expandedMarginNoteID
+        if currentExpandedID == note.id {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                expandedMarginNoteID = nil
+                pendingInlineAskQuote = nil
+                AIModuleBootstrap.activeController.dismissActiveMarginSession()
+            }
+            return
+        }
+        pendingInlineAskQuote = nil
+        let aiController = ensureAIControllerReady()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            expandedMarginNoteID = note.id
+            aiController.openSavedMarginNote(note, on: pageID)
+        }
+        DispatchQueue.main.async { refreshMeasuredPaperFrame() }
+    }
+
     /// PDF 文字选择层：`A|` 模式直接拖选；画笔/阅读模式常驻手指长按划选。
     @ViewBuilder
     private func pdfTextSelectionLayer(on page: Page, isActive: Bool, pageSize: CGSize,
@@ -2538,6 +2596,20 @@ struct EditorView: View {
                     visibleRegion: visibleRegion,
                     interactiveExclusionRects: exclusionRects,
                     onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
+                    onTapMarginAnnotation: direct && !page.aiMarginNotes.isEmpty ? { point in
+                        guard let hit = AIMarginNoteLayoutEngine.hitTestMarginNote(
+                            at: point,
+                            notes: page.aiMarginNotes,
+                            pdfPage: pdfPage,
+                            pageSize: pageSize,
+                            extraRotation: page.rotationDegrees,
+                            viewportZoom: renderingZoom
+                        ) else {
+                            return false
+                        }
+                        toggleMarginNote(hit, on: page.id)
+                        return true
+                    } : nil,
                     onAIAction: handlePDFTextAIAction,
                     onAIActionWithPayload: { action, payload in
                         handlePDFTextAIActionWithPayload(action, payload, on: page)

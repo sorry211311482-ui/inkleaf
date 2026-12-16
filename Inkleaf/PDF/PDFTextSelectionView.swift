@@ -576,6 +576,8 @@ struct PDFTextSelectionView: View {
     var interactiveExclusionRects: [CGRect] = []
     /// 选区激活状态变化回调：`EditorView` 据此让 `UIScrollView` 礼让单指手势。
     var onSelectionActiveChanged: ((Bool) -> Void)? = nil
+    /// `A|` 模式下轻点已有蓝色虚线批注时的优先分流回调；返回 `true` 表示已命中并消费该轻点。
+    var onTapMarginAnnotation: ((CGPoint) -> Bool)? = nil
     /// 划词翻译 / 解释 / 问 AI 快捷动作；为 nil 时保持旧版仅复制行为。
     var onAIAction: ((AIQuickAction, String) -> Void)? = nil
     /// 富选区回调：触发 AI 动作时在清除选区前回传 `linePDFRects` 与文本来源，供 #177/#178 绑定页边锚点。
@@ -613,7 +615,7 @@ struct PDFTextSelectionView: View {
                 onDirectDragEnded: { start, point, moved in
                     handleDirectDragEnded(from: start, to: point, moved: moved)
                 },
-                onTap: { point in selectWord(at: point) },
+                onTap: { point in handleTap(at: point) },
                 onTapOutsideSelection: { point in clearSelectionIfTapOutside(at: point) }
             )
             .frame(width: pageSize.width, height: pageSize.height)
@@ -995,8 +997,18 @@ struct PDFTextSelectionView: View {
         if moved {
             handleDirectDragMoved(from: start, to: point)
         } else {
-            selectWord(at: point)
+            handleTap(at: point)
         }
+    }
+
+    private func handleTap(at viewPoint: CGPoint) {
+        let hitActiveSelection = unifiedSelection != nil
+            && highlightRects.contains { $0.insetBy(dx: -10, dy: -10).contains(viewPoint) }
+        if !hitActiveSelection, let onTapMarginAnnotation, onTapMarginAnnotation(viewPoint) {
+            clearSelection()
+            return
+        }
+        selectWord(at: viewPoint)
     }
 
     private func selectWord(at viewPoint: CGPoint) {

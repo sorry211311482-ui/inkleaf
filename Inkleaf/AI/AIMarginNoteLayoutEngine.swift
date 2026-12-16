@@ -31,6 +31,82 @@ enum AIMarginNoteLayoutEngine {
         return -min(available, needed)
     }
 
+    /// 将原始 PDF 行矩形（或归一化回退矩形）投影到 `pageView` 同坐标系。
+    /// 直接复用内部 `PageProjection`（与 `PDFTextSelectionView.pdfRectToViewRect` 完全一致），
+    /// 在 50%–400% 任意缩放、滚动与 0°/90°/180°/270° 旋转下保持 0 像素漂移。
+    static func projectPageHighlights(
+        linePDFRects: [AIMarginCodableRect],
+        fallback: AIMarginCodableRect?,
+        pdfPage: PDFPage?,
+        pageSize: CGSize,
+        extraRotation: Int
+    ) -> [CGRect] {
+        guard isValid(pageSize) else { return [] }
+        let projection = PageProjection(pdfPage: pdfPage, size: pageSize, extraRotation: extraRotation)
+        return projection.highlights(linePDFRects, fallback: fallback)
+    }
+
+    /// 在 `pageView` 同坐标系中命中检测某点是否落在某条 AI 批注的文本行或蓝色虚线下划线热区内。
+    /// 多条批注重叠时优先最近行，其次优先总面积更小（更精确短句）的批注。
+    static func hitTestMarginNote(
+        at point: CGPoint,
+        notes: [AIMarginNote],
+        pdfPage: PDFPage?,
+        pageSize: CGSize,
+        extraRotation: Int,
+        viewportZoom: CGFloat
+    ) -> AIMarginNote? {
+        guard !notes.isEmpty, isValid(pageSize), point.x.isFinite, point.y.isFinite else { return nil }
+        let projection = PageProjection(pdfPage: pdfPage, size: pageSize, extraRotation: extraRotation)
+        let safeZoom = (viewportZoom.isFinite && viewportZoom > 0) ? viewportZoom : 1
+        let verticalExpand = max(4, 6 / max(1, safeZoom))
+        let horizontalExpand = max(2, 4 / max(1, safeZoom))
+
+        var bestMatch: (note: AIMarginNote, distance: CGFloat, totalArea: CGFloat, lineArea: CGFloat)?
+
+        for note in notes {
+            let lines = projection.highlights(note.linePDFRects, fallback: note.normalizedFallbackRect)
+            guard !lines.isEmpty else { continue }
+            var matchedDistance: CGFloat?
+            var matchedLineArea: CGFloat = .infinity
+            for line in lines where line.width > 0.5 && line.height > 0.5 {
+                let hitRect = line.insetBy(dx: -horizontalExpand, dy: -verticalExpand)
+                guard hitRect.contains(point) else { continue }
+                let dx = max(line.minX - point.x, 0, point.x - line.maxX)
+                let dy = max(line.minY - point.y, 0, point.y - line.maxY)
+                let dist = hypot(dx, dy)
+                let area = line.width * line.height
+                if let current = matchedDistance {
+                    if dist < current - 0.5 || (abs(dist - current) <= 0.5 && area < matchedLineArea) {
+                        matchedDistance = dist
+                        matchedLineArea = area
+                    }
+                } else {
+                    matchedDistance = dist
+                    matchedLineArea = area
+                }
+            }
+            guard let dist = matchedDistance else { continue }
+            let totalArea = lines.reduce(CGFloat.zero) { $0 + max(0, $1.width) * max(0, $1.height) }
+            if let current = bestMatch {
+                let closer: Bool
+                if abs(dist - current.distance) > 0.5 {
+                    closer = dist < current.distance
+                } else if abs(totalArea - current.totalArea) > 1 {
+                    closer = totalArea < current.totalArea
+                } else {
+                    closer = matchedLineArea < current.lineArea
+                }
+                if closer {
+                    bestMatch = (note, dist, totalArea, matchedLineArea)
+                }
+            } else {
+                bestMatch = (note, dist, totalArea, matchedLineArea)
+            }
+        }
+        return bestMatch?.note
+    }
+
     /// paperFrameInViewport 已包含纸页的平移、滚动和缩放。zoom 只参与模式判定。
     static func computeExternalLayouts(
         notes: [AIMarginNote],

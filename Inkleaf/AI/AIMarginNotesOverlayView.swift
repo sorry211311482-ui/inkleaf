@@ -1,10 +1,277 @@
 import PDFKit
 import SwiftUI
+import UIKit
+
+// MARK: - 纸面同坐标系蓝色虚线下划线与轻点命中层
+
+/// 挂载在 `EditorView.pageView` 内的同坐标系 AI 批注层：
+/// - 视觉层（`Canvas`, `.allowsHitTesting(false)`）复用 `AIMarginNoteLayoutEngine.projectPageHighlights`，
+///   为已保留与当前活跃 AI 批注在原文每行底部绘制精致蓝色虚线下划线（展开态叠加柔和淡蓝底色），
+///   在 50%–400% 任意缩放、滚动与 0°/90°/180°/270° 旋转下保持 0 像素漂移；
+/// - 交互命中层（UIKit `UIViewRepresentable`）仅在阅读模式或非手指绘图的画笔模式下启用，
+///   Apple Pencil 触摸直接返回 `nil` 100% 透传给画布，空白区域返回 `nil` 不干扰滚动/缩放/翻页/内链。
+struct AIMarginPageUnderlineOverlayView: View {
+    let notes: [AIMarginNote]
+    let activeLiveSession: AIMarginLiveSession?
+    let pendingAskQuote: AIQuoteContext?
+    let expandedNoteID: UUID?
+    let pdfPage: PDFPage?
+    let pageSize: CGSize
+    var extraRotation: Int = 0
+    var renderingZoom: CGFloat = 1
+    var isTapEnabled: Bool = true
+    let onTapNote: (AIMarginNote) -> Void
+
+    private var activeNoteID: UUID? {
+        activeLiveSession?.savedNoteID ?? activeLiveSession?.id ?? expandedNoteID
+    }
+
+    private var unsavedActiveRects: [CGRect] {
+        if let session = activeLiveSession {
+            if let savedID = session.savedNoteID, notes.contains(where: { $0.id == savedID }) {
+                return []
+            }
+            return AIMarginNoteLayoutEngine.projectPageHighlights(
+                linePDFRects: session.anchor.linePDFRects,
+                fallback: session.anchor.normalizedFallbackRect,
+                pdfPage: pdfPage,
+                pageSize: pageSize,
+                extraRotation: extraRotation
+            )
+        }
+        if let ask = pendingAskQuote, let anchor = ask.anchor {
+            return AIMarginNoteLayoutEngine.projectPageHighlights(
+                linePDFRects: anchor.linePDFRects,
+                fallback: anchor.normalizedFallbackRect,
+                pdfPage: pdfPage,
+                pageSize: pageSize,
+                extraRotation: extraRotation
+            )
+        }
+        return []
+    }
+
+    var body: some View {
+        let projectedNotes: [(note: AIMarginNote, rects: [CGRect])] = notes.map { note in
+            let rects = AIMarginNoteLayoutEngine.projectPageHighlights(
+                linePDFRects: note.linePDFRects,
+                fallback: note.normalizedFallbackRect,
+                pdfPage: pdfPage,
+                pageSize: pageSize,
+                extraRotation: extraRotation
+            )
+            return (note, rects)
+        }
+        let activeID = activeNoteID
+        let unsavedRects = unsavedActiveRects
+        let lineWidth = max(1.2, 1.8 / sqrt(max(1, renderingZoom)))
+
+        ZStack(alignment: .topLeading) {
+            // 1. 视觉层：同坐标系蓝色虚线下划线 + 展开态淡蓝柔光底色
+            Canvas { context, size in
+                for item in projectedNotes {
+                    let isActive = activeID == item.note.id
+                    let accent = item.note.tint.accentColor(for: .light)
+                    drawUnderlineAnnotation(
+                        rects: item.rects,
+                        accent: accent,
+                        isActive: isActive,
+                        lineWidth: lineWidth,
+                        pageSize: size,
+                        in: &context
+                    )
+                }
+
+                if !unsavedRects.isEmpty {
+                    let accent = AIMarginNoteTint.indigo.accentColor(for: .light)
+                    drawUnderlineAnnotation(
+                        rects: unsavedRects,
+                        accent: accent,
+                        isActive: true,
+                        lineWidth: lineWidth,
+                        pageSize: size,
+                        in: &context
+                    )
+                }
+            }
+            .frame(width: pageSize.width, height: pageSize.height)
+            .allowsHitTesting(false)
+
+            // 2. 无障碍测试锚点（不拦截真实手势；定位在每条批注最宽有效行中心，确保自动化轻点必中）
+            ForEach(projectedNotes, id: \.note.id) { item in
+                if let anchorRect = item.rects.max(by: { $0.width * $0.height < $1.width * $1.height }) {
+                    let hitFrame = anchorRect.insetBy(dx: -2, dy: -4)
+                    Color.clear
+                        .frame(width: max(8, hitFrame.width), height: max(12, hitFrame.height))
+                        .position(x: anchorRect.midX, y: anchorRect.midY)
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier("marginNote.underline.\(item.note.id.uuidString)")
+                        .accessibilityLabel("展开页边批注")
+                        .accessibilityValue(activeID == item.note.id ? "已展开" : "已折叠")
+                }
+            }
+
+            // 3. UIKit 精准轻点命中层（阅读模式 / 非手指绘图画笔模式启用；Pencil 与空白区域 100% 透传）
+            if isTapEnabled, !notes.isEmpty {
+                AIMarginPageUnderlineTapSurface(
+                    isTapEnabled: isTapEnabled,
+                    notes: notes,
+                    pdfPage: pdfPage,
+                    pageSize: pageSize,
+                    extraRotation: extraRotation,
+                    viewportZoom: renderingZoom,
+                    onTapNote: onTapNote
+                )
+                .frame(width: pageSize.width, height: pageSize.height)
+            }
+        }
+        .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
+    }
+
+    private func drawUnderlineAnnotation(
+        rects: [CGRect],
+        accent: Color,
+        isActive: Bool,
+        lineWidth: CGFloat,
+        pageSize: CGSize,
+        in context: inout GraphicsContext
+    ) {
+        let strokeStyle = StrokeStyle(
+            lineWidth: lineWidth,
+            lineCap: .round,
+            dash: [4, 3]
+        )
+        let underlineColor = accent.opacity(isActive ? 0.90 : 0.65)
+        let fillColor = accent.opacity(0.14)
+
+        for raw in rects where raw.width > 1 && raw.height > 1 {
+            if isActive {
+                let bgRect = raw.insetBy(dx: -1.5, dy: -1)
+                let bgPath = Path(roundedRect: bgRect, cornerRadius: 3, style: .continuous)
+                context.fill(bgPath, with: .color(fillColor))
+            }
+
+            let y = min(max(0.5, raw.maxY + 1), max(0.5, pageSize.height - 0.5))
+            var line = Path()
+            line.move(to: CGPoint(x: raw.minX, y: y))
+            line.addLine(to: CGPoint(x: raw.maxX, y: y))
+            context.stroke(line, with: .color(underlineColor), style: strokeStyle)
+        }
+    }
+}
+
+private struct AIMarginPageUnderlineTapSurface: UIViewRepresentable {
+    let isTapEnabled: Bool
+    let notes: [AIMarginNote]
+    let pdfPage: PDFPage?
+    let pageSize: CGSize
+    let extraRotation: Int
+    let viewportZoom: CGFloat
+    let onTapNote: (AIMarginNote) -> Void
+
+    func makeUIView(context: Context) -> AIMarginPageUnderlineTapView {
+        let view = AIMarginPageUnderlineTapView()
+        update(view)
+        return view
+    }
+
+    func updateUIView(_ uiView: AIMarginPageUnderlineTapView, context: Context) {
+        update(uiView)
+    }
+
+    private func update(_ view: AIMarginPageUnderlineTapView) {
+        view.isTapEnabled = isTapEnabled
+        view.notes = notes
+        view.pdfPage = pdfPage
+        view.pageSize = pageSize
+        view.extraRotation = extraRotation
+        view.viewportZoom = viewportZoom
+        view.onTapNote = onTapNote
+    }
+}
+
+private final class AIMarginPageUnderlineTapView: UIView {
+    var isTapEnabled = true
+    var notes: [AIMarginNote] = []
+    weak var pdfPage: PDFPage?
+    var pageSize: CGSize = .zero
+    var extraRotation: Int = 0
+    var viewportZoom: CGFloat = 1
+    var onTapNote: ((AIMarginNote) -> Void)?
+
+    private static let tapTouchTypes: [NSNumber] = [
+        NSNumber(value: UITouch.TouchType.direct.rawValue),
+        NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)
+    ]
+
+    private lazy var tapRecognizer: UITapGestureRecognizer = {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        recognizer.allowedTouchTypes = Self.tapTouchTypes
+        recognizer.cancelsTouchesInView = false
+        return recognizer
+    }()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = true
+        isAccessibilityElement = false
+        addGestureRecognizer(tapRecognizer)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isTapEnabled, !notes.isEmpty, isUserInteractionEnabled, !isHidden, alpha > 0.01,
+              self.point(inside: point, with: event) else {
+            return nil
+        }
+        // Apple Pencil 100% 透传给下层 DrawingCanvas，绝不拦截落笔书写。
+        if let touch = event?.allTouches?.first {
+            switch touch.type {
+            case .direct, .indirectPointer:
+                break
+            default:
+                return nil
+            }
+        }
+        // 仅在命中蓝色虚线批注热区时参与响应，空白区域一律返回 nil，不干扰滚动、缩放、翻页与内链。
+        guard AIMarginNoteLayoutEngine.hitTestMarginNote(
+            at: point,
+            notes: notes,
+            pdfPage: pdfPage,
+            pageSize: pageSize,
+            extraRotation: extraRotation,
+            viewportZoom: viewportZoom
+        ) != nil else {
+            return nil
+        }
+        return self
+    }
+
+    @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        guard gesture.state == .ended, isTapEnabled else { return }
+        let point = gesture.location(in: self)
+        if let hit = AIMarginNoteLayoutEngine.hitTestMarginNote(
+            at: point,
+            notes: notes,
+            pdfPage: pdfPage,
+            pageSize: pageSize,
+            extraRotation: extraRotation,
+            viewportZoom: viewportZoom
+        ) {
+            onTapNote?(hit)
+        }
+    }
+}
+
+// MARK: - 视口级页边 AI 解析展示层（仅展开态挂载）
 
 /// 视口级 Rime 风格纸外页边 AI 问答覆盖层：
-/// - 挂接在编辑器视口顶层（不被 `pageScroll.clipsToBounds` 裁切），让细点线与无框答案自由跨出白纸右侧边界；
-/// - 非交互底景画布（`.allowsHitTesting(false)`）负责原文淡蓝高亮与跨纸边水平细点线，完全不拦截书写、选字、缩放与翻页；
-/// - 横屏有纸外空间（`.externalMargin`）时直接以无框通透排版呈现答案，收起后在白纸外缘仅留轻巧微锚点；
+/// - 仅在有活跃 AI 回答（`activeLiveSession != nil`）或内联提问（`pendingAskQuote != nil`）时挂载；
+/// - 横屏有纸外空间（`.externalMargin`）时直接以无框通透排版呈现答案；
 /// - 竖屏 / 分屏 / 高缩放（`.bottomSheet`）时平滑滑出带顶部抓手条的轻透磨砂底卡，绝不硬盖正文正中间。
 struct AIMarginExternalOverlayView: View {
     let notes: [AIMarginNote]
@@ -18,7 +285,6 @@ struct AIMarginExternalOverlayView: View {
     var extraRotation: Int = 0
     var viewportZoom: CGFloat = 1
 
-    let onOpenSavedNote: (AIMarginNote) -> Void
     let onToggleSaveSession: (AIMarginLiveSession) -> Void
     let onUpdateNote: (AIMarginNote) -> Void
     let onDeleteNote: (UUID) -> Void
@@ -64,34 +330,8 @@ struct AIMarginExternalOverlayView: View {
             viewportZoom: viewportZoom
         )
         let lookup = notesByID
-        let activeNoteID = activeLiveSession?.savedNoteID ?? activeLiveSession?.id ?? expandedNoteID
 
         ZStack(alignment: .topLeading) {
-            // 1. 非交互底景画布：原文淡蓝高亮（裁切在白纸内）+ 跨纸边水平细点线（自由跨出纸边）
-            if !computed.layouts.isEmpty || computed.liveLayout != nil {
-                highlightAndConnectorCanvas(
-                    mode: computed.mode,
-                    layouts: computed.layouts,
-                    liveLayout: computed.liveLayout,
-                    activeNoteID: activeNoteID,
-                    notesByID: lookup
-                )
-                .allowsHitTesting(false)
-            }
-
-            // 2. 已保留批注收起后的纸外微锚点（正文 0 遮挡）
-            ForEach(computed.layouts) { layout in
-                if let note = lookup[layout.noteID], activeNoteID != note.id {
-                    edgeAnchorPill(
-                        note: note,
-                        layout: layout,
-                        mode: computed.mode
-                    )
-                    .zIndex(10)
-                }
-            }
-
-            // 3. 活跃纸外回答 / 内联提问（横屏纸外无框态 vs 竖屏/放大底部磨砂浮卡态）
             if let activeLiveSession, let liveLayout = computed.liveLayout {
                 let savedNote = activeLiveSession.savedNoteID.flatMap { lookup[$0] }
                 activeAnswerLayer(
@@ -113,173 +353,6 @@ struct AIMarginExternalOverlayView: View {
         .frame(width: viewportSize.width, height: viewportSize.height, alignment: .topLeading)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: activeLiveSession?.id)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: pendingAskQuote?.text)
-    }
-
-    // MARK: 底景画布（原文高亮 + 跨纸边水平细点线）
-
-    private func highlightAndConnectorCanvas(
-        mode: AIMarginPresentationMode,
-        layouts: [AIMarginExternalAnchorLayout],
-        liveLayout: AIMarginExternalAnchorLayout?,
-        activeNoteID: UUID?,
-        notesByID: [UUID: AIMarginNote]
-    ) -> some View {
-        let paperClip = paperFrameInViewport
-
-        return Canvas { context, _ in
-            // 1a. 纸面原文高亮：严格裁切在白纸边界内，绝不溢出纸外背景
-            if paperClip.width > 1, paperClip.height > 1 {
-                context.drawLayer { layer in
-                    layer.clip(to: Path(roundedRect: paperClip, cornerRadius: 6, style: .continuous))
-
-                    // 收起态已保留批注的极轻柔高亮提示
-                    for layout in layouts where layout.noteID != activeNoteID {
-                        let tint = notesByID[layout.noteID]?.tint ?? .indigo
-                        let base = tint.accentColor(for: .light)
-                        drawQuoteHighlight(
-                            rects: layout.highlightViewportRects,
-                            fill: base.opacity(0.08),
-                            underline: base.opacity(0.24),
-                            in: &layer
-                        )
-                    }
-
-                    // 当前活跃问答 / 展开批注的清晰淡蓝高亮 + 轻下划线
-                    if let liveLayout {
-                        let tint = activeNoteID.flatMap { notesByID[$0]?.tint } ?? .indigo
-                        let base = tint.accentColor(for: .light)
-                        drawQuoteHighlight(
-                            rects: liveLayout.highlightViewportRects,
-                            fill: base.opacity(0.16),
-                            underline: base.opacity(0.45),
-                            in: &layer
-                        )
-                    }
-                }
-            }
-
-            // 1b. 横屏纸外态：跨出白纸右边缘的水平细点线 + 柔和发光圆点
-            if case .externalMargin = mode, let liveLayout {
-                let start = liveLayout.anchorOriginInViewport
-                let end = liveLayout.connectorEndInViewport
-                let distance = hypot(end.x - start.x, end.y - start.y)
-                if distance > 4 {
-                    let tint = activeNoteID.flatMap { notesByID[$0]?.tint } ?? .indigo
-                    let dotColor = tint.accentColor(for: .dark)
-                    let lineColor = dotColor.opacity(0.58)
-
-                    var path = Path()
-                    path.move(to: start)
-                    path.addLine(to: end)
-                    context.stroke(
-                        path,
-                        with: .color(lineColor),
-                        style: StrokeStyle(
-                            lineWidth: 1.5,
-                            lineCap: .round,
-                            dash: [2, 4]
-                        )
-                    )
-
-                    // 末端发光小圆点 + 柔光晕圈
-                    let haloRadius: CGFloat = 6
-                    let halo = Path(ellipseIn: CGRect(
-                        x: end.x - haloRadius,
-                        y: end.y - haloRadius,
-                        width: haloRadius * 2,
-                        height: haloRadius * 2
-                    ))
-                    context.fill(halo, with: .color(dotColor.opacity(0.22)))
-
-                    let dotRadius: CGFloat = 3
-                    let dot = Path(ellipseIn: CGRect(
-                        x: end.x - dotRadius,
-                        y: end.y - dotRadius,
-                        width: dotRadius * 2,
-                        height: dotRadius * 2
-                    ))
-                    context.fill(dot, with: .color(dotColor))
-                }
-            }
-        }
-        .frame(width: viewportSize.width, height: viewportSize.height)
-    }
-
-    private func drawQuoteHighlight(
-        rects: [CGRect],
-        fill: Color,
-        underline: Color,
-        in context: inout GraphicsContext
-    ) {
-        for raw in rects where raw.width > 1 && raw.height > 1 {
-            let rect = raw.insetBy(dx: -1.5, dy: -1)
-            let corner = min(3.5, max(1.5, rect.height * 0.18))
-            let bg = Path(roundedRect: rect, cornerRadius: corner, style: .continuous)
-            context.fill(bg, with: .color(fill))
-
-            var line = Path()
-            let underlineY = rect.maxY - 0.5
-            line.move(to: CGPoint(x: rect.minX + 1, y: underlineY))
-            line.addLine(to: CGPoint(x: rect.maxX - 1, y: underlineY))
-            context.stroke(
-                line,
-                with: .color(underline),
-                style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
-            )
-        }
-    }
-
-    // MARK: 纸外极简微锚点胶囊
-
-    private func edgeAnchorPill(
-        note: AIMarginNote,
-        layout: AIMarginExternalAnchorLayout,
-        mode: AIMarginPresentationMode
-    ) -> some View {
-        let dotColor = note.tint.accentColor(for: .dark)
-        let preferredX = layout.edgeAnchorCenter.x + 8
-        let anchorX: CGFloat = {
-            if case .externalMargin = mode {
-                return min(preferredX, viewportSize.width - 28)
-            }
-            return min(preferredX, viewportSize.width - 28)
-        }()
-        let anchorY = min(max(24, layout.edgeAnchorCenter.y), max(24, viewportSize.height - 24))
-
-        return Button {
-            onOpenSavedNote(note)
-        } label: {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 7, height: 7)
-                    .shadow(color: dotColor.opacity(0.5), radius: 2.5)
-                Image(systemName: "sparkles")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.95, green: 0.96, blue: 0.98))
-            }
-            .padding(.horizontal, 9.5)
-            .padding(.vertical, 6)
-            .background {
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        Capsule()
-                            .fill(Color(red: 0.12, green: 0.14, blue: 0.18).opacity(0.76))
-                    )
-            }
-            .overlay {
-                Capsule()
-                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.24), radius: 8, x: 0, y: 3)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(MarginEdgeAnchorButtonStyle())
-        .position(x: anchorX, y: anchorY)
-        .accessibilityIdentifier("marginNote.pill.\(note.id.uuidString)")
-        .accessibilityLabel("展开页边批注")
-        .accessibilityValue("已折叠")
     }
 
     // MARK: 活跃回答层（纸外无框 vs 底部磨砂浮卡）
@@ -412,13 +485,5 @@ struct AIMarginExternalOverlayView: View {
         }
         .frame(width: viewportSize.width, height: viewportSize.height)
         .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-}
-
-private struct MarginEdgeAnchorButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.spring(response: 0.18, dampingFraction: 0.74), value: configuration.isPressed)
     }
 }

@@ -3164,56 +3164,62 @@ private struct AIMathBlockCardView: View {
                 AIMathSequenceView(nodes: lineNodes, fontSize: baseFontSize)
             }
         }
-        .padding(.vertical, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 14)
 
-        ZStack(alignment: .topTrailing) {
+        let copyButton = Button {
+            UIPasteboard.general.string = latex
+            withAnimation(.easeInOut(duration: 0.16)) {
+                didCopy = true
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.6))
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    didCopy = false
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 10, weight: .semibold))
+                if didCopy {
+                    Text("已复制")
+                        .font(.caption2.weight(.semibold))
+                }
+            }
+            .foregroundStyle(didCopy ? Color.green : Color.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(
+                Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.55 : 0.85),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(didCopy ? "已复制 LaTeX 公式" : "复制 LaTeX 公式")
+
+        VStack(spacing: 0) {
+            HStack {
+                Spacer(minLength: 0)
+                copyButton
+            }
+            .padding(.top, 6)
+            .padding(.trailing, 8)
+
             ViewThatFits(in: .horizontal) {
                 mathStack
-                    .padding(.horizontal, 36)
+                    .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity, alignment: .center)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     mathStack
-                        .padding(.leading, 16)
-                        .padding(.trailing, 44)
+                        .padding(.horizontal, 16)
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity)
-
-            Button {
-                UIPasteboard.general.string = latex
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    didCopy = true
-                }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1.6))
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        didCopy = false
-                    }
-                }
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 10, weight: .semibold))
-                    if didCopy {
-                        Text("已复制")
-                            .font(.caption2.weight(.semibold))
-                    }
-                }
-                .foregroundStyle(didCopy ? Color.green : Color.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(
-                    Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.55 : 0.85),
-                    in: Capsule()
-                )
-                .overlay {
-                    Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(8)
-            .accessibilityLabel(didCopy ? "已复制 LaTeX 公式" : "复制 LaTeX 公式")
         }
         .frame(minWidth: 0, maxWidth: .infinity)
         .background(

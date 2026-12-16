@@ -1,8 +1,9 @@
 import UIKit
 import XCTest
 
-/// #181 Rime 风格纸外页边 AI 问答端到端 UI 验收：
-/// 覆盖划词就地解释（不强弹侧栏）-> 纸外无框流式公式回答 -> 保留批注 -> 收起纸外微锚点 -> 展开/编辑 -> 继续追问 -> 重启持久化 -> 删除。
+/// #182 纸面同坐标系蓝色虚线下划线与轻点展开 AI 解析端到端 UI 验收：
+/// 覆盖划词就地解释（不强弹侧栏）-> 纸外无框流式公式回答 -> 保留批注 -> 收起后仅留蓝色虚线下划线（无纸外胶囊）
+/// -> A| 模式下轻点虚线展开/再点收起 -> 行内编辑 -> 继续追问 -> 重启持久化后画笔/阅读模式轻点虚线展开 -> 删除。
 final class AIMarginNoteUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -54,8 +55,16 @@ final class AIMarginNoteUITests: XCTestCase {
         return app.buttons["pdfText.explain"].waitForExistence(timeout: 2)
     }
 
-    private func firstMarginNotePill(in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'marginNote.pill.'")).firstMatch
+    private func firstMarginNoteUnderline(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'marginNote.underline.'"))
+            .firstMatch
+    }
+
+    private func firstLegacyMarginPill(in app: XCUIApplication) -> XCUIElement {
+        app.buttons
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'marginNote.pill.'"))
+            .firstMatch
     }
 
     private func captureIfRequested(_ name: String) {
@@ -100,22 +109,29 @@ final class AIMarginNoteUITests: XCTestCase {
         XCTAssertTrue(saveToggle.waitForExistence(timeout: 6), "纸外回答底部应显示「保留批注」动作")
         saveToggle.tap()
         Thread.sleep(forTimeInterval: 0.6)
-        captureIfRequested("rime_external_margin_answer_landscape")
+        captureIfRequested("underline_expanded_landscape")
 
-        // 3. 关闭收起 -> 卡片消失，白纸外缘出现轻巧微锚点
+        // 3. 关闭收起 -> 卡片消失，纸外微锚点已移除，仅在原文下方保留蓝色虚线下划线
         let collapseButton = app.buttons["marginNote.collapse"].firstMatch
         XCTAssertTrue(collapseButton.waitForExistence(timeout: 4))
         collapseButton.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 4), "点击关闭后纸外回答应收起")
+        XCTAssertFalse(firstLegacyMarginPill(in: app).exists, "收起后不应再显示纸外悬浮微锚点胶囊")
 
-        let pill = firstMarginNotePill(in: app)
-        XCTAssertTrue(pill.waitForExistence(timeout: 5), "收起后白纸右边缘外侧应保留微锚点胶囊")
-        Thread.sleep(forTimeInterval: 0.4)
-        captureIfRequested("rime_external_margin_collapsed_anchor_landscape")
+        let underline = firstMarginNoteUnderline(in: app)
+        XCTAssertTrue(underline.waitForExistence(timeout: 5), "收起后原文下方应保留同坐标系蓝色虚线下划线")
+        Thread.sleep(forTimeInterval: 0.5)
+        captureIfRequested("underline_collapsed_landscape")
 
-        // 4. 点击微锚点重新展开
-        pill.tap()
-        XCTAssertTrue(card.waitForExistence(timeout: 5), "点击纸外微锚点应平滑重新展开批注")
+        // 4. 在 A| 模式下轻点蓝色虚线重新展开，再点收起，再点展开
+        underline.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "A| 模式下轻点蓝色虚线下划线应平滑重新展开批注")
+
+        underline.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 4), "再次轻点已展开批注的蓝色虚线应收起解析")
+
+        underline.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "再次轻点蓝色虚线应重新展开批注")
 
         // 5. 行内编辑并保存
         let editButton = app.buttons["marginNote.edit"].firstMatch
@@ -142,24 +158,30 @@ final class AIMarginNoteUITests: XCTestCase {
         // 等待防抖写盘落盘
         Thread.sleep(forTimeInterval: 1.5)
 
-        // 7. 重启应用（不重置书架）验证持久化
+        // 7. 重启应用（不重置书架）进入阅读模式，验证持久化与非 A| 模式（AIMarginPageUnderlineTapView）轻点虚线展开
         app.terminate()
         app = launch(["-mockAIService", "-seedMockAIKey"], orientation: .landscapeLeft)
         _ = openSeededPDF(pageCount: 3, in: app)
         Thread.sleep(forTimeInterval: 0.6)
 
-        let persistedPill = firstMarginNotePill(in: app)
-        XCTAssertTrue(persistedPill.waitForExistence(timeout: 8), "重开笔记后已保留的纸外微锚点应完整保留")
-        persistedPill.tap()
+        let readOnlyButton = app.buttons["editor.readOnlyToggle"]
+        XCTAssertTrue(readOnlyButton.waitForExistence(timeout: 5), "应找到阅读模式切换按钮")
+        readOnlyButton.tap()
+        Thread.sleep(forTimeInterval: 0.3)
+
+        let persistedUnderline = firstMarginNoteUnderline(in: app)
+        XCTAssertTrue(persistedUnderline.waitForExistence(timeout: 8), "重开笔记后已保留的蓝色虚线下划线应完整保留")
+        XCTAssertFalse(firstLegacyMarginPill(in: app).exists, "重开后不应出现旧纸外胶囊")
+        persistedUnderline.tap()
 
         let persistedCard = app.descendants(matching: .any)["marginNote.card"].firstMatch
-        XCTAssertTrue(persistedCard.waitForExistence(timeout: 5), "重开后点击微锚点应能正常展开纸外批注")
+        XCTAssertTrue(persistedCard.waitForExistence(timeout: 5), "重开后在阅读模式下轻点蓝色虚线应能正常展开纸外批注")
 
         // 8. 删除页边批注
         let deleteButton = app.buttons["marginNote.delete"].firstMatch
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 4))
         deleteButton.tap()
         XCTAssertTrue(persistedCard.waitForNonExistence(timeout: 4), "删除后纸外回答应消失")
-        XCTAssertTrue(persistedPill.waitForNonExistence(timeout: 4), "删除后微锚点应消失")
+        XCTAssertTrue(persistedUnderline.waitForNonExistence(timeout: 4), "删除后蓝色虚线下划线应消失")
     }
 }

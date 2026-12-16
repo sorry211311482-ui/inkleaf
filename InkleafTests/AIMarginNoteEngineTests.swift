@@ -581,6 +581,149 @@ final class AIMarginNoteEngineTests: XCTestCase {
         XCTAssertFalse(callbacks.isMessagePinnedAsMarginNote(request.assistantMessageID))
         callbacks.onFocusMarginNoteInEditor(request.assistantMessageID)
     }
+
+    @MainActor
+    func testProjectPageHighlightsMatchesPDFSelectionAcrossRotationsAndFallback() async throws {
+        for scan in [false, true] {
+            let url = try PDFOCRFixture.withFile(PDFOCRFixture.rotatedData(isScan: scan))
+            defer { try? FileManager.default.removeItem(at: url) }
+            let document = try XCTUnwrap(PDFDocument(url: url))
+            let page = try XCTUnwrap(document.page(at: 0))
+            let text = try await PDFPageOCRService().resolveDocument(for: url, pageIndex: 0)
+            let token = try XCTUnwrap(text.tokens.first { $0.text.localizedCaseInsensitiveContains("Quartz") })
+            let codableRects = [AIMarginCodableRect(token.pdfRect)]
+
+            for rotation in [0, 90, 180, 270] {
+                let size = rotation % 180 == 0 ? CGSize(width: 1060, height: 732) : CGSize(width: 732, height: 1060)
+                let expected = PDFTextSelectionView.pdfRectToViewRect(
+                    token.pdfRect, page: page, pageSize: size, extraRotation: rotation
+                )
+                let projected = AIMarginNoteLayoutEngine.projectPageHighlights(
+                    linePDFRects: codableRects,
+                    fallback: nil,
+                    pdfPage: page,
+                    pageSize: size,
+                    extraRotation: rotation
+                )
+                let actual = try XCTUnwrap(projected.first)
+                XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.001)
+                XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.001)
+                XCTAssertEqual(actual.width, expected.width, accuracy: 0.001)
+                XCTAssertEqual(actual.height, expected.height, accuracy: 0.001)
+            }
+        }
+
+        // 无 PDFPage 时回退到归一化矩形；非法 pageSize 返回空数组。
+        let fallback = AIMarginCodableRect(CGRect(x: 0.1, y: 0.2, width: 0.4, height: 0.05))
+        let projectedFallback = AIMarginNoteLayoutEngine.projectPageHighlights(
+            linePDFRects: [],
+            fallback: fallback,
+            pdfPage: nil,
+            pageSize: CGSize(width: 500, height: 800),
+            extraRotation: 0
+        )
+        XCTAssertEqual(projectedFallback, [CGRect(x: 50, y: 160, width: 200, height: 40)])
+        XCTAssertTrue(AIMarginNoteLayoutEngine.projectPageHighlights(
+            linePDFRects: [],
+            fallback: fallback,
+            pdfPage: nil,
+            pageSize: .zero,
+            extraRotation: 0
+        ).isEmpty)
+    }
+
+    @MainActor
+    func testHitTestMarginNoteCoversUnderlinePrefersSpecificOverlapAndSupportsRotations() async throws {
+        // 1. 重叠批注：短句嵌套在长句内，点击重叠处优先命中面积更小的短句；点击虚线下划线处也能舒适命中。
+        let longNote = note(fallback: CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.04))
+        let shortNote = note(fallback: CGRect(x: 0.2, y: 0.2, width: 0.15, height: 0.04))
+        let size = CGSize(width: 600, height: 800)
+
+        for zoom: CGFloat in [0.5, 1.0, 2.0, 4.0] {
+            // 命中短句中心 -> shortNote
+            let insideShort = AIMarginNoteLayoutEngine.hitTestMarginNote(
+                at: CGPoint(x: 165, y: 176),
+                notes: [longNote, shortNote],
+                pdfPage: nil,
+                pageSize: size,
+                extraRotation: 0,
+                viewportZoom: zoom
+            )
+            XCTAssertEqual(insideShort?.id, shortNote.id)
+
+            // 命中短句虚线下划线正下方 (maxY + 2 = 194) -> shortNote
+            let onUnderline = AIMarginNoteLayoutEngine.hitTestMarginNote(
+                at: CGPoint(x: 165, y: 194),
+                notes: [longNote, shortNote],
+                pdfPage: nil,
+                pageSize: size,
+                extraRotation: 0,
+                viewportZoom: zoom
+            )
+            XCTAssertEqual(onUnderline?.id, shortNote.id)
+
+            // 命中长句非重叠右半段 -> longNote
+            let insideLongOnly = AIMarginNoteLayoutEngine.hitTestMarginNote(
+                at: CGPoint(x: 350, y: 176),
+                notes: [longNote, shortNote],
+                pdfPage: nil,
+                pageSize: size,
+                extraRotation: 0,
+                viewportZoom: zoom
+            )
+            XCTAssertEqual(insideLongOnly?.id, longNote.id)
+
+            // 空白处 -> nil
+            let blank = AIMarginNoteLayoutEngine.hitTestMarginNote(
+                at: CGPoint(x: 300, y: 500),
+                notes: [longNote, shortNote],
+                pdfPage: nil,
+                pageSize: size,
+                extraRotation: 0,
+                viewportZoom: zoom
+            )
+            XCTAssertNil(blank)
+        }
+
+        // 2. 四向旋转 PDF 页面命中测试：在每种旋转下用投影矩形中心与虚线位置都能精确命中。
+        let url = try PDFOCRFixture.withFile(PDFOCRFixture.rotatedData(isScan: false))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let document = try XCTUnwrap(PDFDocument(url: url))
+        let page = try XCTUnwrap(document.page(at: 0))
+        let text = try await PDFPageOCRService().resolveDocument(for: url, pageIndex: 0)
+        let token = try XCTUnwrap(text.tokens.first { $0.text.localizedCaseInsensitiveContains("Quartz") })
+        let pdfNote = note(lines: [token.pdfRect], source: .native)
+
+        for rotation in [0, 90, 180, 270] {
+            let pageSize = rotation % 180 == 0 ? CGSize(width: 1060, height: 732) : CGSize(width: 732, height: 1060)
+            let projected = try XCTUnwrap(AIMarginNoteLayoutEngine.projectPageHighlights(
+                linePDFRects: pdfNote.linePDFRects,
+                fallback: nil,
+                pdfPage: page,
+                pageSize: pageSize,
+                extraRotation: rotation
+            ).first)
+            let hitCenter = AIMarginNoteLayoutEngine.hitTestMarginNote(
+                at: CGPoint(x: projected.midX, y: projected.midY),
+                notes: [pdfNote],
+                pdfPage: page,
+                pageSize: pageSize,
+                extraRotation: rotation,
+                viewportZoom: 1.5
+            )
+            XCTAssertEqual(hitCenter?.id, pdfNote.id)
+
+            let hitUnderline = AIMarginNoteLayoutEngine.hitTestMarginNote(
+                at: CGPoint(x: projected.midX, y: projected.maxY + 2),
+                notes: [pdfNote],
+                pdfPage: page,
+                pageSize: pageSize,
+                extraRotation: rotation,
+                viewportZoom: 1.5
+            )
+            XCTAssertEqual(hitUnderline?.id, pdfNote.id)
+        }
+    }
 }
 
 private final class MarginReplyProtocol: URLProtocol, @unchecked Sendable {

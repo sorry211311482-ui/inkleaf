@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "codeBaselineCommit": "2f97d9b4de6932c3effa96b544569f3353be9010",
-  "codeBaselineShort": "2f97d9b",
+  "codeBaselineCommit": "70fce34cd7cc8160f5a47338ddfc3889246f5745",
+  "codeBaselineShort": "70fce34",
   "branch": "sorry211311482-ui/指挥分支",
   "indexedPaths": [
     "Inkleaf",
@@ -11,9 +11,9 @@
   ],
   "stats": {
     "sourceFiles": 104,
-    "sourceLines": 47532,
+    "sourceLines": 47763,
     "unitTestFiles": 39,
-    "unitTestMethods": 420,
+    "unitTestMethods": 422,
     "uiTestFiles": 27,
     "uiTestMethods": 147
   },
@@ -46,19 +46,19 @@
             },
             {
               "label": "PDFTextSelectionGestureView",
-              "line": 1170
+              "line": 1182
             },
             {
               "label": "hitTest(_:with:)",
-              "line": 1285
+              "line": 1297
             },
             {
               "label": "detachSecondaryRecognizers",
-              "line": 1341
+              "line": 1353
             },
             {
               "label": "PDFTextSelectionDragRecognizer",
-              "line": 1364
+              "line": 1376
             }
           ]
         },
@@ -71,11 +71,11 @@
             },
             {
               "label": "pdfTextSelectionLayer",
-              "line": 2516
+              "line": 2574
             },
             {
               "label": "pdfPassiveTextSelectionEnabled",
-              "line": 2555
+              "line": 2627
             },
             {
               "label": "handlePDFTextAIAction",
@@ -207,11 +207,11 @@
           "symbols": [
             {
               "label": "horizontalPageWidth",
-              "line": 2189
+              "line": 2175
             },
             {
               "label": "prefetchNeighborPDFPages",
-              "line": 2093
+              "line": 2079
             }
           ]
         },
@@ -756,7 +756,7 @@
       },
       {
         "file": "Inkleaf/AI/AIMarginNoteLayoutEngine.swift",
-        "lines": 284,
+        "lines": 360,
         "types": [
           {
             "kind": "enum",
@@ -767,18 +767,23 @@
       },
       {
         "file": "Inkleaf/AI/AIMarginNotesOverlayView.swift",
-        "lines": 424,
+        "lines": 489,
         "types": [
           {
             "kind": "struct",
+            "name": "AIMarginPageUnderlineOverlayView",
+            "line": 13
+          },
+          {
+            "kind": "struct",
             "name": "AIMarginExternalOverlayView",
-            "line": 9
+            "line": 276
           }
         ]
       },
       {
         "file": "Inkleaf/AI/AIMarkdownMathView.swift",
-        "lines": 3506,
+        "lines": 3512,
         "types": [
           {
             "kind": "enum",
@@ -843,7 +848,7 @@
           {
             "kind": "enum",
             "name": "Kind",
-            "line": 3412
+            "line": 3418
           }
         ]
       },
@@ -1389,7 +1394,7 @@
       },
       {
         "file": "Inkleaf/Editor/EditorView.swift",
-        "lines": 3671,
+        "lines": 3743,
         "types": [
           {
             "kind": "struct",
@@ -1414,27 +1419,27 @@
           {
             "kind": "struct",
             "name": "ToolBar",
-            "line": 3169
+            "line": 3241
           },
           {
             "kind": "struct",
             "name": "ColorPalette",
-            "line": 3524
+            "line": 3596
           },
           {
             "kind": "struct",
             "name": "NewPageSheet",
-            "line": 3584
+            "line": 3656
           },
           {
             "kind": "enum",
             "name": "NewPagePosition",
-            "line": 3594
+            "line": 3666
           },
           {
             "kind": "struct",
             "name": "WritingSettingsSheet",
-            "line": 3611
+            "line": 3683
           }
         ]
       },
@@ -2578,7 +2583,7 @@
       },
       {
         "file": "Inkleaf/PDF/PDFTextSelectionView.swift",
-        "lines": 1512,
+        "lines": 1524,
         "types": [
           {
             "kind": "enum",
@@ -2628,7 +2633,7 @@
           {
             "kind": "enum",
             "name": "Mode",
-            "line": 1365
+            "line": 1377
           }
         ]
       },
@@ -3215,6 +3220,14 @@
         {
           "name": "testLegacyQuoteAndCallbackDefaultsRemainCompatible",
           "line": 565
+        },
+        {
+          "name": "testProjectPageHighlightsMatchesPDFSelectionAcrossRotationsAndFallback",
+          "line": 586
+        },
+        {
+          "name": "testHitTestMarginNoteCoversUnderlinePrefersSpecificOverlapAndSupportsRotations",
+          "line": 636
         }
       ]
     },
@@ -4892,7 +4905,7 @@
       "methods": [
         {
           "name": "testPinMarginNoteCollapseExpandEditLocatePersistAndDelete",
-          "line": 70
+          "line": 79
         }
       ]
     },
