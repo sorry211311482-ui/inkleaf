@@ -138,6 +138,8 @@ struct EditorView: View {
     @State private var aiResizeStartWidth: CGFloat? = nil
     @State private var aiToastMessage: String? = nil
     @State private var aiToastTask: Task<Void, Never>? = nil
+    @State private var expandedMarginNoteID: UUID? = nil
+    @State private var marginNoteExclusionRects: [UUID: [CGRect]] = [:]
 
     private struct ImageInsertionTarget {
         let pageID: UUID
@@ -1365,8 +1367,96 @@ struct EditorView: View {
                     return
                 }
                 withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
+            },
+            onPinMarginNote: { request in
+                pinAIMarginNote(request)
+            },
+            isMessagePinnedAsMarginNote: { messageID in
+                model.findMarginNote(byAssistantMessageID: messageID) != nil
+            },
+            onFocusMarginNoteInEditor: { messageID in
+                focusMarginNoteInEditor(assistantMessageID: messageID)
             }
         )
+    }
+
+    @MainActor
+    private func pinAIMarginNote(_ request: AIMarginNotePinRequest) -> Bool {
+        if let existing = model.findMarginNote(byAssistantMessageID: request.assistantMessageID) {
+            if currentPageID != existing.pageID {
+                withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = existing.pageID }
+            }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                expandedMarginNoteID = existing.note.id
+            }
+            return true
+        }
+
+        let targetPageID: UUID?
+        if let anchorPageID = request.anchor?.pageID, model.index(of: anchorPageID) != nil {
+            targetPageID = anchorPageID
+        } else {
+            targetPageID = currentPageID
+        }
+        guard let pageID = targetPageID, let pageIndex = model.index(of: pageID) else {
+            showAIToast("无法固定页边批注")
+            return false
+        }
+
+        let existingCount = model.document.pages[pageIndex].aiMarginNotes.count
+        let tint = AIMarginNoteTint.allCases[existingCount % AIMarginNoteTint.allCases.count]
+        let lineRects = request.anchor?.linePDFRects ?? []
+        let fallbackRect: AIMarginCodableRect?
+        if let explicitFallback = request.anchor?.normalizedFallbackRect {
+            fallbackRect = explicitFallback
+        } else if lineRects.isEmpty {
+            let yOffset = min(0.75, 0.14 + Double(existingCount % 6) * 0.11)
+            fallbackRect = AIMarginCodableRect(CGRect(x: 0.72, y: yOffset, width: 0.22, height: 0.06))
+        } else {
+            fallbackRect = nil
+        }
+
+        let now = Date()
+        let note = AIMarginNote(
+            id: UUID(),
+            quotedText: request.quotedText,
+            contentMarkdown: request.contentMarkdown,
+            linePDFRects: lineRects,
+            textSource: request.anchor?.textSource,
+            normalizedFallbackRect: fallbackRect,
+            preferredSide: .trailing,
+            tint: tint,
+            isCollapsed: true,
+            conversationID: request.conversationID,
+            assistantMessageID: request.assistantMessageID,
+            modelName: request.modelName,
+            createdAt: now,
+            modifiedAt: now
+        )
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.addMarginNote(note, to: pageID, undoManager: canvas?.undoManager)
+        if currentPageID != pageID {
+            withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
+        }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            expandedMarginNoteID = note.id
+        }
+        showAIToast("已固定为页边批注")
+        return true
+    }
+
+    @MainActor
+    private func focusMarginNoteInEditor(assistantMessageID: UUID) {
+        guard let match = model.findMarginNote(byAssistantMessageID: assistantMessageID) else {
+            showAIToast("未找到对应页边批注")
+            return
+        }
+        if currentPageID != match.pageID {
+            withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = match.pageID }
+        }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            expandedMarginNoteID = match.note.id
+        }
     }
 
     @MainActor
@@ -1446,6 +1536,39 @@ struct EditorView: View {
             notebookName: notebook.name,
             pageNumber: pageNumber,
             sourceKind: .pdfSelection
+        )
+        AIModuleHooks.dispatchQuickAction(
+            model.notebookID,
+            notebook.name,
+            model.loadFailed,
+            action,
+            quote,
+            nil
+        )
+    }
+
+    @MainActor
+    private func handlePDFTextAIActionWithPayload(
+        _ action: AIQuickAction,
+        _ payload: PDFTextSelectionPayload,
+        on page: Page
+    ) {
+        let pageNumber = (model.index(of: page.id) ?? 0) + 1
+        openAISidebar()
+        let anchor = AIQuotedSelectionAnchor(
+            pageID: page.id,
+            pdfAssetID: page.pdfSource?.assetID,
+            pdfPageIndex: page.pdfSource?.pageIndex,
+            linePDFRects: payload.linePDFRects.map(AIMarginCodableRect.init),
+            textSource: payload.source,
+            normalizedFallbackRect: nil
+        )
+        let quote = AIQuoteContext(
+            text: payload.text,
+            notebookName: notebook.name,
+            pageNumber: pageNumber,
+            sourceKind: .pdfSelection,
+            anchor: anchor
         )
         AIModuleHooks.dispatchQuickAction(
             model.notebookID,
@@ -1986,6 +2109,9 @@ struct EditorView: View {
             pdfTextSelectionLayer(on: page, isActive: isActive, pageSize: pageSize,
                                   renderingZoom: renderingZoom, pdfLinks: pdfLinks)
 
+            aiMarginNotesLayer(on: page, isActive: isActive, pageSize: pageSize,
+                               renderingZoom: renderingZoom)
+
             if let findHighlight, findHighlight.kind == .precise,
                findHighlight.pageID == page.id,
                findHighlight.rect.width > 0.5, findHighlight.rect.height > 0.5 {
@@ -2058,6 +2184,8 @@ struct EditorView: View {
             let document = activePDFText?.cacheKey == key ? activePDFText
                 : PDFPageOCRService.shared.cachedDocument(for: url, pageIndex: source.pageIndex)
             let direct = tools.mode == .pdfText
+            let noteExclusionRects = marginNoteExclusionRects[page.id] ?? []
+            let exclusionRects = direct ? noteExclusionRects : (pdfLinks.map(\.rect) + noteExclusionRects)
             if direct || pdfPassiveTextSelectionEnabled(on: page) {
                 PDFTextSelectionView(
                     page: pdfPage,
@@ -2066,15 +2194,68 @@ struct EditorView: View {
                     interactionMode: direct ? .directDrag : .longPressToSelect,
                     viewportZoom: renderingZoom,
                     visibleRegion: visibleRegion,
-                    interactiveExclusionRects: direct ? [] : pdfLinks.map(\.rect),
+                    interactiveExclusionRects: exclusionRects,
                     onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
                     onAIAction: handlePDFTextAIAction,
+                    onAIActionWithPayload: { action, payload in
+                        handlePDFTextAIActionWithPayload(action, payload, on: page)
+                    },
                     pageTextDocument: document,
                     selectionEngine: DefaultPDFUnifiedSelectionEngine()
                 )
                 .id(key)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             }
+        }
+    }
+
+    /// AI 页边锚点批注覆盖层（含折叠胶囊、展开浮卡、原文高亮与虚线连线）。
+    @ViewBuilder
+    private func aiMarginNotesLayer(on page: Page, isActive: Bool, pageSize: CGSize,
+                                    renderingZoom: CGFloat) -> some View {
+        if isActive, !page.aiMarginNotes.isEmpty {
+            let pdfPage = page.pdfSource.flatMap { source in
+                PDFDocumentCache.shared.page(
+                    at: model.pdfURL(assetID: source.assetID),
+                    index: source.pageIndex
+                )
+            }
+            AIMarginNotesOverlayView(
+                notes: page.aiMarginNotes,
+                expandedNoteID: expandedMarginNoteID,
+                pdfPage: pdfPage,
+                pageSize: pageSize,
+                extraRotation: page.rotationDegrees,
+                viewportZoom: renderingZoom,
+                visibleRegion: canvasViewport.visibleRegion(for: page.id),
+                onToggleExpand: { id in
+                    expandedMarginNoteID = id
+                },
+                onUpdateNote: { updated in
+                    let canvas = canvasViewport.canvas(for: page.id)
+                    model.updateMarginNote(updated, on: page.id, undoManager: canvas?.undoManager)
+                },
+                onDeleteNote: { id in
+                    let canvas = canvasViewport.canvas(for: page.id)
+                    model.removeMarginNote(id, on: page.id, undoManager: canvas?.undoManager)
+                },
+                onLocateInSidebar: { conversationID, messageID in
+                    openAISidebar()
+                    AIModuleHooks.focusMessage(
+                        model.notebookID,
+                        notebook.name,
+                        model.loadFailed,
+                        conversationID,
+                        messageID
+                    )
+                },
+                onInteractiveRectsChanged: { rects in
+                    if marginNoteExclusionRects[page.id] != rects {
+                        marginNoteExclusionRects[page.id] = rects
+                    }
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 6))
         }
     }
 

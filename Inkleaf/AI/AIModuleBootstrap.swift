@@ -34,6 +34,15 @@ enum AIModuleBootstrap {
             )
             controller.triggerQuickAction(action, quote: quote, pageContext: pageContext)
         }
+
+        AIModuleHooks.focusMessage = { notebookID, notebookName, isDocumentReadOnly, conversationID, messageID in
+            controller.loadNotebook(
+                id: notebookID,
+                name: notebookName,
+                isReadOnlyDocument: isDocumentReadOnly
+            )
+            controller.focusMessage(conversationID: conversationID, messageID: messageID)
+        }
     }
 
     @MainActor

@@ -763,4 +763,12 @@ enum AIModuleHooks {
         _ quote: AIQuoteContext?,
         _ pageContext: AIPageContextSnapshot?
     ) -> Void = { _, _, _, _, _, _ in }
+
+    @MainActor static var focusMessage: (
+        _ notebookID: UUID,
+        _ notebookName: String,
+        _ isDocumentReadOnly: Bool,
+        _ conversationID: UUID?,
+        _ messageID: UUID
+    ) -> Void = { _, _, _, _, _ in }
 }

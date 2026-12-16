@@ -20,14 +20,19 @@ enum PDFSelectionHandleKind: Equatable {
 
 /// 悬浮操作条与起止手柄的纯布局计算，便于单元测试覆盖高倍率缩放与视口钳制。
 enum PDFSelectionOverlayLayout {
-    /// 操作条与可见视口边缘保持的安全距离。
-    static let actionBarMargin: CGFloat = 8
-    /// 操作条与选区之间的间距。
+    /// 操作条与可见视口/页面边缘保持的屏幕空间安全距离（确保柔和多层阴影不被裁切）。
+    static let actionBarMargin: CGFloat = 16
+    /// 操作条与手柄包络之间的最小屏幕空间间距。
     static let actionBarGap: CGFloat = 10
+    /// 选区与操作条之间的基础垂直安全距离（避让首尾手柄圆点与竖杆，约 20–24pt）。
+    static let handleClearance: CGFloat = 22
     static let handleDiameter: CGFloat = 12
     static let handleStemHeight: CGFloat = 22
     /// 手柄在屏幕上的最小可点击直径（页面坐标中会按 1/zoom 反算）。
     static let handleTouchDiameter: CGFloat = 44
+    /// 复制轻提示的屏幕空间参考尺寸与底部安全留白。
+    static let copiedToastSize = CGSize(width: 98, height: 34)
+    static let copiedToastBottomInset: CGFloat = 28
 
     /// 高倍率缩放时对悬浮 UI 反缩放，保证屏幕上始终是自然尺寸。
     static func actionBarScale(for zoom: CGFloat) -> CGFloat {
@@ -40,28 +45,76 @@ enum PDFSelectionOverlayLayout {
         return CGSize(width: barSize.width * scale, height: barSize.height * scale)
     }
 
-    /// 计算操作条中心点：优先放在选区正上方，顶部放不下时翻到正下方；
-    /// 选区跨越整个视口时退到可见区域中央，并始终钳制在 `visibleRegion` 内。
+    /// 规范化可见视口：存在有效 `visibleRegion` 时优先使用并与页面边界求交，否则回退整页。
+    private static func resolvedVisibleRegion(pageSize: CGSize, visibleRegion: CGRect?) -> CGRect {
+        let pageBounds = CGRect(origin: .zero, size: pageSize)
+        guard let visibleRegion, !visibleRegion.isNull, !visibleRegion.isEmpty,
+              visibleRegion.width > 0, visibleRegion.height > 0 else {
+            return pageBounds
+        }
+        let standardized = visibleRegion.standardized
+        let clipped = standardized.intersection(pageBounds)
+        if !clipped.isNull, !clipped.isEmpty, clipped.width > 0, clipped.height > 0 {
+            return clipped
+        }
+        return standardized
+    }
+
+    /// 起止手柄圆点与竖杆在页面坐标中的实际视觉包络（已按 `1/zoom` 反缩放）。
+    static func handleVisualEnvelope(for lineRects: [CGRect], zoom: CGFloat, extraRotation: Int = 0) -> CGRect? {
+        guard let centers = handleCenters(for: lineRects, extraRotation: extraRotation) else { return nil }
+        let scale = actionBarScale(for: zoom)
+        let rot = ((extraRotation % 360) + 360) % 360
+        let isSideways = rot == 90 || rot == 270
+        let visualWidth = (isSideways ? (handleDiameter + handleStemHeight) : (handleDiameter + 2)) * scale
+        let visualHeight = (isSideways ? (handleDiameter + 2) : (handleDiameter + handleStemHeight)) * scale
+        let startRect = CGRect(
+            x: centers.start.x - visualWidth / 2,
+            y: centers.start.y - visualHeight / 2,
+            width: visualWidth,
+            height: visualHeight
+        )
+        let endRect = CGRect(
+            x: centers.end.x - visualWidth / 2,
+            y: centers.end.y - visualHeight / 2,
+            width: visualWidth,
+            height: visualHeight
+        )
+        return startRect.union(endRect)
+    }
+
+    /// 计算操作条中心点：精确避让首尾手柄圆点与竖杆占位包络，优先放在选区上方安全距离外，
+    /// 顶部放不下时翻到下方安全距离外；选区跨满视口时退到可见区域中央，并始终钳制在
+    /// `visibleRegion` 内且留足阴影安全边距。
     static func actionBarPosition(selectionRect: CGRect, pageSize: CGSize,
                                   visibleRegion: CGRect?, zoom: CGFloat,
-                                  barSize: CGSize) -> CGPoint {
-        let fallback = CGRect(origin: .zero, size: pageSize)
-        let region: CGRect
-        if let visibleRegion, !visibleRegion.isNull, !visibleRegion.isEmpty,
-           visibleRegion.width > 0, visibleRegion.height > 0 {
-            region = visibleRegion.standardized
-        } else {
-            region = fallback
-        }
+                                  barSize: CGSize,
+                                  lineRects: [CGRect] = [],
+                                  extraRotation: Int = 0) -> CGPoint {
+        let region = resolvedVisibleRegion(pageSize: pageSize, visibleRegion: visibleRegion)
+        let scale = actionBarScale(for: zoom)
         let size = actionBarVisualSize(barSize: barSize, zoom: zoom)
+        let margin = actionBarMargin * scale
+        let verticalClearance = handleClearance * scale
+        let minHandleGap = actionBarGap * scale
+
         let selection = selectionRect.standardized
         let visibleSelection = selection.intersection(region)
         let anchor = visibleSelection.isNull || visibleSelection.isEmpty ? selection : visibleSelection
 
-        let topLimit = region.minY + actionBarMargin + size.height / 2
-        let bottomLimit = region.maxY - actionBarMargin - size.height / 2
-        let above = anchor.minY - actionBarGap - size.height / 2
-        let below = anchor.maxY + actionBarGap + size.height / 2
+        var topAvoidY = anchor.minY - verticalClearance
+        var bottomAvoidY = anchor.maxY + verticalClearance
+        if let envelope = handleVisualEnvelope(for: lineRects, zoom: zoom, extraRotation: extraRotation) {
+            let visibleEnvelope = envelope.intersection(region)
+            let handleBox = (visibleEnvelope.isNull || visibleEnvelope.isEmpty) ? envelope : visibleEnvelope
+            topAvoidY = min(topAvoidY, handleBox.minY - minHandleGap)
+            bottomAvoidY = max(bottomAvoidY, handleBox.maxY + minHandleGap)
+        }
+
+        let topLimit = region.minY + margin + size.height / 2
+        let bottomLimit = region.maxY - margin - size.height / 2
+        let above = topAvoidY - size.height / 2
+        let below = bottomAvoidY + size.height / 2
 
         var centerY: CGFloat
         if above >= topLimit {
@@ -77,8 +130,8 @@ enum PDFSelectionOverlayLayout {
             centerY = region.midY
         }
 
-        let leftLimit = region.minX + actionBarMargin + size.width / 2
-        let rightLimit = region.maxX - actionBarMargin - size.width / 2
+        let leftLimit = region.minX + margin + size.width / 2
+        let rightLimit = region.maxX - margin - size.width / 2
         let centerX = leftLimit <= rightLimit
             ? min(max(anchor.midX, leftLimit), rightLimit)
             : region.midX
@@ -88,13 +141,42 @@ enum PDFSelectionOverlayLayout {
     /// 操作条在页面坐标中的实际（已反缩放）矩形。
     static func actionBarVisualFrame(selectionRect: CGRect, pageSize: CGSize,
                                      visibleRegion: CGRect?, zoom: CGFloat,
-                                     barSize: CGSize) -> CGRect {
+                                     barSize: CGSize,
+                                     lineRects: [CGRect] = [],
+                                     extraRotation: Int = 0) -> CGRect {
         let center = actionBarPosition(selectionRect: selectionRect, pageSize: pageSize,
                                        visibleRegion: visibleRegion, zoom: zoom,
-                                       barSize: barSize)
+                                       barSize: barSize, lineRects: lineRects,
+                                       extraRotation: extraRotation)
         let size = actionBarVisualSize(barSize: barSize, zoom: zoom)
         return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
                       width: size.width, height: size.height)
+    }
+
+    /// 计算「已复制」轻提示的页面坐标中心点：锚定在当前 `visibleRegion` 底部居中，
+    /// 确保 2x–4x 高缩放查看页面上半部时轻提示依然清晰可见且不被边缘裁切。
+    static func copiedToastPosition(pageSize: CGSize, visibleRegion: CGRect?,
+                                    zoom: CGFloat,
+                                    toastSize: CGSize = copiedToastSize) -> CGPoint {
+        let region = resolvedVisibleRegion(pageSize: pageSize, visibleRegion: visibleRegion)
+        let scale = actionBarScale(for: zoom)
+        let size = actionBarVisualSize(barSize: toastSize, zoom: zoom)
+        let margin = actionBarMargin * scale
+        let bottomInset = copiedToastBottomInset * scale
+
+        let topLimit = region.minY + margin + size.height / 2
+        let bottomLimit = region.maxY - margin - size.height / 2
+        let desiredY = region.maxY - bottomInset - size.height / 2
+        let centerY = topLimit <= bottomLimit
+            ? min(max(desiredY, topLimit), bottomLimit)
+            : region.midY
+
+        let leftLimit = region.minX + margin + size.width / 2
+        let rightLimit = region.maxX - margin - size.width / 2
+        let centerX = leftLimit <= rightLimit
+            ? min(max(region.midX, leftLimit), rightLimit)
+            : region.midX
+        return CGPoint(x: centerX, y: centerY)
     }
 
     /// 首行左端与末行右端的手柄中心点（页面坐标）。
@@ -496,10 +578,13 @@ struct PDFTextSelectionView: View {
     var onSelectionActiveChanged: ((Bool) -> Void)? = nil
     /// 划词翻译 / 解释 / 问 AI 快捷动作；为 nil 时保持旧版仅复制行为。
     var onAIAction: ((AIQuickAction, String) -> Void)? = nil
+    /// 富选区回调：触发 AI 动作时在清除选区前回传 `linePDFRects` 与文本来源，供 #177/#178 绑定页边锚点。
+    var onAIActionWithPayload: ((AIQuickAction, PDFTextSelectionPayload) -> Void)? = nil
     /// 可选：已解析好的统一页面文本模型（原生 / OCR / 混合页）。
     var pageTextDocument: PDFPageTextDocument? = nil
     var selectionEngine: any PDFUnifiedSelectionEngine = DefaultPDFUnifiedSelectionEngine()
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var unifiedSelection: PDFUnifiedTextSelection?
     @State private var longPressWordSelection: PDFUnifiedTextSelection?
     @State private var draggingHandle: PDFSelectionHandleKind?
@@ -534,13 +619,22 @@ struct PDFTextSelectionView: View {
             .frame(width: pageSize.width, height: pageSize.height)
 
             ForEach(highlightRects.indices, id: \.self) { index in
-                let rect = highlightRects[index]
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.26))
+                let rect = paddedHighlightRect(highlightRects[index])
+                let cornerRadius = min(5, max(3, rect.height * 0.22))
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.accentColor.opacity(colorScheme == .dark ? 0.30 : 0.20))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(
+                                Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.14),
+                                lineWidth: 0.5
+                            )
+                    )
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
                     .allowsHitTesting(false)
             }
+            .animation(.easeOut(duration: 0.14), value: highlightRects)
 
             if let centers = selectionHandleCenters {
                 selectionHandle(centers.start, kind: .start)
@@ -550,19 +644,31 @@ struct PDFTextSelectionView: View {
             }
 
             if showingCopied {
-                Text("已复制")
+                let toastCenter = PDFSelectionOverlayLayout.copiedToastPosition(
+                    pageSize: pageSize,
+                    visibleRegion: visibleRegion,
+                    zoom: viewportZoom
+                )
+                Text("\(Image(systemName: "checkmark")) 已复制")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(.black.opacity(0.75), in: Capsule())
-                    .offset(x: max(8, pageSize.width / 2 - 34),
-                            y: max(8, pageSize.height - 74))
+                    .background(
+                        Capsule()
+                            .fill(Color.black.opacity(colorScheme == .dark ? 0.84 : 0.78))
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+                    )
+                    .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                    .scaleEffect(PDFSelectionOverlayLayout.actionBarScale(for: viewportZoom))
+                    .position(x: toastCenter.x, y: toastCenter.y)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
                     .accessibilityIdentifier("pdfText.copiedToast")
                     .accessibilityLabel("已复制")
                     // UI 测试无法跨进程读取剪贴板；这里由应用进程回读，供测试断言。
                     .accessibilityValue(UIPasteboard.general.string ?? "")
                     .allowsHitTesting(false)
+                    .zIndex(25)
             }
         }
         .coordinateSpace(name: Self.selectionSpace)
@@ -582,9 +688,14 @@ struct PDFTextSelectionView: View {
                     )
                     .scaleEffect(PDFSelectionOverlayLayout.actionBarScale(for: viewportZoom))
                     .position(x: center.x, y: center.y)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.92).combined(with: .opacity),
+                        removal: .scale(scale: 0.94).combined(with: .opacity)
+                    ))
                     .zIndex(20)
             }
         }
+        .animation(.spring(response: 0.26, dampingFraction: 0.82), value: actionBarCenter != nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pdfText.layer")
         .onChange(of: interactionMode) { _, _ in clearSelection() }
@@ -598,8 +709,12 @@ struct PDFTextSelectionView: View {
 
     // MARK: 操作条
 
+    private var hasAIActionHandler: Bool {
+        onAIActionWithPayload != nil || onAIAction != nil
+    }
+
     private var estimatedActionBarSize: CGSize {
-        CGSize(width: onAIAction != nil ? 372 : 160, height: 38)
+        CGSize(width: hasAIActionHandler ? 336 : 132, height: 40)
     }
 
     private var resolvedActionBarSize: CGSize {
@@ -626,79 +741,107 @@ struct PDFTextSelectionView: View {
             pageSize: pageSize,
             visibleRegion: visibleRegion,
             zoom: viewportZoom,
-            barSize: resolvedActionBarSize
+            barSize: resolvedActionBarSize,
+            lineRects: highlightRects,
+            extraRotation: extraRotation
         )
     }
 
     private var actionBar: some View {
-        HStack(spacing: 4) {
-            if let onAIAction {
-                aiActionButton(.translate, title: "翻译", systemImage: "character.book.closed",
-                               identifier: "pdfText.translate", handler: onAIAction)
-                aiActionButton(.explain, title: "解释", systemImage: "lightbulb",
-                               identifier: "pdfText.explain", handler: onAIAction)
-                aiActionButton(.ask, title: "问 AI", systemImage: "bubble.left.and.text.bubble.right",
-                               identifier: "pdfText.ask", handler: onAIAction)
-
-                Divider().frame(height: 18)
-            }
-
-            Button {
+        PDFSelectionFloatingBarView(
+            showsAIActions: hasAIActionHandler,
+            isCopied: showingCopied,
+            onAIAction: { action in
+                triggerAIAction(action)
+            },
+            onCopy: {
                 copySelection()
-            } label: {
-                Label("复制", systemImage: "doc.on.doc")
-                    .labelStyle(.titleAndIcon)
-                    .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("pdfText.copy")
-
-            Divider().frame(height: 18)
-
-            Button {
+            },
+            onClear: {
                 clearSelection()
-            } label: {
-                Label("清除", systemImage: "xmark")
-                    .labelStyle(.titleAndIcon)
-                    .font(.footnote)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("pdfText.clear")
-        }
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.secondary.opacity(0.25)))
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        )
     }
 
-    private func aiActionButton(
-        _ action: AIQuickAction,
-        title: String,
-        systemImage: String,
-        identifier: String,
-        handler: @escaping (AIQuickAction, String) -> Void
-    ) -> some View {
-        Button {
-            guard let text = selectedText else { return }
-            // 触发 AI 后立刻收起操作条并清除选区，让用户马上看到右侧流式回复，
-            // 同时把单指滚动/翻页交还给视口。
-            clearSelection()
-            handler(action, text)
-        } label: {
-            Label(title, systemImage: systemImage)
-                .labelStyle(.titleAndIcon)
-                .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 7)
-                .contentShape(Rectangle())
+    private func triggerAIAction(_ action: AIQuickAction) {
+        guard let unifiedSelection,
+              let payload = Self.makeSelectionPayload(from: unifiedSelection) else { return }
+        // 触发 AI 后立刻收起操作条并清除选区，让用户马上看到右侧流式回复，
+        // 同时把单指滚动/翻页交还给视口。
+        clearSelection()
+        if let onAIActionWithPayload {
+            onAIActionWithPayload(action, payload)
+        } else if let onAIAction {
+            onAIAction(action, payload.text)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
+    }
+
+    /// 从统一选区模型（原生 / OCR / 混合）构造富选区负载。
+    static func makeSelectionPayload(from unified: PDFUnifiedTextSelection) -> PDFTextSelectionPayload? {
+        let text = unified.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let validRects = unified.linePDFRects.filter {
+            !$0.isNull && !$0.isEmpty && $0.width > 0.1 && $0.height > 0.1
+        }
+        return PDFTextSelectionPayload(text: text, linePDFRects: validRects, source: unified.source)
+    }
+
+    /// 从 `PDFSelection` 构造携带原始未旋转 PDF 行矩形与文本来源的富选区负载。
+    static func makeSelectionPayload(
+        selection: PDFSelection,
+        page: PDFPage,
+        source: PDFPageTextSource = .native
+    ) -> PDFTextSelectionPayload? {
+        guard let text = selection.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            return nil
+        }
+        var lineRects = selection.selectionsByLine().compactMap { line -> CGRect? in
+            let rect = line.bounds(for: page)
+            guard !rect.isNull, !rect.isEmpty, rect.width > 0.1, rect.height > 0.1 else {
+                return nil
+            }
+            return rect
+        }
+        if lineRects.isEmpty {
+            let fallback = selection.bounds(for: page)
+            if !fallback.isNull, !fallback.isEmpty, fallback.width > 0.1, fallback.height > 0.1 {
+                lineRects = [fallback]
+            }
+        }
+        return PDFTextSelectionPayload(text: text, linePDFRects: lineRects, source: source)
+    }
+
+    /// 分发划词 AI 动作：优先走富选区回调 `onAIActionWithPayload`，为空时兼容回退旧版 `onAIAction`。
+    @discardableResult
+    static func dispatchAIAction(
+        _ action: AIQuickAction,
+        selection: PDFSelection,
+        page: PDFPage,
+        source: PDFPageTextSource = .native,
+        onAIActionWithPayload: ((AIQuickAction, PDFTextSelectionPayload) -> Void)?,
+        onAIAction: ((AIQuickAction, String) -> Void)?
+    ) -> Bool {
+        guard let payload = makeSelectionPayload(selection: selection, page: page, source: source) else {
+            return false
+        }
+        if let onAIActionWithPayload {
+            onAIActionWithPayload(action, payload)
+            return true
+        }
+        if let onAIAction {
+            onAIAction(action, payload.text)
+            return true
+        }
+        return false
+    }
+
+    private func paddedHighlightRect(_ rect: CGRect) -> CGRect {
+        let scale = PDFSelectionOverlayLayout.actionBarScale(for: viewportZoom)
+        let expanded = rect.insetBy(dx: -1.0 * scale, dy: -1.5 * scale)
+        let pageBounds = CGRect(origin: .zero, size: pageSize)
+        let clamped = expanded.intersection(pageBounds)
+        return clamped.isNull || clamped.isEmpty ? rect : clamped
     }
 
     // MARK: 起止手柄
@@ -711,16 +854,21 @@ struct PDFTextSelectionView: View {
     private func selectionHandle(_ center: CGPoint, kind: PDFSelectionHandleKind) -> some View {
         let scale = PDFSelectionOverlayLayout.actionBarScale(for: viewportZoom)
         let diameter = PDFSelectionOverlayLayout.handleDiameter * scale
-        let stemWidth = max(0.8, 2 * scale)
+        let stemWidth = max(1.0, 2.2 * scale)
         let stemHeight = PDFSelectionOverlayLayout.handleStemHeight * scale
+        let strokeWidth = max(1.0, 1.75 * scale)
         return VStack(spacing: 0) {
             if kind == .end {
                 handleStem(width: stemWidth, height: stemHeight)
             }
             Circle()
                 .fill(Color.accentColor)
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.95), lineWidth: strokeWidth)
+                )
                 .frame(width: diameter, height: diameter)
-                .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+                .shadow(color: .black.opacity(0.28), radius: max(1.0, 2.5 * scale), y: max(0.5, 1.0 * scale))
             if kind == .start {
                 handleStem(width: stemWidth, height: stemHeight)
             }
@@ -744,7 +892,7 @@ struct PDFTextSelectionView: View {
     }
 
     private func handleStem(width: CGFloat, height: CGFloat) -> some View {
-        Rectangle()
+        Capsule()
             .fill(Color.accentColor)
             .frame(width: width, height: height)
     }
