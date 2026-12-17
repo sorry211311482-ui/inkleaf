@@ -393,7 +393,6 @@ final class DrawingToolState {
 final class CanvasViewport {
     weak var scrollView: UIScrollView?
     var isPinching = false
-    var onViewportGeometryChanged: (() -> Void)?
     private let pages = NSHashTable<DrawingCanvas.PageDrawingView>.weakObjects()
 
     var isHandlingZoom: Bool {
@@ -420,21 +419,10 @@ final class CanvasViewport {
         return region.isEmpty ? nil : region
     }
 
-    /// 返回指定页白纸在全局窗口坐标系下的实时矩形（已包含平移、滚动与缩放），供视口级纸外页边层投影使用。
-    func paperFrameInGlobalCoordinates(for pageID: UUID) -> CGRect? {
-        guard let page = page(for: pageID), page.window != nil else { return nil }
-        let frame = page.convert(page.bounds, to: nil)
-        guard frame.width > 1, frame.height > 1,
-              frame.minX.isFinite, frame.minY.isFinite,
-              frame.width.isFinite, frame.height.isFinite else { return nil }
-        return frame
-    }
-
     func updateDrawingRegions() {
         for page in pages.allObjects where page.needsViewportLayout {
             page.layoutCanvas()
         }
-        onViewportGeometryChanged?()
     }
 
     func visibleRegion(in page: UIView) -> CGRect {

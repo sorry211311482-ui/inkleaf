@@ -4,6 +4,27 @@ import XCTest
 
 /// #141 真机高缩放 / 画笔、阅读模式下的 PDF 文字拖选交互验收。
 final class PDFTextSelectionInteractionTests: XCTestCase {
+    @MainActor
+    func testPassiveRecognizersExcludeOnlyFloatingHostsAndTheirDescendants() {
+        final class CardHost: UIView, FloatingMarginInteractionHost {}
+        let window = UIWindow()
+        let host = CardHost()
+        let scroll = UIScrollView()
+        let editor = UITextView()
+        let paper = UIView()
+        window.addSubview(paper)
+        window.addSubview(host)
+        host.addSubview(scroll)
+        scroll.addSubview(editor)
+        XCTAssertFalse(PDFPassiveSelectionPolicy.acceptsTouch(in: host))
+        XCTAssertFalse(PDFPassiveSelectionPolicy.acceptsTouch(in: editor))
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: paper))
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: window))
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: nil))
+        paper.addSubview(scroll)
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: editor))
+    }
+
     // MARK: - 测试 PDF 数据
 
     private func makeTextPDFData(

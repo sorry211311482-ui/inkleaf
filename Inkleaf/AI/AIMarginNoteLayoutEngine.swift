@@ -46,6 +46,91 @@ enum AIMarginNoteLayoutEngine {
         return projection.highlights(linePDFRects, fallback: fallback)
     }
 
+    /// Anchor geometry only. Editing a body, raising a card or changing zoom does not change this key.
+    private struct PaperAnchor: Equatable {
+        let id: UUID
+        let lines: [AIMarginCodableRect]
+        let fallback: AIMarginCodableRect?
+        let tint: AIMarginNoteTint
+    }
+
+    struct ProjectedNote: Identifiable {
+        let id: UUID
+        let tint: AIMarginNoteTint
+        let rects: [CGRect]
+        let accessibilityRect: CGRect?
+        let totalArea: CGFloat
+    }
+
+    /// No PDFPage, document, card or answer is retained in the cached result.
+    final class PageSnapshot {
+        let items: [ProjectedNote]
+        let unsavedRects: [CGRect]
+
+        fileprivate init(items: [ProjectedNote], unsavedRects: [CGRect]) {
+            self.items = items
+            self.unsavedRects = unsavedRects
+        }
+
+        func hitTest(at point: CGPoint, viewportZoom: CGFloat) -> UUID? {
+            AIMarginNoteLayoutEngine.hitTest(at: point, items: items, viewportZoom: viewportZoom)
+        }
+    }
+
+    /// One entry per recently visible page. Pan and zoom are applied by the scroll container.
+    @MainActor
+    final class PageSnapshotCache {
+        private struct Key: Equatable {
+            let pdf: PDFPageTextCacheKey?
+            let size: CGSize
+            let rotation: Int
+            let anchors: [PaperAnchor]
+            let unsaved: [UUID: AIQuotedSelectionAnchor]
+        }
+
+        private var entries: [UUID: (key: Key, snapshot: PageSnapshot)] = [:]
+        private var recent: [UUID] = []
+        private(set) var projectionCount = 0
+
+        func snapshot(pageID: UUID, pdfKey: PDFPageTextCacheKey?, pageSize: CGSize, extraRotation: Int,
+                      notes: [AIMarginNote], unsavedAnchors: [UUID: AIQuotedSelectionAnchor],
+                      pdfPage: () -> PDFPage?) -> PageSnapshot {
+            let key = Key(pdf: pdfKey, size: pageSize, rotation: extraRotation,
+                          anchors: paperAnchors(notes), unsaved: unsavedAnchors)
+            if recent.last != pageID {
+                recent.removeAll { $0 == pageID }
+                recent.append(pageID)
+                if recent.count > 12 { entries.removeValue(forKey: recent.removeFirst()) }
+            }
+            if let entry = entries[pageID], entry.key == key { return entry.snapshot }
+            let page = pdfPage()
+            let projection = PageProjection(pdfPage: page, size: pageSize, extraRotation: extraRotation)
+            projectionCount += 1
+            let snapshot = PageSnapshot(
+                items: project(key.anchors, using: projection),
+                unsavedRects: unsavedAnchors.values.flatMap {
+                    projection.highlights($0.linePDFRects, fallback: $0.normalizedFallbackRect)
+                }
+            )
+            // A missing file may become available after an iCloud download.
+            if pdfKey == nil || page != nil { entries[pageID] = (key, snapshot) }
+            return snapshot
+        }
+    }
+
+    private static func paperAnchors(_ notes: [AIMarginNote]) -> [PaperAnchor] {
+        notes.map { PaperAnchor(id: $0.id, lines: $0.linePDFRects, fallback: $0.normalizedFallbackRect, tint: $0.tint) }
+    }
+
+    private static func project(_ anchors: [PaperAnchor], using projection: PageProjection) -> [ProjectedNote] {
+        anchors.map { item in
+            let rects = projection.highlights(item.lines, fallback: item.fallback)
+            return ProjectedNote(id: item.id, tint: item.tint, rects: rects,
+                                 accessibilityRect: rects.max { $0.width * $0.height < $1.width * $1.height },
+                                 totalArea: rects.reduce(0) { $0 + $1.width * $1.height })
+        }
+    }
+
     /// 在 `pageView` 同坐标系中命中检测某点是否落在某条 AI 批注的文本行或蓝色虚线下划线热区内。
     /// 多条批注重叠时优先最近行，其次优先总面积更小（更精确短句）的批注。
     static func hitTestMarginNote(
@@ -56,16 +141,23 @@ enum AIMarginNoteLayoutEngine {
         extraRotation: Int,
         viewportZoom: CGFloat
     ) -> AIMarginNote? {
-        guard !notes.isEmpty, isValid(pageSize), point.x.isFinite, point.y.isFinite else { return nil }
+        guard !notes.isEmpty, isValid(pageSize) else { return nil }
         let projection = PageProjection(pdfPage: pdfPage, size: pageSize, extraRotation: extraRotation)
+        let items = project(paperAnchors(notes), using: projection)
+        guard let id = hitTest(at: point, items: items, viewportZoom: viewportZoom) else { return nil }
+        return notes.first { $0.id == id }
+    }
+
+    private static func hitTest(at point: CGPoint, items: [ProjectedNote], viewportZoom: CGFloat) -> UUID? {
+        guard point.x.isFinite, point.y.isFinite else { return nil }
         let safeZoom = (viewportZoom.isFinite && viewportZoom > 0) ? viewportZoom : 1
         let verticalExpand = max(4, 6 / max(1, safeZoom))
         let horizontalExpand = max(2, 4 / max(1, safeZoom))
 
-        var bestMatch: (note: AIMarginNote, distance: CGFloat, totalArea: CGFloat, lineArea: CGFloat)?
+        var bestMatch: (note: UUID, distance: CGFloat, totalArea: CGFloat, lineArea: CGFloat)?
 
-        for note in notes {
-            let lines = projection.highlights(note.linePDFRects, fallback: note.normalizedFallbackRect)
+        for item in items {
+            let lines = item.rects
             guard !lines.isEmpty else { continue }
             var matchedDistance: CGFloat?
             var matchedLineArea: CGFloat = .infinity
@@ -87,7 +179,7 @@ enum AIMarginNoteLayoutEngine {
                 }
             }
             guard let dist = matchedDistance else { continue }
-            let totalArea = lines.reduce(CGFloat.zero) { $0 + max(0, $1.width) * max(0, $1.height) }
+            let totalArea = item.totalArea
             if let current = bestMatch {
                 let closer: Bool
                 if abs(dist - current.distance) > 0.5 {
@@ -98,10 +190,10 @@ enum AIMarginNoteLayoutEngine {
                     closer = matchedLineArea < current.lineArea
                 }
                 if closer {
-                    bestMatch = (note, dist, totalArea, matchedLineArea)
+                    bestMatch = (item.id, dist, totalArea, matchedLineArea)
                 }
             } else {
-                bestMatch = (note, dist, totalArea, matchedLineArea)
+                bestMatch = (item.id, dist, totalArea, matchedLineArea)
             }
         }
         return bestMatch?.note

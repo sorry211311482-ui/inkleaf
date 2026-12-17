@@ -1,10 +1,11 @@
 import Foundation
 import Darwin
+import PDFKit
 import PencilKit
 import UIKit
 
 /// 仅用于性能验收的进程内存探针与 200 页测试数据生成器。
-/// 只有带 `-perfProbe` / `-seedPerformanceNotebook <页数>` 启动参数时才启用。
+/// 仅在显式指定性能探针或测试数据启动参数时启用。
 enum PerformanceProbe {
     static var isEnabled: Bool {
         CommandLine.arguments.contains("-perfProbe")
@@ -26,8 +27,16 @@ enum PerformanceProbe {
         guard let index = arguments.firstIndex(of: "-seedPerformancePDF"),
               arguments.indices.contains(index + 1),
               let count = Int(arguments[index + 1]), count > 0
-        else { return 0 }
+        else { return seededMarginNoteCount > 0 ? 3 : 0 }
         return count
+    }
+
+    /// -seedMarginNotes 6 alone creates a three-page PDF. An explicit PDF page count wins.
+    static var seededMarginNoteCount: Int {
+        let arguments = CommandLine.arguments
+        guard let index = arguments.firstIndex(of: "-seedMarginNotes"),
+              arguments.indices.contains(index + 1), let count = Int(arguments[index + 1]) else { return 0 }
+        return min(6, max(0, count))
     }
 
     /// 当前进程的物理内存占用（MB）。
@@ -72,14 +81,14 @@ enum PerformanceFixture {
     /// 生成一份指定页数、带矢量文字和图形的真实 PDF 文件。
     /// UI 测试通过 `-seedPerformancePDF <页数>` 调用，随后走正常 `importPDF` 路径。
     static func makePDFFile(pageCount: Int) throws -> URL {
-        let data = makePDFData(pageCount: pageCount)
+        let data = makePDFData(pageCount: pageCount, marginNoteCount: PerformanceProbe.seededMarginNoteCount)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("PDF 性能测试 \(pageCount) 页.pdf")
         try data.write(to: url, options: .atomic)
         return url
     }
 
-    static func makePDFData(pageCount: Int) -> Data {
+    static func makePDFData(pageCount: Int, marginNoteCount: Int = 0) -> Data {
         let pageSize = CGSize(width: 595, height: 842)   // A4，单位 PDF 点
         let bounds = CGRect(origin: .zero, size: pageSize)
         let renderer = UIGraphicsPDFRenderer(bounds: bounds)
@@ -126,10 +135,12 @@ enum PerformanceFixture {
                     UIGraphicsPushContext(cg)
                     ("Inkleaf PDF 性能测试 · 第 \(index + 1) 页" as NSString)
                         .draw(at: CGPoint(x: 42, y: 48), withAttributes: titleAttributes)
+                    // Keep all six tap targets in the left column of the first landscape screen.
+                    let marginFixture = index == 0 && marginNoteCount > 0
                     for line in 0..<10 {
                         let text = "第 \(index + 1) 页第 \(line + 1) 行：Inkleaf 使用矢量文字与图形验证 400% 缩放清晰度。"
                         (text as NSString).draw(
-                            at: CGPoint(x: 42, y: CGFloat(96 + line * 13)),
+                            at: CGPoint(x: marginFixture ? 216 : 42, y: CGFloat(96 + line * 13)),
                             withAttributes: bodyAttributes
                         )
                     }
@@ -144,6 +155,14 @@ enum PerformanceFixture {
                         at: CGPoint(x: 42, y: 232),
                         withAttributes: keywordAttributes
                     )
+                    if marginFixture {
+                        for row in 0..<marginNoteCount {
+                            (marginLine(row) as NSString).draw(
+                                at: CGPoint(x: 42, y: CGFloat(80 + 26 * row)),
+                                withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)]
+                            )
+                        }
+                    }
                     embeddedImage.draw(in: CGRect(x: pageSize.width - 210, y: pageSize.height - 210,
                                                   width: 168, height: 112))
                     UIGraphicsPopContext()
@@ -152,6 +171,58 @@ enum PerformanceFixture {
                 }
             }
         }
+    }
+
+    private static func marginLine(_ row: Int) -> String {
+        "Inkleaf annotation \(row + 1)"
+    }
+
+    /// Resolve selections on the imported page itself. No guessed baselines or normalized boxes.
+    static func marginNotes(count: Int, on page: PDFPage, pageID: UUID, assetID: UUID,
+                            notebookName: String) throws -> (notes: [AIMarginNote], conversation: AIConversation) {
+        let text = (page.string ?? "") as NSString
+        var conversation = AIConversation(title: "批注测试")
+        var notes: [AIMarginNote] = []
+        for row in 0..<count {
+            let line = marginLine(row)
+            let range = text.range(of: line)
+            guard range.location != NSNotFound, let selection = page.selection(for: range) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let rect = selection.bounds(for: page)
+            guard !rect.isEmpty, !rect.isInfinite else { throw CocoaError(.fileReadCorruptFile) }
+            let lines = [AIMarginCodableRect(rect)]
+            let anchor = AIQuotedSelectionAnchor(pageID: pageID, pdfAssetID: assetID, pdfPageIndex: 0,
+                                                 linePDFRects: lines, textSource: .native)
+            let quote = AIQuoteContext(text: line, notebookName: notebookName, pageNumber: 1,
+                                       sourceKind: .pdfSelection, anchor: anchor)
+            let user = AIMessage(role: .user, content: "解释第 \(row + 1) 条批注", quote: quote)
+            let answer = AIMessage(role: .assistant,
+                                   content: "**第 \(row + 1) 条批注**\n\n$$\\frac{\(row + 1)}{\\sqrt{d_k}}$$",
+                                   modelName: "Mock AI")
+            conversation.messages += [user, answer]
+            notes.append(AIMarginNote(
+                id: UUID(), quotedText: line, contentMarkdown: answer.content, linePDFRects: lines,
+                textSource: .native, preferredSide: .trailing, tint: .indigo, isCollapsed: true,
+                conversationID: conversation.id, assistantMessageID: answer.id, modelName: answer.modelName,
+                createdAt: answer.createdAt, modifiedAt: answer.createdAt
+            ))
+        }
+        return (notes, conversation)
+    }
+
+    /// Only invoked for the fresh notebook created by the explicit PDF fixture launch path.
+    static func seedMarginNotes(count: Int, in notebook: Notebook) throws {
+        let store = NotebookStore(notebookID: notebook.id)
+        var document = try store.loadOrCreate(name: notebook.name, defaultTemplate: .blank)
+        guard let first = document.pages.first, let source = first.pdfSource,
+              let pdf = PDFDocument(url: store.pdfURL(assetID: source.assetID)),
+              let page = pdf.page(at: source.pageIndex) else { throw CocoaError(.fileReadCorruptFile) }
+        let fixture = try marginNotes(count: count, on: page, pageID: first.id,
+                                      assetID: source.assetID, notebookName: notebook.name)
+        document.pages[0].aiMarginNotes = fixture.notes
+        try store.save(document)
+        try AIConversationStore().save([fixture.conversation], notebookID: notebook.id, isReadOnlyDocument: false)
     }
 
     /// 生成一张 240×160 的小图，嵌入测试 PDF 的每一页。

@@ -1179,7 +1179,8 @@ struct EditorAISidebarView: View {
             if controller.streamingContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 AIStreamingSkeletonView()
             } else {
-                AIMarkdownMathView(controller.streamingContent, fontSize: 14.5)
+                AIMarkdownMathView(controller.streamingContent, fontSize: 14.5, isStreaming: true)
+                    .equatable()
                 AIStreamingCursorView(accentColor: sidebarAccent)
             }
         }
@@ -2100,6 +2101,7 @@ private struct AIAssistantMessageView: View {
                     .textSelection(.enabled)
             } else {
                 AIMarkdownMathView(message.content, fontSize: 14.5)
+                    .equatable()
             }
 
             actionRow

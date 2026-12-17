@@ -835,6 +835,107 @@ final class AICoreEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testFourSavedCardsEditingAndSixthCardNeverInterruptLiveStream() async throws {
+        let fixture = try ChatFixture { _, _ in
+            .init(chunks: [Data(Self.openAIEvent("第一段").utf8)], finish: false)
+        }
+        let store = FloatingMarginCardStore()
+        let scope = store.activate(notebookID: UUID(), pageID: UUID())
+        let controller = fixture.controller
+        controller.loadNotebook(id: scope.notebookID, name: "并行问答", isReadOnlyDocument: false)
+        let quote = marginQuote(pageID: scope.pageID)
+        let live = try XCTUnwrap(store.start(.explain, quote: quote, in: scope, controller: controller))
+        try await waitUntil { live.contentMarkdown == "第一段" }
+        let session = try XCTUnwrap(controller.activeMarginSession)
+        XCTAssertTrue(session.isStreaming)
+        XCTAssertEqual(live.source, .live(sessionID: session.id))
+        var other = AIMarginNote(
+            id: UUID(), quotedText: "另一段", contentMarkdown: "已保存", linePDFRects: [],
+            preferredSide: .trailing, tint: .rose, isCollapsed: true,
+            assistantMessageID: UUID(), createdAt: Date(), modifiedAt: Date()
+        )
+        XCTAssertEqual(controller.savedMarginSnapshot(other, on: scope.pageID).contentMarkdown, "已保存")
+        controller.openSavedMarginNote(other, on: scope.pageID)
+        XCTAssertEqual(controller.activeMarginSession, session)
+        let saved = try XCTUnwrap(store.openSaved(other, in: scope, controller: controller))
+        store.beginEdit(saved.id, in: scope)
+        other.contentMarkdown = "另卡改稿"
+        store.setSaved(other, for: saved.id, in: scope)
+        for _ in 0..<3 {
+            other.id = UUID()
+            other.assistantMessageID = UUID()
+            store.openSaved(other, in: scope, controller: controller)
+        }
+        let original = store.cards.map(\.id)
+        XCTAssertEqual(store.openNoteIDs.count, 4)
+        XCTAssertEqual(store.unsavedAnchors.keys.first, live.id)
+        other.id = UUID()
+        other.assistantMessageID = UUID()
+        XCTAssertNil(store.openSaved(other, in: scope, controller: controller))
+        XCTAssertNotNil(store.capacityNotice)
+        XCTAssertNil(store.start(.translate, quote: quote, in: scope, controller: controller))
+        XCTAssertEqual(store.cards.map(\.id), original)
+        store.collapse(saved.id, in: scope)
+        XCTAssertNil(store.start(.translate, quote: quote, in: scope, controller: controller))
+        XCTAssertEqual(controller.activeMarginSession, session)
+        XCTAssertTrue(live.isStreaming)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        let newScope = store.activate(notebookID: scope.notebookID, pageID: UUID())
+        XCTAssertTrue(store.cards.isEmpty)
+        XCTAssertNil(controller.activeMarginSession)
+        let fresh = try XCTUnwrap(store.start(.ask, quote: marginQuote(pageID: newScope.pageID),
+                                              in: newScope, controller: controller))
+        var late = session
+        late.isStreaming = false
+        late.contentMarkdown = "旧页结果"
+        store.receive(late, for: fresh.id, in: scope)
+        XCTAssertTrue(fresh.isStreaming)
+        XCTAssertEqual(fresh.contentMarkdown, "")
+        store.deactivate()
+        XCTAssertNil(controller.activeMarginSession)
+    }
+
+    @MainActor
+    func testComposerFailureRetryAndTerminalDeltaKeepOneCardAndOneAnchor() async throws {
+        let fixture = try ChatFixture { _, index in
+            if index == 0 { return .init(error: URLError(.notConnectedToInternet)) }
+            return .init(chunks: [Data(Self.openAIEvent("A").utf8),
+                                  Data((Self.openAIEvent("B") + "data: [DONE]\n\n").utf8)])
+        }
+        let controller = fixture.controller
+        let store = FloatingMarginCardStore()
+        let scope = store.activate(notebookID: UUID(), pageID: UUID())
+        controller.loadNotebook(id: scope.notebookID, name: "重试", isReadOnlyDocument: false)
+        let quote = marginQuote(pageID: scope.pageID)
+        let card = try XCTUnwrap(store.compose(quote, in: scope))
+        let anchors = store.unsavedAnchors
+        XCTAssertTrue(store.start(.ask, quote: quote, prompt: "问题", replacing: card.id,
+                                  in: scope, controller: controller) === card)
+        try await waitUntil { card.errorMessage != nil }
+        let first = card.session
+        guard case .failed(let failedQuote, .ask, _) = card.source else { return XCTFail("缺少失败状态") }
+        XCTAssertEqual(failedQuote, quote)
+        XCTAssertTrue(store.start(.ask, quote: quote, prompt: card.title, replacing: card.id,
+                                  in: scope, controller: controller) === card)
+        store.receive(first, for: card.id, in: scope)
+        XCTAssertTrue(card.isStreaming)
+        try await waitUntil { !card.isStreaming }
+        XCTAssertEqual(card.contentMarkdown, "AB")
+        XCTAssertEqual(card.source, .result(session: card.session))
+        XCTAssertEqual(card.title, "问题")
+        XCTAssertEqual(store.unsavedAnchors, anchors)
+        XCTAssertEqual(store.cards.map(\.id), [card.id])
+        XCTAssertEqual(card.session, controller.activeMarginSession)
+        XCTAssertNotNil(card.assistantMessageID)
+        XCTAssertNotNil(card.session.pinRequest)
+        XCTAssertEqual(controller.activeConversation?.messages.count, 2)
+        var late = card.session
+        late.contentMarkdown += "ignored"
+        store.receive(late, for: card.id, in: scope)
+        XCTAssertEqual(card.contentMarkdown, "AB")
+    }
+
+    @MainActor
     func testInlineMarginStreamsThroughProtocolAndPersistsTurnsWithoutConsumingDraft() async throws {
         let fixture = try ChatFixture { _, _ in
             .init(chunks: [Data(Self.openAIEvent("第一段").utf8),

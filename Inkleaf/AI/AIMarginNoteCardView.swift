@@ -41,40 +41,21 @@ extension AIMarginNoteTint {
     }
 }
 
-// MARK: - Rime 风格无框通透页边回答视图
-
-/// Rime 风格纸外页边 AI 回答视图：
-/// - 在 `.externalMargin` 下无厚重边框壳，直接以高可读通透排版呈现在白纸外侧背景上；
-/// - 在 `.bottomSheet` 下嵌入磨砂底卡中，共享完全一致的标题、原生公式渲染与极简 3 动作。
+/// Default answer body for the floating host. The store owns edits across z-order changes.
 struct AIMarginAnswerView: View {
-    let session: AIMarginLiveSession
-    let savedNote: AIMarginNote?
-    let isBottomSheet: Bool
+    @Bindable var card: FloatingMarginCardState
+    let actions: FloatingMarginActions
 
-    let onToggleSave: () -> Void
-    let onContinueInSidebar: () -> Void
-    let onDismiss: () -> Void
-    let onRetry: () -> Void
-    let onUpdateSavedNote: (AIMarginNote) -> Void
-    let onDeleteSavedNote: (UUID) -> Void
-
+    private var session: AIMarginLiveSession { card.session }
+    private var savedNote: AIMarginNote? { card.savedNote }
+    private var isEditing: Bool { card.isEditing }
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isEditing = false
-    @State private var draftMarkdown = ""
     @State private var streamingPulse = false
 
-    /// 编辑器画布底色在浅色模式下亦为深灰桌面（#1C1D20），纸外无框态始终使用高对比亮色排版；
-    /// 底部磨砂浮卡有独立材质底板，跟随系统深浅色自适应。
-    private var usesLightInk: Bool {
-        !isBottomSheet || colorScheme == .dark
-    }
-
-    private var effectiveColorScheme: ColorScheme {
-        usesLightInk ? .dark : .light
-    }
+    private var usesLightInk: Bool { colorScheme == .dark }
 
     private var tintColor: Color {
-        (savedNote?.tint ?? .indigo).accentColor(for: effectiveColorScheme)
+        (savedNote?.tint ?? .indigo).accentColor(for: colorScheme)
     }
 
     private var titleColor: Color {
@@ -127,10 +108,6 @@ struct AIMarginAnswerView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("AI 页边回答")
         .accessibilityIdentifier("marginNote.card")
-        .onChange(of: session.id) { _, _ in
-            isEditing = false
-            draftMarkdown = savedNote?.contentMarkdown ?? session.contentMarkdown
-        }
         .onAppear {
             if session.isStreaming {
                 withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
@@ -155,7 +132,7 @@ struct AIMarginAnswerView: View {
     private var titleHeader: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(session.questionTitle)
-                .font(.system(size: isBottomSheet ? 13.5 : 14, weight: .semibold))
+                .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(titleColor)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -169,16 +146,13 @@ struct AIMarginAnswerView: View {
                     .scaleEffect(streamingPulse ? 1.25 : 0.78)
                     .opacity(streamingPulse ? 1.0 : 0.42)
                     .accessibilityLabel("正在生成回答")
-            } else if let savedNote {
+            } else if savedNote != nil {
                 HStack(spacing: 4) {
                     Button {
                         if isEditing {
-                            commitEdit(for: savedNote)
+                            actions.saveEdit(card.id, card.editDraft)
                         } else {
-                            draftMarkdown = savedNote.contentMarkdown
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
-                                isEditing = true
-                            }
+                            actions.beginEdit(card.id)
                         }
                     } label: {
                         Image(systemName: isEditing ? "checkmark" : "pencil")
@@ -192,7 +166,7 @@ struct AIMarginAnswerView: View {
                     .accessibilityIdentifier("marginNote.edit")
 
                     Button {
-                        onDeleteSavedNote(savedNote.id)
+                        actions.delete(card.id)
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 11.5, weight: .medium))
@@ -212,13 +186,11 @@ struct AIMarginAnswerView: View {
 
     private var readingBody: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            AIMarkdownMathView(
-                content: savedNote?.contentMarkdown ?? session.contentMarkdown,
-                fontSize: 13
-            )
-            .environment(\.colorScheme, effectiveColorScheme)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, 2)
+            AIMarkdownMathView(card.contentMarkdown, fontSize: 13, colorScheme: colorScheme,
+                               isStreaming: card.isStreaming)
+                .equatable()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("marginNote.body")
@@ -260,7 +232,7 @@ struct AIMarginAnswerView: View {
                     .foregroundStyle(titleColor.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button(action: onRetry) {
+            Button(action: { actions.retry(card.id) }) {
                 Label("重试", systemImage: "arrow.clockwise")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(tintColor)
@@ -278,7 +250,7 @@ struct AIMarginAnswerView: View {
 
     private var editingBody: some View {
         VStack(spacing: 8) {
-            TextEditor(text: $draftMarkdown)
+            TextEditor(text: $card.editDraft)
                 .font(.system(size: 13))
                 .foregroundStyle(titleColor)
                 .scrollContentBackground(.hidden)
@@ -298,7 +270,7 @@ struct AIMarginAnswerView: View {
                 Spacer()
                 Button("取消") {
                     withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
-                        isEditing = false
+                        actions.cancelEdit(card.id)
                     }
                 }
                 .font(.system(size: 12, weight: .medium))
@@ -313,9 +285,7 @@ struct AIMarginAnswerView: View {
                 .accessibilityIdentifier("marginNote.cancelEdit")
 
                 Button("保存") {
-                    if let savedNote {
-                        commitEdit(for: savedNote)
-                    }
+                    actions.saveEdit(card.id, card.editDraft)
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
@@ -332,7 +302,7 @@ struct AIMarginAnswerView: View {
 
     private var minimalActionBar: some View {
         HStack(spacing: 10) {
-            Button(action: onToggleSave) {
+            Button(action: { actions.toggleSave(card.id) }) {
                 HStack(spacing: 4) {
                     Image(systemName: session.isSavedAsNote ? "pin.fill" : "pin")
                         .font(.system(size: 11, weight: .semibold))
@@ -350,7 +320,7 @@ struct AIMarginAnswerView: View {
             .accessibilityIdentifier("marginNote.saveToggle")
             .accessibilityValue(session.isSavedAsNote ? "已保留" : "未保留")
 
-            Button(action: onContinueInSidebar) {
+            Button(action: { actions.followUp(card.id) }) {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.left.and.bubble.right")
                         .font(.system(size: 11, weight: .medium))
@@ -367,7 +337,7 @@ struct AIMarginAnswerView: View {
 
             Spacer(minLength: 4)
 
-            Button(action: onDismiss) {
+            Button(action: { actions.collapse(card.id) }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(mutedInkColor)
@@ -377,19 +347,6 @@ struct AIMarginAnswerView: View {
             .buttonStyle(MarginSubtleButtonStyle(usesLightInk: usesLightInk))
             .accessibilityLabel("关闭批注")
             .accessibilityIdentifier("marginNote.collapse")
-        }
-    }
-
-    private func commitEdit(for note: AIMarginNote) {
-        let trimmed = draftMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty, trimmed != note.contentMarkdown {
-            var updated = note
-            updated.contentMarkdown = trimmed
-            updated.modifiedAt = Date()
-            onUpdateSavedNote(updated)
-        }
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
-            isEditing = false
         }
     }
 }

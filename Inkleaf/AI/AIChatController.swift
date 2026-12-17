@@ -98,7 +98,7 @@ final class AIChatController: AIChatPublishedState, AIChatSessionProviding {
     private let conversationStore: AIConversationStore
     private let usageStore: AIUsageStore
     private let localGeminiAPIKeyProvider: @Sendable () -> String?
-    @ObservationIgnored private var notebookID: UUID?
+    @ObservationIgnored private(set) var notebookID: UUID?
     @ObservationIgnored private var isReadOnlyDocument = false
     @ObservationIgnored private var hasUnsavedConversations = false
     @ObservationIgnored private var streamTask: Task<Void, Never>?
@@ -447,7 +447,7 @@ final class AIChatController: AIChatPublishedState, AIChatSessionProviding {
     }
 
     private func receiveMarginDelta(_ text: String, sessionID: UUID) {
-        guard activeMarginSession?.id == sessionID else { return }
+        guard activeMarginSession?.id == sessionID, activeMarginSession?.isStreaming == true else { return }
         activeMarginSession?.contentMarkdown += text
     }
 
@@ -483,7 +483,13 @@ final class AIChatController: AIChatPublishedState, AIChatSessionProviding {
     }
 
     func openSavedMarginNote(_ note: AIMarginNote, on pageID: UUID) {
-        cancelMarginRequest()
+        // Legacy single-panel callers still read activeMarginSession after opening a note.
+        guard activeMarginSession?.isStreaming != true else { return }
+        activeMarginSession = savedMarginSnapshot(note, on: pageID)
+    }
+
+    /// A display-only snapshot. Opening or editing a saved card never owns the request slot.
+    func savedMarginSnapshot(_ note: AIMarginNote, on pageID: UUID) -> AIMarginLiveSession {
         let user = note.assistantMessageID.flatMap { precedingUser(forAssistantMessageID: $0) }
         let source = user?.quote?.anchor
         let anchor = AIQuotedSelectionAnchor(
@@ -501,7 +507,7 @@ final class AIChatController: AIChatPublishedState, AIChatSessionProviding {
         } else {
             question = .init(action: .ask, title: user?.content ?? String(note.quotedText.prefix(24)))
         }
-        activeMarginSession = AIMarginLiveSession(
+        return AIMarginLiveSession(
             id: note.id, pageID: pageID, action: question.action, questionTitle: question.title, quotedText: note.quotedText,
             anchor: anchor, contentMarkdown: note.contentMarkdown, isSavedAsNote: true, savedNoteID: note.id,
             conversationID: note.conversationID, assistantMessageID: note.assistantMessageID, modelName: note.modelName

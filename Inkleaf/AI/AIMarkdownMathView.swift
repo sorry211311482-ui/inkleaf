@@ -1,6 +1,61 @@
 import SwiftUI
 import UIKit
 
+/// Cache immutable syntax only. The two small LRUs share no lock, layout or styled output.
+/// Parsing stays outside the lock so a long response cannot block unrelated cache hits.
+final class AIParseCache<Value: Sendable>: @unchecked Sendable {
+    let capacity: Int
+    private let maxBytes: Int
+    private let lock = NSLock()
+    private var entries: [String: (value: Value, lastUse: UInt64)] = [:]
+    private var clock: UInt64 = 0
+    private var hits = 0
+    private var memoryObserver: NSObjectProtocol?
+
+    init(capacity: Int, maxBytes: Int) {
+        self.capacity = capacity
+        self.maxBytes = maxBytes
+        memoryObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
+        ) { [weak self] _ in self?.removeAll() }
+    }
+
+    deinit {
+        if let memoryObserver { NotificationCenter.default.removeObserver(memoryObserver) }
+    }
+
+    var count: Int { lock.withLock { entries.count } }
+    var hitCount: Int { lock.withLock { hits } }
+
+    func removeAll() {
+        lock.withLock {
+            entries.removeAll()
+            hits = 0
+        }
+    }
+
+    func value(for key: String, parse: () -> Value) -> Value {
+        guard capacity > 0, key.utf8.count <= maxBytes else { return parse() }
+        if let cached = lock.withLock({ () -> Value? in
+            guard let entry = entries[key] else { return nil }
+            clock &+= 1
+            entries[key]?.lastUse = clock
+            hits += 1
+            return entry.value
+        }) { return cached }
+        let result = parse()
+        lock.withLock {
+            clock &+= 1
+            entries[key] = (result, clock)
+            if entries.count > capacity,
+               let oldest = entries.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
+                entries.removeValue(forKey: oldest)
+            }
+        }
+        return result
+    }
+}
+
 // MARK: - Markdown + LaTeX AST
 
 /// Markdown 表格列对齐方式。
@@ -304,11 +359,16 @@ enum AILaTeXFormatter {
 
     // MARK: 公开 API
 
+    static let cache = AIParseCache<[AILaTeXNode]>(capacity: 128, maxBytes: 8192)
+
     /// 将 LaTeX 字符串解析为结构化公式 AST。任何畸形或未闭合输入都会安全降级。
-    static func parse(_ latex: String) -> [AILaTeXNode] {
-        let cleaned = stripOuterEnvironments(latex.trimmingCharacters(in: .whitespacesAndNewlines))
-        var cursor = Cursor(cleaned)
-        return parseSequence(&cursor, stopAt: nil, depth: 0)
+    static func parse(_ latex: String, isStreaming: Bool = false) -> [AILaTeXNode] {
+        func parseSource() -> [AILaTeXNode] {
+            let cleaned = stripOuterEnvironments(latex.trimmingCharacters(in: .whitespacesAndNewlines))
+            var cursor = Cursor(cleaned)
+            return parseSequence(&cursor, stopAt: nil, depth: 0)
+        }
+        return isStreaming ? parseSource() : cache.value(for: latex, parse: parseSource)
     }
 
     /// 将 LaTeX 公式转为美观可读的 Unicode 纯文本（适用于测试、无障碍朗读与单行摘要）。
@@ -321,9 +381,10 @@ enum AILaTeXFormatter {
     static func attributedString(
         from latex: String,
         fontSize: CGFloat = 15,
-        foregroundColor: Color? = nil
+        foregroundColor: Color? = nil,
+        isStreaming: Bool = false
     ) -> AttributedString {
-        let nodes = parse(latex)
+        let nodes = parse(latex, isStreaming: isStreaming)
         let plainLength = renderPlain(nodes).count
         let isShortFormula = plainLength <= 24
         return renderAttributed(
@@ -1798,16 +1859,19 @@ enum AILaTeXFormatter {
 
 /// 纯 Swift Markdown + LaTeX 解析器（零 WebView、零回溯卡顿、流式安全降级）。
 enum AIMarkdownMathParser {
+    static let cache = AIParseCache<[AIMarkdownBlock]>(capacity: 32, maxBytes: 65536)
     private static let maxBlockquoteDepth = 6
     private static let maxInlineDepth = 6
 
     /// 将完整 Markdown 文本解析为块级 AST。
-    static func parse(_ source: String) -> [AIMarkdownBlock] {
-        let normalized = source
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-        let lines = normalized.components(separatedBy: "\n")
-        return parseBlocks(lines, depth: 0)
+    static func parse(_ source: String, isStreaming: Bool = false) -> [AIMarkdownBlock] {
+        func parseSource() -> [AIMarkdownBlock] {
+            let normalized = source
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+            return parseBlocks(normalized.components(separatedBy: "\n"), depth: 0)
+        }
+        return isStreaming ? parseSource() : cache.value(for: source, parse: parseSource)
     }
 
     /// 将单段文本解析为行内 AST（含加粗、斜体、删除线、行内代码、链接与行内公式）。
@@ -2758,29 +2822,39 @@ enum AIMarkdownMathParser {
 // MARK: - 原生 SwiftUI 渲染视图
 
 /// 100% 原生 SwiftUI Markdown + LaTeX 数学公式渲染视图（适配浅色/深色模式，无 WKWebView）。
-struct AIMarkdownMathView: View {
+struct AIMarkdownMathView: View, Equatable {
     let content: String
-    var fontSize: CGFloat
+    let fontSize: CGFloat
+    let explicitColorScheme: ColorScheme?
+    let isStreaming: Bool
 
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorScheme) private var inheritedColorScheme
+    private var colorScheme: ColorScheme { explicitColorScheme ?? inheritedColorScheme }
 
-    init(_ content: String, fontSize: CGFloat = 15) {
+    init(_ content: String, fontSize: CGFloat = 15, colorScheme: ColorScheme? = nil, isStreaming: Bool = false) {
         self.content = content
         self.fontSize = fontSize
+        explicitColorScheme = colorScheme
+        self.isStreaming = isStreaming
     }
 
-    init(content: String, fontSize: CGFloat = 15) {
-        self.content = content
-        self.fontSize = fontSize
+    init(content: String, fontSize: CGFloat = 15, colorScheme: ColorScheme? = nil, isStreaming: Bool = false) {
+        self.init(content, fontSize: fontSize, colorScheme: colorScheme, isStreaming: isStreaming)
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.fontSize == rhs.fontSize && lhs.explicitColorScheme == rhs.explicitColorScheme
+            && lhs.isStreaming == rhs.isStreaming && lhs.content == rhs.content
     }
 
     var body: some View {
-        let blocks = AIMarkdownMathParser.parse(content)
+        let blocks = AIMarkdownMathParser.parse(content, isStreaming: isStreaming)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)
             }
         }
+        .environment(\.colorScheme, colorScheme)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
@@ -2875,7 +2949,7 @@ struct AIMarkdownMathView: View {
             )
 
         case .mathBlock(let latex):
-            AIMathBlockCardView(latex: latex, baseFontSize: fontSize + 2)
+            AIMathBlockCardView(latex: latex, baseFontSize: fontSize + 2, isStreaming: isStreaming)
 
         case .thematicBreak:
             Divider()
@@ -2990,7 +3064,8 @@ struct AIMarkdownMathView: View {
             case .inlineMath(let latex):
                 let mathAttr = AILaTeXFormatter.attributedString(
                     from: latex,
-                    fontSize: baseSize + 0.5
+                    fontSize: baseSize + 0.5,
+                    isStreaming: isStreaming
                 )
                 result.append(mathAttr)
             }
@@ -3150,12 +3225,13 @@ private struct AIMarkdownTableView: View {
 private struct AIMathBlockCardView: View {
     let latex: String
     let baseFontSize: CGFloat
+    let isStreaming: Bool
 
     @State private var didCopy = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let nodes = AILaTeXFormatter.parse(latex)
+        let nodes = AILaTeXFormatter.parse(latex, isStreaming: isStreaming)
         let lines = splitMathLines(nodes)
         let accessibilitySummary = AILaTeXFormatter.renderPlain(nodes)
 

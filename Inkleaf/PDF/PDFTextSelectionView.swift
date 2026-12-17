@@ -768,9 +768,10 @@ struct PDFTextSelectionView: View {
     private func triggerAIAction(_ action: AIQuickAction) {
         guard let unifiedSelection,
               let payload = Self.makeSelectionPayload(from: unifiedSelection) else { return }
-        // 触发 AI 后立刻收起操作条并清除选区，让用户马上看到右侧流式回复，
-        // 同时把单指滚动/翻页交还给视口。
-        clearSelection()
+        // 立即交还命中区域，避免退场中的操作条挡住紧接着轻点的批注虚线。
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { clearSelection() }
         if let onAIActionWithPayload {
             onAIActionWithPayload(action, payload)
         } else if let onAIAction {
@@ -1179,7 +1180,19 @@ private struct PDFTextSelectionGestureSurface: UIViewRepresentable {
     }
 }
 
-private final class PDFTextSelectionGestureView: UIView {
+@MainActor
+enum PDFPassiveSelectionPolicy {
+    static func acceptsTouch(in view: UIView?) -> Bool {
+        var candidate = view
+        while let current = candidate {
+            if current is FloatingMarginInteractionHost { return false }
+            candidate = current.superview
+        }
+        return true
+    }
+}
+
+private final class PDFTextSelectionGestureView: UIView, UIGestureRecognizerDelegate {
     var interactionMode: PDFTextSelectionInteractionMode = .directDrag {
         didSet {
             if interactionMode != oldValue { refreshRecognizers() }
@@ -1259,11 +1272,18 @@ private final class PDFTextSelectionGestureView: UIView {
             self?.onLongPressBegan?(point) ?? false
         }
 
+        dragRecognizer.delegate = self
+        outsideTapRecognizer.delegate = self
         outsideTapRecognizer.allowedTouchTypes = Self.fingerTouchTypes
         outsideTapRecognizer.cancelsTouchesInView = false
     }
 
     required init?(coder: NSCoder) { nil }
+
+    // Reject before touchesBegan arms the 300 ms timer, even if the finger later leaves the card.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        interactionMode == .directDrag || PDFPassiveSelectionPolicy.acceptsTouch(in: touch.view)
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()

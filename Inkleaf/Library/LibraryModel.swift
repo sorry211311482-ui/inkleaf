@@ -599,7 +599,12 @@ final class LibraryModel {
     private func seedPerformancePDF(pageCount: Int) {
         guard let url = try? PerformanceFixture.makePDFFile(pageCount: pageCount) else { return }
         defer { try? FileManager.default.removeItem(at: url) }
-        _ = importPDF(from: url)
+        guard let notebook = importPDF(from: url), PerformanceProbe.seededMarginNoteCount > 0 else { return }
+        do {
+            try PerformanceFixture.seedMarginNotes(count: PerformanceProbe.seededMarginNoteCount, in: notebook)
+        } catch {
+            lastError = "生成批注测试数据失败，\(error.localizedDescription)"
+        }
     }
 
     func load() {

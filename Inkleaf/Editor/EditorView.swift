@@ -138,10 +138,8 @@ struct EditorView: View {
     @State private var aiResizeStartWidth: CGFloat? = nil
     @State private var aiToastMessage: String? = nil
     @State private var aiToastTask: Task<Void, Never>? = nil
-    @State private var expandedMarginNoteID: UUID? = nil
-    @State private var pendingInlineAskQuote: AIQuoteContext? = nil
-    @State private var measuredPaperFrameInViewport: CGRect = .zero
-    @State private var viewportGlobalOrigin: CGPoint = .zero
+    @State private var marginCards = FloatingMarginCardStore()
+    @State private var marginProjections = AIMarginNoteLayoutEngine.PageSnapshotCache()
 
     private struct ImageInsertionTarget {
         let pageID: UUID
@@ -649,6 +647,7 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            marginCards.deactivate()
             findTask?.cancel()
             findTask = nil
             guard !model.loadFailed else { return }
@@ -1383,20 +1382,20 @@ struct EditorView: View {
     }
 
     @MainActor
-    private func pinAIMarginNote(_ request: AIMarginNotePinRequest, keepLiveSession: Bool = false) -> Bool {
-        let aiController = AIModuleBootstrap.activeController
+    private func presentSavedMarginNote(_ note: AIMarginNote, on pageID: UUID) {
+        guard marginCards.scope != nil else { return }
+        if currentPageID != pageID {
+            withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
+        }
+        let scope = marginCards.activate(notebookID: model.notebookID, pageID: pageID)
+        marginCards.openSaved(note, in: scope, controller: AIModuleBootstrap.activeController)
+    }
+
+    @MainActor
+    private func pinAIMarginNote(_ request: AIMarginNotePinRequest) -> Bool {
+        guard !model.loadFailed, marginCards.scope != nil else { return false }
         if let existing = model.findMarginNote(byAssistantMessageID: request.assistantMessageID) {
-            if currentPageID != existing.pageID {
-                withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = existing.pageID }
-            }
-            if keepLiveSession {
-                aiController.markActiveMarginSessionSaved(noteID: existing.note.id)
-            } else {
-                aiController.openSavedMarginNote(existing.note, on: existing.pageID)
-            }
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
-                expandedMarginNoteID = existing.note.id
-            }
+            presentSavedMarginNote(existing.note, on: existing.pageID)
             return true
         }
 
@@ -1443,17 +1442,7 @@ struct EditorView: View {
         )
         let canvas = canvasViewport.canvas(for: pageID)
         model.addMarginNote(note, to: pageID, undoManager: canvas?.undoManager)
-        if currentPageID != pageID {
-            withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
-        }
-        if keepLiveSession {
-            aiController.markActiveMarginSessionSaved(noteID: note.id)
-        } else {
-            aiController.openSavedMarginNote(note, on: pageID)
-        }
-        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
-            expandedMarginNoteID = note.id
-        }
+        presentSavedMarginNote(note, on: pageID)
         showAIToast("已保留为页边批注")
         return true
     }
@@ -1464,13 +1453,7 @@ struct EditorView: View {
             showAIToast("未找到对应页边批注")
             return
         }
-        if currentPageID != match.pageID {
-            withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = match.pageID }
-        }
-        AIModuleBootstrap.activeController.openSavedMarginNote(match.note, on: match.pageID)
-        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
-            expandedMarginNoteID = match.note.id
-        }
+        presentSavedMarginNote(match.note, on: match.pageID)
     }
 
     @MainActor
@@ -1554,23 +1537,14 @@ struct EditorView: View {
     }
 
     @MainActor
-    private func triggerInlineMarginAction(_ action: AIQuickAction, quote: AIQuoteContext, customPrompt: String? = nil) {
-        let aiController = ensureAIControllerReady()
-        if action == .ask, customPrompt == nil {
-            aiController.dismissActiveMarginSession()
-            expandedMarginNoteID = nil
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                pendingInlineAskQuote = quote
-            }
-            refreshMeasuredPaperFrame()
-            return
+    private func triggerInlineMarginAction(_ action: AIQuickAction, quote: AIQuoteContext) {
+        guard let scope = marginCards.scope, scope.pageID == currentPageID,
+              quote.anchor?.pageID == scope.pageID else { return }
+        if action == .ask {
+            marginCards.compose(quote, in: scope)
+        } else {
+            marginCards.start(action, quote: quote, in: scope, controller: ensureAIControllerReady())
         }
-        pendingInlineAskQuote = nil
-        expandedMarginNoteID = nil
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-            aiController.startInlineMarginAction(action, quote: quote, customPrompt: customPrompt)
-        }
-        refreshMeasuredPaperFrame()
     }
 
     @MainActor
@@ -1731,134 +1705,9 @@ struct EditorView: View {
         return frames
     }
 
-    private var activePageMarginSession: AIMarginLiveSession? {
-        guard let pageID = currentPage?.id else { return nil }
-        guard let session = AIModuleBootstrap.activeController.activeMarginSession,
-              session.pageID == pageID else { return nil }
-        return session
-    }
-
-    private var activePageInlineAskQuote: AIQuoteContext? {
-        guard let pageID = currentPage?.id,
-              let quote = pendingInlineAskQuote,
-              quote.anchor?.pageID == pageID else { return nil }
-        return quote
-    }
-
-    private var hasActiveMarginPanel: Bool {
-        activePageMarginSession != nil || activePageInlineAskQuote != nil
-    }
-
-    private var currentPageHasMarginContent: Bool {
-        guard let page = currentPage else { return false }
-        return !page.aiMarginNotes.isEmpty || hasActiveMarginPanel
-    }
-
-    /// 横屏且处于铺满宽度（`.fitWidth` / 纵向滚动）时，仅在有活跃纸外页边回答/提问时预留右侧纸外空间；
-    /// 收起态不预留 64pt 空边，保证书页居中舒展；`.fitPage` 模式由 `recommendedPaperHorizontalShift` 微左移。
-    private func externalMarginTrailingReserve(in fullViewportSize: CGSize) -> CGFloat {
-        guard fullViewportSize.width > fullViewportSize.height,
-              fullViewportSize.width >= 760,
-              zoom <= 1.35,
-              !showingAISidebar,
-              hasActiveMarginPanel,
-              let page = currentPage,
-              page.paperFormat.size != .whiteboard,
-              notebook.kind != .whiteboard else { return 0 }
-        let fillsWidth = settings.scrollDirection == .vertical || settings.pageFitMode == .fitWidth
-        guard fillsWidth else { return 0 }
-        return min(308, max(256, fullViewportSize.width * 0.27))
-    }
-
-    private func externalMarginPaperShift(in fullViewportSize: CGSize, trailingReserve: CGFloat) -> CGFloat {
-        guard trailingReserve == 0,
-              hasActiveMarginPanel,
-              !showingAISidebar,
-              zoom <= 1.35,
-              fullViewportSize.width > fullViewportSize.height else { return 0 }
-        let rawPaper = resolvedPaperFrameInViewport(in: fullViewportSize, trailingReserve: 0, appliedShift: 0)
-        return AIMarginNoteLayoutEngine.recommendedPaperHorizontalShift(
-            viewportSize: fullViewportSize,
-            naturalPaperFrame: rawPaper,
-            hasActiveMarginAnswer: true
-        )
-    }
-
-    private func estimatedPaperFrameInViewport(
-        in fullViewportSize: CGSize,
-        trailingReserve: CGFloat,
-        appliedShift: CGFloat
-    ) -> CGRect {
-        guard let page = currentPage else { return .zero }
-        let contentSize = CGSize(
-            width: max(1, fullViewportSize.width - trailingReserve),
-            height: fullViewportSize.height
-        )
-        let pageWidth: CGFloat = settings.scrollDirection == .vertical
-            ? max(1, contentSize.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
-            : horizontalPageWidth(for: page, in: contentSize)
-        let pageHeight = page.height(forWidth: pageWidth)
-        let x = max(0, (contentSize.width - pageWidth) / 2) + appliedShift
-        let topInset = max(activeTopFloatingInset, EditorCanvasMetrics.horizontalFitPageMargin)
-        let y: CGFloat = pageHeight < contentSize.height - topInset
-            ? topInset + (contentSize.height - topInset - pageHeight) / 2
-            : topInset
-        return CGRect(x: x, y: y, width: pageWidth, height: pageHeight)
-    }
-
-    private func resolvedPaperFrameInViewport(
-        in fullViewportSize: CGSize,
-        trailingReserve: CGFloat,
-        appliedShift: CGFloat
-    ) -> CGRect {
-        let estimated = estimatedPaperFrameInViewport(
-            in: fullViewportSize,
-            trailingReserve: trailingReserve,
-            appliedShift: appliedShift
-        )
-        if measuredPaperFrameInViewport.width > 1,
-           measuredPaperFrameInViewport.height > 1,
-           (zoom > 1.02 || abs(measuredPaperFrameInViewport.width - estimated.width) <= 40) {
-            return measuredPaperFrameInViewport
-        }
-        return estimated
-    }
-
-    @MainActor
-    private func refreshMeasuredPaperFrame() {
-        guard hasActiveMarginPanel, let pageID = currentPage?.id else { return }
-        guard let globalRect = canvasViewport.paperFrameInGlobalCoordinates(for: pageID) else { return }
-        let localRect = CGRect(
-            x: globalRect.minX - viewportGlobalOrigin.x,
-            y: globalRect.minY - viewportGlobalOrigin.y,
-            width: globalRect.width,
-            height: globalRect.height
-        )
-        guard localRect.width > 1, localRect.height > 1 else { return }
-        let prev = measuredPaperFrameInViewport
-        let changed = abs(localRect.minX - prev.minX) > 0.5
-            || abs(localRect.minY - prev.minY) > 0.5
-            || abs(localRect.width - prev.width) > 0.5
-            || abs(localRect.height - prev.height) > 0.5
-        if changed {
-            measuredPaperFrameInViewport = localRect
-        }
-    }
-
     private var pagesScrollView: some View {
         GeometryReader { geometry in
-            let fullViewportSize = geometry.size
-            let trailingReserve = externalMarginTrailingReserve(in: fullViewportSize)
-            let contentSize = CGSize(
-                width: max(1, fullViewportSize.width - trailingReserve),
-                height: fullViewportSize.height
-            )
-            let paperShift = externalMarginPaperShift(
-                in: fullViewportSize,
-                trailingReserve: trailingReserve
-            )
-            let globalOrigin = geometry.frame(in: .global).origin
-
+            let contentSize = geometry.size
             ZStack(alignment: .topLeading) {
                 EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
                                historyController: !isReadOnlyMode && textDraft == nil ? controller : nil,
@@ -1884,131 +1733,33 @@ struct EditorView: View {
                     pagesContent(in: contentSize)
                 }
                 .frame(width: contentSize.width, height: contentSize.height)
-                .offset(x: paperShift)
-                .animation(.spring(response: 0.34, dampingFraction: 0.86), value: trailingReserve)
-                .animation(.spring(response: 0.34, dampingFraction: 0.86), value: paperShift)
-
-                if hasActiveMarginPanel, let page = currentPage {
-                    let pageWidth: CGFloat = settings.scrollDirection == .vertical
-                        ? max(1, contentSize.width - EditorCanvasMetrics.verticalHorizontalMargin * 2)
-                        : horizontalPageWidth(for: page, in: contentSize)
-                    let pageSize = CGSize(width: pageWidth, height: page.height(forWidth: pageWidth))
-                    let paperFrame = resolvedPaperFrameInViewport(
-                        in: fullViewportSize,
-                        trailingReserve: trailingReserve,
-                        appliedShift: paperShift
-                    )
-                    let pdfPage = page.pdfSource.flatMap { source in
-                        PDFDocumentCache.shared.page(
-                            at: model.pdfURL(assetID: source.assetID),
-                            index: source.pageIndex
-                        )
-                    }
-                    AIMarginExternalOverlayView(
-                        notes: page.aiMarginNotes,
-                        activeLiveSession: activePageMarginSession,
-                        pendingAskQuote: activePageInlineAskQuote,
-                        expandedNoteID: expandedMarginNoteID,
-                        pdfPage: pdfPage,
-                        pageSize: pageSize,
-                        paperFrameInViewport: paperFrame,
-                        viewportSize: fullViewportSize,
-                        extraRotation: page.rotationDegrees,
-                        viewportZoom: zoom,
-                        onToggleSaveSession: { session in
-                            toggleSaveMarginSession(session, on: page.id)
-                        },
-                        onUpdateNote: { updated in
-                            let canvas = canvasViewport.canvas(for: page.id)
-                            model.updateMarginNote(updated, on: page.id, undoManager: canvas?.undoManager)
-                            AIModuleBootstrap.activeController.openSavedMarginNote(updated, on: page.id)
-                        },
-                        onDeleteNote: { noteID in
-                            let canvas = canvasViewport.canvas(for: page.id)
-                            model.removeMarginNote(noteID, on: page.id, undoManager: canvas?.undoManager)
-                            if expandedMarginNoteID == noteID {
-                                expandedMarginNoteID = nil
-                            }
-                            if AIModuleBootstrap.activeController.activeMarginSession?.savedNoteID == noteID {
-                                AIModuleBootstrap.activeController.dismissActiveMarginSession()
-                            }
-                        },
-                        onContinueInSidebar: { session in
-                            continueMarginSessionInSidebar(session)
-                        },
-                        onDismissSession: {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                                expandedMarginNoteID = nil
-                                AIModuleBootstrap.activeController.dismissActiveMarginSession()
-                            }
-                        },
-                        onRetrySession: { session in
-                            let quote = AIQuoteContext(
-                                text: session.quotedText,
-                                notebookName: notebook.name,
-                                pageNumber: (model.index(of: page.id) ?? 0) + 1,
-                                sourceKind: .pdfSelection,
-                                anchor: session.anchor
-                            )
-                            let custom = session.action == .ask ? session.questionTitle : nil
-                            triggerInlineMarginAction(session.action, quote: quote, customPrompt: custom)
-                        },
-                        onSubmitInlineAsk: { quote, prompt in
-                            triggerInlineMarginAction(.ask, quote: quote, customPrompt: prompt)
-                        },
-                        onOpenSidebarForAsk: { quote in
-                            pendingInlineAskQuote = nil
-                            openAISidebar()
-                            AIModuleHooks.dispatchQuickAction(
-                                model.notebookID,
-                                notebook.name,
-                                model.loadFailed,
-                                .ask,
-                                quote,
-                                nil
-                            )
-                        },
-                        onDismissInlineAsk: {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                                pendingInlineAskQuote = nil
-                            }
-                        }
-                    )
-                    .zIndex(25)
+                if let scope = marginCards.scope, scope.pageID == currentPageID {
+                    let top = activeTopFloatingInset + 12
+                    let bounds = CGRect(x: 0, y: 0, width: max(0, contentSize.width - 24),
+                                        height: max(0, contentSize.height - top - 12))
+                    FloatingMarginCardsOverlay(store: marginCards, viewport: bounds, actions: marginActions(in: scope))
+                        .equatable()
+                        .padding(.top, top)
+                        .padding(.horizontal, 12)
+                        .zIndex(25)
                 }
             }
             .coordinateSpace(name: "editorViewport")
-            .onAppear {
-                viewportGlobalOrigin = globalOrigin
-                updateViewportSize(fullViewportSize)
-                canvasViewport.onViewportGeometryChanged = {
-                    DispatchQueue.main.async {
-                        refreshMeasuredPaperFrame()
-                    }
-                }
-                DispatchQueue.main.async { refreshMeasuredPaperFrame() }
-            }
-            .onChange(of: globalOrigin) { _, origin in
-                viewportGlobalOrigin = origin
-                refreshMeasuredPaperFrame()
-            }
-            .onChange(of: fullViewportSize) { _, size in
-                updateViewportSize(size)
-                DispatchQueue.main.async { refreshMeasuredPaperFrame() }
-            }
-            .onChange(of: trailingReserve) { _, _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { refreshMeasuredPaperFrame() }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { refreshMeasuredPaperFrame() }
-            }
-            .onChange(of: paperShift) { _, _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { refreshMeasuredPaperFrame() }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { refreshMeasuredPaperFrame() }
-            }
-            .onChange(of: activePageMarginSession?.id) { _, _ in
-                DispatchQueue.main.async { refreshMeasuredPaperFrame() }
+            .onChange(of: contentSize, initial: true) { _, size in updateViewportSize(size) }
+        }
+        .onChange(of: currentPageID, initial: true) { _, pageID in
+            if let pageID {
+                marginCards.activate(notebookID: model.notebookID, pageID: pageID)
+            } else {
+                marginCards.deactivate()
             }
         }
-        .task(id: activePDFTextKey) {
+        .onChange(of: currentPage?.aiMarginNotes) { _, notes in
+            if let scope = marginCards.scope, scope.pageID == currentPageID {
+                marginCards.reconcile(notes ?? [], in: scope)
+            }
+        }
+        .task(id: activePDFTextRequest) {
             await resolveActivePDFText()
         }
         .onChange(of: currentFindPageWidth) { _, _ in
@@ -2024,30 +1775,74 @@ struct EditorView: View {
             if pageID != mixedSelection?.pageID { mixedSelection = nil }
             if pageID != textSelection?.pageID { textSelection = nil }
             if pageID != imageSelection?.pageID { imageSelection = nil }
-            if AIModuleBootstrap.activeController.activeMarginSession?.pageID != pageID {
-                AIModuleBootstrap.activeController.dismissActiveMarginSession()
-            }
-            if pendingInlineAskQuote?.anchor?.pageID != pageID {
-                pendingInlineAskQuote = nil
-            }
-            expandedMarginNoteID = nil
-            measuredPaperFrameInViewport = .zero
-            DispatchQueue.main.async { refreshMeasuredPaperFrame() }
         }
     }
 
-    @MainActor
-    private func toggleSaveMarginSession(_ session: AIMarginLiveSession, on pageID: UUID) {
-        let aiController = AIModuleBootstrap.activeController
-        if session.isSavedAsNote, let savedID = session.savedNoteID {
-            let canvas = canvasViewport.canvas(for: pageID)
-            model.removeMarginNote(savedID, on: pageID, undoManager: canvas?.undoManager)
-            aiController.markActiveMarginSessionSaved(noteID: nil)
-            if expandedMarginNoteID == savedID { expandedMarginNoteID = nil }
-            showAIToast("已取消保留批注")
-        } else if let request = session.pinRequest {
-            _ = pinAIMarginNote(request, keepLiveSession: true)
+    private func marginActions(in scope: FloatingMarginScope) -> FloatingMarginActions {
+        func current(_ id: UUID) -> FloatingMarginCardState? {
+            guard currentPageID == scope.pageID, model.notebookID == scope.notebookID else { return nil }
+            return marginCards.card(id, in: scope)
         }
+        func removeNote(_ id: UUID) {
+            model.removeMarginNote(id, on: scope.pageID, undoManager: canvasViewport.canvas(for: scope.pageID)?.undoManager)
+        }
+        return FloatingMarginActions(
+            scope: scope,
+            raise: { marginCards.raise($0, in: scope) },
+            commitPosition: { marginCards.commitPosition($0, $1, in: scope) },
+            collapse: { marginCards.collapse($0, in: scope) },
+            beginEdit: { marginCards.beginEdit($0, in: scope) },
+            saveEdit: { id, markdown in
+                guard !model.loadFailed, let card = current(id), card.isEditing, var note = card.savedNote else { return }
+                let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                if note.contentMarkdown != trimmed {
+                    note.contentMarkdown = trimmed
+                    note.modifiedAt = Date()
+                    let canvas = canvasViewport.canvas(for: scope.pageID)
+                    model.updateMarginNote(note, on: scope.pageID, undoManager: canvas?.undoManager)
+                    marginCards.setSaved(note, for: id, in: scope)
+                }
+                marginCards.cancelEdit(id, in: scope)
+            },
+            cancelEdit: { marginCards.cancelEdit($0, in: scope) },
+            delete: { id in
+                guard !model.loadFailed, let noteID = current(id)?.savedNoteID else { return }
+                removeNote(noteID)
+                marginCards.collapse(id, in: scope)
+            },
+            toggleSave: { id in
+                guard !model.loadFailed, let card = current(id) else { return }
+                if let noteID = card.savedNoteID {
+                    removeNote(noteID)
+                    marginCards.setSaved(nil, for: id, in: scope)
+                    showAIToast("已取消保留批注")
+                } else if let request = card.session.pinRequest {
+                    _ = pinAIMarginNote(request)
+                }
+            },
+            followUp: { id in
+                guard let card = current(id) else { return }
+                continueMarginSessionInSidebar(card.session)
+            },
+            submit: { id, prompt in
+                guard let card = current(id), case .composer(let quote) = card.source,
+                      !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                marginCards.start(.ask, quote: quote, prompt: prompt, replacing: id, in: scope,
+                                  controller: ensureAIControllerReady())
+            },
+            retry: { id in
+                guard let card = current(id), case .failed(let quote, let action, _) = card.source else { return }
+                marginCards.start(action, quote: quote, prompt: action == .ask ? card.title : nil,
+                                  replacing: id, in: scope, controller: ensureAIControllerReady())
+            },
+            openAskInSidebar: { id in
+                guard let card = current(id), case .composer(let quote) = card.source else { return }
+                marginCards.collapse(id, in: scope)
+                openAISidebar()
+                AIModuleHooks.dispatchQuickAction(model.notebookID, notebook.name, model.loadFailed, .ask, quote, nil)
+            }
+        )
     }
 
     @MainActor
@@ -2302,6 +2097,12 @@ struct EditorView: View {
                 pdfURL: { model.pdfURL(assetID: $0) }
             )
         }()
+        let pdfKey = page.pdfSource.flatMap { source -> PDFPageTextCacheKey? in
+            guard isActive || !page.aiMarginNotes.isEmpty else { return nil }
+            return PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID), pageIndex: source.pageIndex)
+        }
+        let marginSnapshot = marginPageSnapshot(for: page, size: pageSize, pdfKey: pdfKey)
+        let scope = marginCards.scope
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(page.paperFormat.color.surface)
@@ -2438,12 +2239,20 @@ struct EditorView: View {
             }
 
             // 纸面同坐标系蓝色虚线下划线与轻点命中层（位于画布与链接之上、文字选择层之下）。
-            marginUnderlineLayer(on: page, isActive: isActive, pageSize: pageSize,
-                                 renderingZoom: renderingZoom)
+            if let marginSnapshot {
+                AIMarginPageUnderlineOverlayView(
+                    snapshot: marginSnapshot,
+                    openNoteIDs: scope?.pageID == page.id ? marginCards.openNoteIDs : [],
+                    pageSize: pageSize, renderingZoom: renderingZoom,
+                    isTapEnabled: marginUnderlineTapEnabled(on: page, isActive: isActive),
+                    onTapNote: { toggleMarginNote($0, on: page.id, in: scope) }
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
 
-            // `A|` 模式：直接拖选；画笔/阅读模式：常驻手指长按划选（Pencil 书写与翻页滚动零干扰）。
             pdfTextSelectionLayer(on: page, isActive: isActive, pageSize: pageSize,
-                                  renderingZoom: renderingZoom, pdfLinks: pdfLinks)
+                                  renderingZoom: renderingZoom, pdfLinks: pdfLinks,
+                                  pdfKey: pdfKey, marginSnapshot: marginSnapshot, scope: scope)
 
             if let findHighlight, findHighlight.kind == .precise,
                findHighlight.pageID == page.id,
@@ -2484,51 +2293,43 @@ struct EditorView: View {
         .frame(maxWidth: settings.scrollDirection == .vertical ? .infinity : nil)
     }
 
-    private var activePDFTextKey: PDFPageTextCacheKey? {
-        guard let source = currentPage?.pdfSource else { return nil }
-        return PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID), pageIndex: source.pageIndex)
+    private struct PDFTextRequest: Equatable {
+        let scope: FloatingMarginScope
+        let key: PDFPageTextCacheKey
     }
 
-    /// SwiftUI 在翻页、更换笔记本和关闭时取消旧任务。只有当前页主动解析，邻页仅使用缓存。
+    private var activePDFTextRequest: PDFTextRequest? {
+        guard let scope = marginCards.scope, scope.pageID == currentPageID, let source = currentPage?.pdfSource,
+              let key = PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID),
+                                                   pageIndex: source.pageIndex) else { return nil }
+        return PDFTextRequest(scope: scope, key: key)
+    }
+
     @MainActor
     private func resolveActivePDFText() async {
+        guard let request = activePDFTextRequest else {
+            activePDFText = nil
+            return
+        }
         let provider = PDFPageOCRService.shared
-        let key = activePDFTextKey
-        activePDFText = key.flatMap { provider.cachedDocument(for: $0.fingerprint.url, pageIndex: $0.pageIndex) }
-        guard let key, activePDFText == nil else { return }
+        let key = request.key
+        activePDFText = provider.cachedDocument(for: key.fingerprint.url, pageIndex: key.pageIndex)
+        guard activePDFText == nil else { return }
         guard let resolved = try? await provider.resolveDocument(for: key.fingerprint.url, pageIndex: key.pageIndex),
-              !Task.isCancelled, activePDFTextKey == key, resolved.cacheKey == key else { return }
+              !Task.isCancelled, activePDFTextRequest == request, resolved.cacheKey == key else { return }
         activePDFText = resolved
     }
 
-    /// 纸面同坐标系蓝色虚线下划线层：与 PDF 渲染共享坐标系，50%–400% 缩放与四向旋转下 0 像素漂移。
-    @ViewBuilder
-    private func marginUnderlineLayer(on page: Page, isActive: Bool, pageSize: CGSize,
-                                      renderingZoom: CGFloat) -> some View {
-        let pageSession = activePageMarginSession?.pageID == page.id ? activePageMarginSession : nil
-        let pageAskQuote = activePageInlineAskQuote?.anchor?.pageID == page.id ? activePageInlineAskQuote : nil
-        if !page.aiMarginNotes.isEmpty || pageSession != nil || pageAskQuote != nil {
-            let pdfPage = page.pdfSource.flatMap { source in
-                PDFDocumentCache.shared.page(
-                    at: model.pdfURL(assetID: source.assetID),
-                    index: source.pageIndex
-                )
+    private func marginPageSnapshot(for page: Page, size: CGSize,
+                                    pdfKey: PDFPageTextCacheKey?) -> AIMarginNoteLayoutEngine.PageSnapshot? {
+        let anchors = marginCards.scope?.pageID == page.id ? marginCards.unsavedAnchors : [:]
+        guard !page.aiMarginNotes.isEmpty || !anchors.isEmpty else { return nil }
+        return marginProjections.snapshot(pageID: page.id, pdfKey: pdfKey, pageSize: size,
+                                          extraRotation: page.rotationDegrees, notes: page.aiMarginNotes,
+                                          unsavedAnchors: anchors) {
+            page.pdfSource.flatMap {
+                PDFDocumentCache.shared.page(at: model.pdfURL(assetID: $0.assetID), index: $0.pageIndex)
             }
-            AIMarginPageUnderlineOverlayView(
-                notes: page.aiMarginNotes,
-                activeLiveSession: pageSession,
-                pendingAskQuote: pageAskQuote,
-                expandedNoteID: isActive ? expandedMarginNoteID : nil,
-                pdfPage: pdfPage,
-                pageSize: pageSize,
-                extraRotation: page.rotationDegrees,
-                renderingZoom: renderingZoom,
-                isTapEnabled: marginUnderlineTapEnabled(on: page, isActive: isActive),
-                onTapNote: { note in
-                    toggleMarginNote(note, on: page.id)
-                }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 6))
         }
     }
 
@@ -2548,32 +2349,24 @@ struct EditorView: View {
         return true
     }
 
-    private func toggleMarginNote(_ note: AIMarginNote, on pageID: UUID) {
-        let currentExpandedID = activePageMarginSession?.savedNoteID
-            ?? activePageMarginSession?.id
-            ?? expandedMarginNoteID
-        if currentExpandedID == note.id {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                expandedMarginNoteID = nil
-                pendingInlineAskQuote = nil
-                AIModuleBootstrap.activeController.dismissActiveMarginSession()
-            }
-            return
+    private func toggleMarginNote(_ id: UUID, on pageID: UUID, in scope: FloatingMarginScope?) {
+        guard let scope, scope == marginCards.scope, scope.pageID == pageID, pageID == currentPageID,
+              let note = currentPage?.aiMarginNotes.first(where: { $0.id == id }) else { return }
+        let controller = AIModuleBootstrap.activeController
+        if controller.notebookID != model.notebookID, controller.activeMarginSession?.isStreaming != true {
+            controller.loadNotebook(id: model.notebookID, name: notebook.name, isReadOnlyDocument: model.loadFailed)
         }
-        pendingInlineAskQuote = nil
-        let aiController = ensureAIControllerReady()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-            expandedMarginNoteID = note.id
-            aiController.openSavedMarginNote(note, on: pageID)
-        }
-        DispatchQueue.main.async { refreshMeasuredPaperFrame() }
+        marginCards.openSaved(note, in: scope, controller: controller, toggle: true)
     }
 
     /// PDF 文字选择层：`A|` 模式直接拖选；画笔/阅读模式常驻手指长按划选。
     @ViewBuilder
     private func pdfTextSelectionLayer(on page: Page, isActive: Bool, pageSize: CGSize,
                                        renderingZoom: CGFloat,
-                                       pdfLinks: [PDFLinkTarget]) -> some View {
+                                       pdfLinks: [PDFLinkTarget],
+                                       pdfKey key: PDFPageTextCacheKey?,
+                                       marginSnapshot: AIMarginNoteLayoutEngine.PageSnapshot?,
+                                       scope: FloatingMarginScope?) -> some View {
         if isActive, overlayTool == nil, let source = page.pdfSource,
            let pdfPage = PDFDocumentCache.shared.page(
                at: model.pdfURL(assetID: source.assetID),
@@ -2581,7 +2374,6 @@ struct EditorView: View {
            ) {
             let visibleRegion = canvasViewport.visibleRegion(for: page.id)
             let url = model.pdfURL(assetID: source.assetID)
-            let key = PDFPageOCRService.cacheKey(for: url, pageIndex: source.pageIndex)
             let document = activePDFText?.cacheKey == key ? activePDFText
                 : PDFPageOCRService.shared.cachedDocument(for: url, pageIndex: source.pageIndex)
             let direct = tools.mode == .pdfText
@@ -2597,21 +2389,18 @@ struct EditorView: View {
                     interactiveExclusionRects: exclusionRects,
                     onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
                     onTapMarginAnnotation: direct && !page.aiMarginNotes.isEmpty ? { point in
-                        guard let hit = AIMarginNoteLayoutEngine.hitTestMarginNote(
-                            at: point,
-                            notes: page.aiMarginNotes,
-                            pdfPage: pdfPage,
-                            pageSize: pageSize,
-                            extraRotation: page.rotationDegrees,
-                            viewportZoom: renderingZoom
-                        ) else {
+                        guard let hit = marginSnapshot?.hitTest(at: point, viewportZoom: renderingZoom) else {
                             return false
                         }
-                        toggleMarginNote(hit, on: page.id)
+                        toggleMarginNote(hit, on: page.id, in: scope)
                         return true
                     } : nil,
-                    onAIAction: handlePDFTextAIAction,
+                    onAIAction: { action, text in
+                        guard let scope, scope == marginCards.scope, scope.pageID == page.id else { return }
+                        handlePDFTextAIAction(action, text)
+                    },
                     onAIActionWithPayload: { action, payload in
+                        guard let scope, scope == marginCards.scope, scope.pageID == page.id else { return }
                         handlePDFTextAIActionWithPayload(action, payload, on: page)
                     },
                     pageTextDocument: document,

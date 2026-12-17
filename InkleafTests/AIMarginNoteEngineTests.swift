@@ -583,6 +583,87 @@ final class AIMarginNoteEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testSixSeededNotesHaveDistinctRealLinesAndShareOneProjectionDuringPanAndZoom() throws {
+        let data = PerformanceFixture.makePDFData(pageCount: 1, marginNoteCount: 6)
+        let document = try XCTUnwrap(PDFDocument(data: data))
+        let page = try XCTUnwrap(document.page(at: 0))
+        let pageID = UUID()
+        let fixture = try PerformanceFixture.marginNotes(count: 6, on: page, pageID: pageID,
+                                                         assetID: UUID(), notebookName: "批注测试")
+        XCTAssertEqual(Set(fixture.notes.map(\.id)).count, 6)
+        XCTAssertEqual(Set(fixture.notes.compactMap { $0.linePDFRects.first?.y }).count, 6)
+        XCTAssertEqual(fixture.conversation.messages.count, 12)
+        let cache = AIMarginNoteLayoutEngine.PageSnapshotCache()
+        let size = CGSize(width: 595, height: 842)
+        let url = root.appendingPathComponent("fixture.pdf")
+        let key = PDFPageTextCacheKey(fingerprint: PDFSourceFingerprint(
+            url: url, fileSize: Int64(data.count), modificationTimeInterval: 1
+        ), pageIndex: 0)
+        var notes = fixture.notes
+        let initial = cache.snapshot(pageID: pageID, pdfKey: key, pageSize: size, extraRotation: 0,
+                                     notes: notes, unsavedAnchors: [:]) { page }
+        XCTAssertEqual(initial.items.count, 6)
+        notes[0].contentMarkdown += "编辑后仍复用"
+        for i in 0..<100 {
+            let zoom = 0.5 + CGFloat(i % 8) * 0.5
+            let snapshot = cache.snapshot(pageID: pageID, pdfKey: key, pageSize: size, extraRotation: 0,
+                                          notes: notes, unsavedAnchors: [:]) {
+                XCTFail("平移缩放无需再加载 PDFPage")
+                return nil
+            }
+            XCTAssertTrue(snapshot === initial)
+            for item in snapshot.items {
+                let frame = try XCTUnwrap(item.accessibilityRect)
+                XCTAssertEqual(item.rects, [frame])
+                let view = CGAffineTransform(translationX: -CGFloat(i), y: CGFloat(i)).scaledBy(x: zoom, y: zoom)
+                let point = CGPoint(x: frame.midX, y: frame.midY).applying(view)
+                XCTAssertEqual(snapshot.hitTest(at: point.applying(view.inverted()), viewportZoom: zoom), item.id)
+            }
+        }
+        XCTAssertEqual(cache.projectionCount, 1)
+    }
+
+    @MainActor
+    func testProjectionInvalidatesOnlyChangedPageForPDFSizeRotationAndAnchors() throws {
+        let cache = AIMarginNoteLayoutEngine.PageSnapshotCache()
+        let data = PerformanceFixture.makePDFData(pageCount: 1)
+        let document = try XCTUnwrap(PDFDocument(data: data))
+        let page = try XCTUnwrap(document.page(at: 0))
+        let pageID = UUID()
+        var saved = note(lines: [CGRect(x: 22, y: 40, width: 80, height: 10)])
+        var time: TimeInterval = 1
+        var size = CGSize(width: 595, height: 842)
+        var rotation = 0
+        var anchors: [UUID: AIQuotedSelectionAnchor] = [:]
+        func snapshot(_ id: UUID) -> AIMarginNoteLayoutEngine.PageSnapshot {
+            let fingerprint = PDFSourceFingerprint(url: root, fileSize: 34, modificationTimeInterval: time)
+            return cache.snapshot(pageID: id, pdfKey: PDFPageTextCacheKey(fingerprint: fingerprint, pageIndex: 0),
+                                  pageSize: size, extraRotation: rotation, notes: [saved],
+                                  unsavedAnchors: anchors) { page }
+        }
+        let first = snapshot(pageID)
+        XCTAssertFalse(snapshot(UUID()) === first)
+        XCTAssertTrue(snapshot(pageID) === first)
+        time += 1
+        let replaced = snapshot(pageID)
+        XCTAssertFalse(replaced === first)
+        size.width += 40
+        let resized = snapshot(pageID)
+        XCTAssertFalse(resized === replaced)
+        rotation = 90
+        let rotated = snapshot(pageID)
+        XCTAssertFalse(rotated === resized)
+        saved.linePDFRects[0].x += 10
+        let moved = snapshot(pageID)
+        XCTAssertNotEqual(rotated.items.first?.rects, moved.items.first?.rects)
+        anchors[UUID()] = AIQuotedSelectionAnchor(pageID: pageID, linePDFRects: saved.linePDFRects)
+        let withLive = snapshot(pageID)
+        XCTAssertEqual(withLive.unsavedRects, moved.items.first?.rects)
+        XCTAssertTrue(snapshot(pageID) === withLive)
+        XCTAssertEqual(cache.projectionCount, 7)
+    }
+
+    @MainActor
     func testProjectPageHighlightsMatchesPDFSelectionAcrossRotationsAndFallback() async throws {
         for scan in [false, true] {
             let url = try PDFOCRFixture.withFile(PDFOCRFixture.rotatedData(isScan: scan))
