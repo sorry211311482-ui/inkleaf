@@ -5,7 +5,7 @@
 ## 1. Git 基线与刷新方式
 
 - **代码基线提交**：`cb6b6ad3ecdbc05ccf1e00eb502e73c2de582272`（短哈希 `cb6b6ad`，分支 `sorry211311482-ui/指挥分支`）
-- **覆盖范围**：`Inkleaf/`（106 文件 / 47996 行）、`InkleafTests/`（40 文件 / 438 用例）、`InkleafUITests/`（27 文件 / 147 用例）
+- **覆盖范围**：`Inkleaf/`（106 文件 / 48561 行）、`InkleafTests/`（40 文件 / 438 用例）、`InkleafUITests/`（28 文件 / 150 用例）
 - **关联既有文档**：架构约定见 `ARCHITECTURE.md`，功能验收清单见 `feature_list.json`，会话进度见 `claude-progress.txt`，构建脚本见 `init.sh`。
 - **版本变化时如何检查与刷新**：
   ```bash
@@ -161,7 +161,7 @@
   - `Inkleaf/AI/AIConversationStore.swift` (32L) — `AIConversationStore`:L3
   - `Inkleaf/AI/AIKeychainStore.swift` (70L) — `KeychainAIKeyStore`:L4, `InMemoryAIKeychainStore`:L55
   - `Inkleaf/AI/AILocalSecrets.swift` (20L) — `AILocalSecrets`:L3
-  - `Inkleaf/AI/AIMarginNoteCardView.swift` (507L) — `AIMarginAnswerView`:L45, `AIMarginInlineAskView`:L356
+  - `Inkleaf/AI/AIMarginNoteCardView.swift` (616L) — `AIMarginAnswerView`:L45, `AIMarginInlineAskView`:L432
   - `Inkleaf/AI/AIMarginNoteContracts.swift` (167L) — `AIMarginSide`:L7, `AIMarginNoteTint`:L13, `AIMarginCodableRect`:L21, `AIQuotedSelectionAnchor`:L40, `AIMarginNote`:L53
   - `Inkleaf/AI/AIMarginNoteLayoutEngine.swift` (452L) — `AIMarginNoteLayoutEngine`:L3, `ProjectedNote`:L57, `PageSnapshot`:L66, `PageSnapshotCache`:L82
   - `Inkleaf/AI/AIMarginNotesOverlayView.swift` (177L) — `AIMarginPageUnderlineOverlayView`:L5
@@ -173,7 +173,7 @@
   - `Inkleaf/AI/AIUsageStore.swift` (116L) — `AIUsageStore`:L4
   - `Inkleaf/AI/EditorAISidebarView.swift` (2757L) — `EditorAISidebarView`:L5, `AIPageActionFailurePresentation`:L2352, `ActionKind`:L2353, `ActionOption`:L2361, `AIPageAttachmentConfirmationSheet`:L2559
   - `Inkleaf/AI/FloatingMarginCardState.swift` (430L) — `FloatingMarginScope`:L6, `FloatingMarginCardSource`:L12, `FloatingMarginInteractionHost`:L21, `FloatingMarginActions`:L26, `FloatingMarginCardState`:L43
-  - `Inkleaf/AI/FloatingMarginCardsOverlay.swift` (91L) — `FloatingMarginCardsOverlay`:L6, `FloatingMarginCardHost`:L72
+  - `Inkleaf/AI/FloatingMarginCardsOverlay.swift` (547L) — `FloatingMarginCardsOverlay`:L6, `FloatingMarginCardMetrics`:L215, `FloatingMarginCardHost`:L502
 - **`Inkleaf/Export/`**：
   - `Inkleaf/Export/PageExporter.swift` (226L) — `PageExporter`:L7
   - `Inkleaf/Export/ShareSheet.swift` (19L) — `ExportedFile`:L5, `ShareSheet`:L11

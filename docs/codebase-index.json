@@ -11,11 +11,11 @@
   ],
   "stats": {
     "sourceFiles": 106,
-    "sourceLines": 47996,
+    "sourceLines": 48561,
     "unitTestFiles": 40,
     "unitTestMethods": 438,
-    "uiTestFiles": 27,
-    "uiTestMethods": 147
+    "uiTestFiles": 28,
+    "uiTestMethods": 150
   },
   "hotPaths": [
     {
@@ -679,7 +679,7 @@
       },
       {
         "file": "Inkleaf/AI/AIMarginNoteCardView.swift",
-        "lines": 507,
+        "lines": 616,
         "types": [
           {
             "kind": "struct",
@@ -689,7 +689,7 @@
           {
             "kind": "struct",
             "name": "AIMarginInlineAskView",
-            "line": 356
+            "line": 432
           }
         ]
       },
@@ -1006,7 +1006,7 @@
       },
       {
         "file": "Inkleaf/AI/FloatingMarginCardsOverlay.swift",
-        "lines": 91,
+        "lines": 547,
         "types": [
           {
             "kind": "struct",
@@ -1014,9 +1014,14 @@
             "line": 6
           },
           {
+            "kind": "enum",
+            "name": "FloatingMarginCardMetrics",
+            "line": 215
+          },
+          {
             "kind": "struct",
             "name": "FloatingMarginCardHost",
-            "line": 72
+            "line": 502
           }
         ]
       }
@@ -5167,6 +5172,24 @@
         {
           "name": "testEmptyOutlineSidebarStaysDockedFullHeightBelowToolbar",
           "line": 145
+        }
+      ]
+    },
+    {
+      "file": "InkleafUITests/FloatingMarginCardUITests.swift",
+      "class": "FloatingMarginCardUITests",
+      "methods": [
+        {
+          "name": "testMultiCardCapacityLimitCascadeAndSwitcher",
+          "line": 85
+        },
+        {
+          "name": "testSequentialDragClampAndRaiseIsolation",
+          "line": 146
+        },
+        {
+          "name": "testCardEditDeleteCollapseIsolationAndRotationClamp",
+          "line": 207
         }
       ]
     },
