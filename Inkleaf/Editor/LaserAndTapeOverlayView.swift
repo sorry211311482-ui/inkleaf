@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PageOverlayTool {
+enum PageOverlayTool: String, Codable {
     case laser, tape
 }
 

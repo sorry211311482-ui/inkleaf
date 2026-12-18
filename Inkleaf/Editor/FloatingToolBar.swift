@@ -6,9 +6,9 @@ import SwiftUI
 /// 一级主工具（画笔 / 橡皮擦 / 套索 / 形状 / 文本 / 图片 / PDF 选字）已全部搬到
 /// Row 2 的 `GoodNotesTopChrome`，这里不再重复任何主工具按钮，底部完全留给纸张。
 struct FloatingToolBar: View {
-    @Bindable var tools: DrawingToolState
     let controller: CanvasController
-    @Bindable var settings: AppSettings
+    private var tools: DrawingToolState { controller.toolState }
+    private var settings: AppSettings { controller.settings }
     var showPaletteRequest: Int = 0
     var showPenPopoverRequest: Int = 0
     var onShapeFill: ((ElementColor?) -> Void)?
@@ -59,17 +59,10 @@ struct FloatingToolBar: View {
         case pen, width(Int), color(Int)
     }
     @State private var editor: SlotEditor?
-    @State private var lastWidthSlot: Int?
-    @State private var lastColorSlot: Int?
     private var isMarker: Bool { tools.mode == .ink && tools.kind == .marker }
     private var isPencil: Bool { tools.mode == .ink && tools.kind == .pencil }
     private var isWritingFamily: Bool {
         tools.mode == .ink && tools.kind.isWritingFamily
-    }
-    private var widths: [CGFloat] {
-        if isMarker { return settings.markerWidthSlots }
-        if isPencil { return settings.pencilWidthSlots }
-        return settings.penWidthSlots
     }
     private var colors: [RecentInkColor] {
         if isMarker { return settings.markerColorSlots }
@@ -92,7 +85,7 @@ struct FloatingToolBar: View {
                     else if isPencil { settings.pencilWidthSlots[slot] = value }
                     else { settings.penWidthSlots[slot] = value }
                 }
-                tools.update(width: value, for: tools.kind)
+                tools.update(width: value, for: tools.kind, slot: slot)
             }
         )
     }
@@ -103,30 +96,23 @@ struct FloatingToolBar: View {
             if isMarker { settings.markerColorSlots[slot] = entry }
             else if isPencil { settings.pencilColorSlots[slot] = entry }
             else { settings.penColorSlots[slot] = entry }
-            tools.update(color: entry.color, for: tools.kind)
+            tools.update(color: entry.color, for: tools.kind, slot: slot)
             editor = nil
         })
     }
 
-    private var supportsStrokeStyles: Bool {
-        tools.mode == .ink && (tools.kind == .ballpoint || tools.kind == .pen || tools.kind == .brush)
-    }
-
     private func styleBinding(slot: Int) -> Binding<InkStrokeStyle> {
         Binding(
-            get: {
-                guard settings.penStyleSlots.indices.contains(slot) else { return .solid }
-                return settings.penStyleSlots[slot]
-            },
+            get: { controller.strokeStyle(at: slot) },
             set: { value in
                 guard settings.penStyleSlots.indices.contains(slot) else { return }
                 settings.penStyleSlots[slot] = value
-                settings.activePenWidthSlot = slot
             }
         )
     }
 
     @ViewBuilder private var slotPopover: some View {
+        @Bindable var settings = controller.settings
         if let editor {
             switch editor {
             case .pen:
@@ -147,11 +133,11 @@ struct FloatingToolBar: View {
                 )
             case .width(let index):
                 ToolSlotPopoverView(
-                    title: supportsStrokeStyles ? "笔画设置" : "笔头粗细度",
+                    title: isWritingFamily ? "笔画设置" : "笔头粗细度",
                     detail: nil,
                     content: .width(widthBinding(slot: index), widthRange, current.color),
                     selectedPen: tools.kind,
-                    strokeStyle: supportsStrokeStyles ? styleBinding(slot: index) : nil,
+                    strokeStyle: isWritingFamily ? styleBinding(slot: index) : nil,
                     markerStraightLine: $settings.highlighterStraightLine,
                     dismiss: { self.editor = nil }
                 )
@@ -175,9 +161,6 @@ struct FloatingToolBar: View {
         .padding(.bottom, 2)
         .overlay(alignment: .bottom) {
             slotPopover.alignmentGuide(.bottom) { $0[.top] }
-        }
-        .onAppear {
-            controller.toolState = tools
         }
         .onChange(of: tools.mode) { editor = nil }
         .onChange(of: tools.kind) { _, _ in
@@ -329,6 +312,7 @@ struct FloatingToolBar: View {
 
     @ViewBuilder
     private var attributeContent: some View {
+        @Bindable var settings = controller.settings
         switch tools.mode {
         case .overlay:
             EmptyView() // 激光笔和胶带的属性由 PageToolCapsules 显示。
@@ -501,22 +485,16 @@ struct FloatingToolBar: View {
     }
 
     private var quickWidthButtons: some View {
-        let effectiveWidths = widths.map { PenWidthSpec.clamped($0, for: tools.kind) }
-        let selected = lastWidthSlot.flatMap {
-            effectiveWidths.indices.contains($0) && effectiveWidths[$0] == current.width ? $0 : nil
-        } ?? effectiveWidths.firstIndex(of: current.width)
+        let effectiveWidths = controller.widthSlots
+        let selected = controller.selectedWidthSlot
         return HStack(spacing: 2) {
             ForEach(effectiveWidths.indices, id: \.self) { index in
                 let width = effectiveWidths[index]
                 let isSelected = selected == index
-                let slotStyle = supportsStrokeStyles && settings.penStyleSlots.indices.contains(index)
-                    ? settings.penStyleSlots[index]
-                    : .solid
+                let slotStyle = controller.strokeStyle(at: index)
                 Button {
-                    lastWidthSlot = index
-                    settings.activePenWidthSlot = index
                     editor = isSelected && editor != .width(index) ? .width(index) : nil
-                    tools.update(width: width, for: tools.kind)
+                    tools.update(width: width, for: tools.kind, slot: index)
                 } label: {
                     ZStack {
                         if isSelected {
@@ -570,16 +548,13 @@ struct FloatingToolBar: View {
     }
 
     private var quickColorButtons: some View {
-        let ink = RecentInkColor(color: current.color)
-        let matches = colors.indices.filter { index in ink.map(colors[index].matches) == true }
-        let selected = lastColorSlot.flatMap { matches.contains($0) ? $0 : nil } ?? matches.first
+        let selected = current.selectedColorSlot(in: colors)
         return ForEach(colors.indices, id: \.self) { index in
             let color = colors[index].color
             let isSelected = selected == index
             Button {
-                lastColorSlot = index
                 editor = isSelected && editor != .color(index) ? .color(index) : nil
-                tools.update(color: color, for: tools.kind)
+                tools.update(color: color, for: tools.kind, slot: index)
             } label: {
                 ZStack {
                     if isSelected {

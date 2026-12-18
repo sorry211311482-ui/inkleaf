@@ -322,15 +322,20 @@ final class PenSlotsAndEraserTests: XCTestCase {
     @MainActor
     func testDashReplacementLeavesNativeStrokeWhenNextContactBegins() async {
         let page = DrawingCanvas.PageDrawingView()
-        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController()) { _ in }
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = CanvasController(settings: AppSettings(defaults: defaults))
+        controller.toolState.select(.ballpoint)
+        controller.settings.penStyleSlots[1] = .dashed
+        let coordinator = DrawingCanvas.Coordinator(controller: controller) { _ in }
         let previous = eraserTestStroke(throughY: 50)
         let first = eraserTestStroke(throughY: 100)
         let firstDrawing = PKDrawing(strokes: [previous, first])
         page.applyInitialDrawing(PKDrawing(strokes: [previous]))
         coordinator.page = page
         page.canvas.delegate = coordinator
-        coordinator.activeStrokeStyle = .dashed
-        coordinator.configureTool(PKInkingTool(.monoline, color: .black, width: 3),
+        coordinator.configureTool(controller.toolState.tool(on: .white),
                                   highlightEraserActive: false, eraserWidth: 36)
 
         coordinator.canvasViewDidBeginUsingTool(page.canvas)

@@ -7,15 +7,15 @@ final class SmartShapeAndLassoTests: XCTestCase {
     private let color = ElementColor(Color.blue.resolve(in: EnvironmentValues()))
 
     func testSmartFitAndAutomaticFill() throws {
-        let tools = DrawingToolState()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tools = DrawingToolState(defaults: defaults)
         tools.selectShape(.arrow)
         tools.selectAutoShape()
         XCTAssertEqual(tools.mode, .shape)
         XCTAssertTrue(tools.isAutoShape)
 
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults)
         XCTAssertFalse(settings.shapeAutoFill)
         settings.shapeAutoFill = true

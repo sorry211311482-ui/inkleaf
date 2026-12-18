@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct InkleafApp: App {
     init() {
+        AppSettings.prepareForLaunch(arguments: CommandLine.arguments)
         AIModuleBootstrap.install()
         // UI 测试夹具：-resetLibrary 启动时默认展开左侧书架分类栏，保证既有几何断言零回归。
         if CommandLine.arguments.contains("-resetLibrary") {

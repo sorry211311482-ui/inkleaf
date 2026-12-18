@@ -21,6 +21,76 @@ final class PenSlotsAndEraserUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tool.pen"].waitForExistence(timeout: 8))
     }
 
+    func testRestoredBallpointFirstStrokeAndDoubleTapAfterReopening() throws {
+        let app = openEditor()
+        let pen = app.buttons["tool.pen"]
+        pen.tap()
+        app.buttons["penPopover.type.ballpoint"].tap()
+        app.buttons["penPopover.close"].tap()
+        app.buttons["tool.quickWidth.medium"].tap()
+        let dashed = app.buttons["tool.strokeStyle.dashed"]
+        let solid = app.buttons["tool.strokeStyle.solid"]
+        dashed.tap()
+        app.buttons["完成"].tap()
+        let thin = app.buttons["tool.quickWidth.thin"]
+        thin.tap()
+        app.terminate()
+        app.launchArguments = ["-settings.fingerDrawing", "YES", "-pencilTestTrigger"]
+        app.launch()
+        enterNotebook(app)
+        XCTAssertEqual(pen.label, "圆珠笔")
+        XCTAssertTrue(thin.isSelected)
+        try assertFirstLine(in: app, y: 0.42, dashed: false)
+        thin.tap()
+        XCTAssertTrue(solid.isSelected)
+        dashed.tap()
+        app.buttons["完成"].tap()
+
+        app.buttons["editor.backToLibrary"].tap()
+        enterNotebook(app)
+        XCTAssertTrue(thin.isSelected)
+        try assertFirstLine(in: app, y: 0.54, dashed: true)
+        thin.tap()
+        XCTAssertTrue(dashed.isSelected)
+        solid.tap()
+        app.buttons["完成"].tap()
+        try assertFirstLine(in: app, y: 0.66, dashed: false)
+
+        app.buttons["tool.marker"].tap()
+        app.buttons["tool.eraser"].tap()
+        app.buttons["editor.backToLibrary"].tap()
+        enterNotebook(app)
+        XCTAssertTrue(app.buttons["tool.eraser"].isSelected)
+        app.buttons["editor.test.pencilDoubleTap"].tap()
+        XCTAssertTrue(app.buttons["tool.marker"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tool.marker"].isSelected)
+    }
+
+    // 检查横线中部有黑色笔迹的像素列占比，以区分连续书写、虚线和空白。
+    private func assertFirstLine(in app: XCUIApplication, y: CGFloat, dashed: Bool) throws {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: y))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: y))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).screenPoint
+        let strip = CGRect(x: center.x - 100, y: center.y - 6, width: 200, height: 12)
+        let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let shot = XCUIScreen.main.screenshot().image
+            let area = strip.applying(CGAffineTransform(scaleX: shot.scale, y: shot.scale))
+            guard let image = shot.cgImage?.cropping(to: area),
+                  let context = CGContext(data: nil, width: image.width, height: image.height,
+                                          bitsPerComponent: 8, bytesPerRow: image.width,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+                  let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            let inkColumns = (0..<image.width).filter { x in
+                (0..<image.height).contains { y in bytes[y * image.width + x] < 140 }
+            }
+            let ratio = Double(inkColumns.count) / Double(image.width)
+            return dashed ? (0.2...0.88).contains(ratio) : ratio > 0.96
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [rendered], timeout: 5), .completed, dashed ? "应为虚线" : "应为实线")
+    }
+
     func testWidthSlotCanBeEditedAndRestoredAfterLaunch() {
         let app = openEditor()
         let slot = app.buttons["tool.quickWidth.medium"]

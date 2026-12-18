@@ -587,8 +587,15 @@ final class EditorModelTests: XCTestCase {
 
     // MARK: 工具切换
 
+    private func makeTools() -> DrawingToolState {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return DrawingToolState(defaults: defaults)
+    }
+
     func testToggleEraserReturnsToLasso() {
-        let tools = DrawingToolState()
+        let tools = makeTools()
         tools.select(.lasso)
         tools.toggleEraser()
         XCTAssertEqual(tools.mode, .eraser)
@@ -597,7 +604,7 @@ final class EditorModelTests: XCTestCase {
     }
 
     func testToolbarEraserRemembersLassoAndPenHistory() {
-        let tools = DrawingToolState()
+        let tools = makeTools()
         tools.select(.marker)
         tools.select(.pencil)
         tools.select(.lasso)

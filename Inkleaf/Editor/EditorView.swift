@@ -62,10 +62,10 @@ struct EditorView: View {
     @AppStorage("editor.textStylePreset") private var storedTextPreset = Data()
 
     @State private var model: EditorModel
-    @State private var tools = DrawingToolState()
     @State private var controller = CanvasController()
+    private var tools: DrawingToolState { controller.toolState }
+    private var settings: AppSettings { controller.settings }
     @State private var canvasViewport = CanvasViewport()
-    @State private var settings = AppSettings.shared
     @State private var showingPalette = false
     @State private var exportedFile: ExportedFile?
     @State private var showingFind = false
@@ -103,7 +103,7 @@ struct EditorView: View {
     @State private var restoreRequest: ViewportRestoreRequest?
     @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
-    @State private var isReadOnlyMode = false
+    private var isReadOnlyMode: Bool { tools.isReadOnlyMode }
     /// 当前是否有活跃的 PDF 文字选区（直接拖选或长按划选）。
     /// 有选区时单指手势留给选区/手柄，视口滚动改为双指，清除后立即恢复单指滚动。
     @State private var hasActivePDFTextSelection = false
@@ -667,7 +667,7 @@ struct EditorView: View {
         }
         .onAppear {
             guard !model.loadFailed else { return }
-            applyEraserSettings()
+            controller.applyEraserSettings()
             if let pageID = scrollPageID { model.setCurrentPage(pageID) }
             model.pinActivePages(activePageIDs)
             if showingFind && !findQuery.isEmpty {
@@ -685,9 +685,9 @@ struct EditorView: View {
         .onChange(of: settings.pageFitMode) { _, _ in
             prefetchNeighborPDFPages()
         }
-        .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
-        .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
-        .onChange(of: settings.eraseHighlighterOnly) { _, _ in applyEraserSettings() }
+        .onChange(of: settings.eraserSize) { _, _ in controller.applyEraserSettings() }
+        .onChange(of: settings.eraserMode) { _, _ in controller.applyEraserSettings() }
+        .onChange(of: settings.eraseHighlighterOnly) { _, _ in controller.applyEraserSettings() }
         .overlay(alignment: .topLeading) {
             if PerformanceProbe.isEnabled {
                 VStack(alignment: .leading, spacing: 0) {
@@ -1088,13 +1088,6 @@ struct EditorView: View {
         exportedFile = ExportedFile(url: url)
     }
 
-    /// 把设置里的橡皮擦选项同步到画布工具状态。
-    private func applyEraserSettings() {
-        tools.eraserWidth = settings.eraserSize.width
-        tools.eraserMode = settings.eraserMode
-        tools.eraseHighlighterOnly = settings.eraseHighlighterOnly
-    }
-
     /// Apple Pencil 双击动作；同时给出短暂 HUD 反馈。
     private func handlePencilTap(_ preferredAction: UIPencilPreferredAction) {
         guard !isReadOnlyMode else { return }
@@ -1210,13 +1203,8 @@ struct EditorView: View {
 
     private func toggleReadOnlyMode() {
         hasActivePDFTextSelection = false
-        if !isReadOnlyMode {
-            clearEditingIntermediates()
-            // 进入阅读模式时不自动切到 PDF 划词，保护页内链接点击与翻页滚动；
-            // 用户随后仍可点顶栏的 PDF 文字选择按钮主动划词。
-            if tools.mode != .ink { tools.select(.ink) }
-        }
-        isReadOnlyMode.toggle()
+        if !isReadOnlyMode { clearEditingIntermediates() }
+        tools.toggleReadOnlyMode()
     }
 
     // MARK: AI 侧边栏与快捷动作
@@ -1632,7 +1620,7 @@ struct EditorView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
                     FloatingToolBar(
-                        tools: tools, controller: controller, settings: settings,
+                        controller: controller,
                         showPaletteRequest: paletteRequest,
                         showPenPopoverRequest: penPopoverRequest,
                         onShapeFill: canFillSelection ? fillSelectedShapes : nil,
@@ -2185,9 +2173,6 @@ struct EditorView: View {
                     } : nil,
                     highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
                     eraserWidth: tools.eraserWidth,
-                    activeStrokeStyle: (tools.mode == .ink && tools.kind.isWritingFamily)
-                        ? settings.penStyleSlots[min(max(0, settings.activePenWidthSlot), settings.penStyleSlots.count - 1)]
-                        : .solid,
                     penParameters: tools.penParameters(for: tools.kind)
                 ) { drawing in
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
