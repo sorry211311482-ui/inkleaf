@@ -157,6 +157,47 @@ final class PDFTextSearchPerfUITests: XCTestCase {
         XCTAssertFalse(app.buttons["pdfText.copy"].exists, "清除后不应再显示复制操作条")
     }
 
+    // 测试入口注入系统的“上一个工具”动作，经过与笔身双击相同的编辑器处理路径。
+    func testPencilDoubleTapRestoresMarkerAndPDFSelectionAcrossPages() {
+        let app = launch([
+            "-resetLibrary", "-resetSettings", "-seedPerformancePDF", "3", "-pencilTestTrigger",
+            "-settings.fingerDrawing", "NO", "-settings.scrollDirection", "horizontal"
+        ])
+        libraryCell(pageCount: 3, in: app).tap()
+        let page = pdfPage(1, in: app)
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        let pencilTap = app.buttons["editor.test.pencilDoubleTap"]
+        let marker = app.buttons["tool.marker"]
+        let selection = app.buttons["tool.pdfText"]
+        let hud = app.descendants(matching: .any)["editor.pencilHUD"].firstMatch
+        marker.tap()
+        selection.tap()
+        XCTAssertTrue(selectPDFText(in: app, page: page))
+        pencilTap.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertTrue(marker.isSelected)
+        XCTAssertFalse(app.buttons["pdfText.copy"].exists)
+        XCTAssertEqual(hud.label, "荧光笔")
+
+        app.scrollViews["editor.viewport"].swipeLeft()
+        waitForPageIndicator("第 2 页，共 3 页", in: app)
+        pencilTap.tap()
+        XCTAssertTrue(selection.isSelected)
+        XCTAssertEqual(hud.label, "PDF 文字选择")
+        pencilTap.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertTrue(marker.isSelected)
+
+        let lasso = app.buttons["tool.lasso"]
+        lasso.tap()
+        lasso.tap()
+        app.buttons["tool.laser"].tap()
+        pencilTap.tap()
+        XCTAssertTrue(lasso.isSelected)
+        pencilTap.tap()
+        XCTAssertTrue(app.buttons["tool.laser"].isSelected)
+    }
+
     // MARK: - #84 书架搜索 PDF 文字并跳转高亮
 
     func testLibrarySearchFindsPDFTextAndJumpsToHighlightedPage() throws {

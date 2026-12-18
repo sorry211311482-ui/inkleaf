@@ -4,6 +4,55 @@ import SwiftUI
 
 /// #137 / #136 原生 Markdown + LaTeX 解析器、公式排版器与原生 AI 视图单测。
 final class AIMarkdownMathTests: XCTestCase {
+    @MainActor
+    func testCachedASTsReuseCompleteInputsSkipStreamingAndPurgeOnMemoryWarning() {
+        let markdown = AIMarkdownMathParser.cache
+        let latex = AILaTeXFormatter.cache
+        markdown.removeAll()
+        latex.removeAll()
+        let body = "**段落** $x^2$\n\n$$\\sqrt{d_k}$$"
+        let formula = "\\sqrt{d_k}"
+        XCTAssertEqual(AIMarkdownMathParser.parse(body), AIMarkdownMathParser.parse(body))
+        XCTAssertEqual(AILaTeXFormatter.parse(formula), AILaTeXFormatter.parse(formula))
+        XCTAssertEqual(markdown.hitCount, 1)
+        XCTAssertEqual(latex.hitCount, 1)
+        for index in 0..<160 {
+            _ = AIMarkdownMathParser.parse(body + String(index), isStreaming: true)
+            _ = AILaTeXFormatter.parse(formula + String(index), isStreaming: true)
+        }
+        XCTAssertEqual(markdown.count, 1)
+        XCTAssertEqual(latex.count, 1)
+        for index in 0...markdown.capacity { _ = AIMarkdownMathParser.parse(body + String(index)) }
+        for index in 0...latex.capacity { _ = AILaTeXFormatter.parse(formula + String(index)) }
+        XCTAssertEqual(markdown.count, markdown.capacity)
+        XCTAssertEqual(latex.count, latex.capacity)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        XCTAssertEqual(markdown.count, 0)
+        XCTAssertEqual(latex.count, 0)
+    }
+
+    func testASTEvictionKeepsRecentlyReadInputsAndBypassesOversizedStrings() {
+        let cache = AIParseCache<Int>(capacity: 2, maxBytes: 3)
+        XCTAssertEqual(cache.value(for: "a") { 1 }, 1)
+        XCTAssertEqual(cache.value(for: "b") { 2 }, 2)
+        XCTAssertEqual(cache.value(for: "a") { -1 }, 1)
+        XCTAssertEqual(cache.value(for: "c") { 3 }, 3)
+        XCTAssertEqual(cache.value(for: "long") { 4 }, 4)
+        XCTAssertEqual(cache.value(for: "long") { 5 }, 5)
+        XCTAssertEqual(cache.value(for: "a") { -1 }, 1)
+        XCTAssertEqual(cache.value(for: "b") { 22 }, 22)
+        XCTAssertEqual(cache.count, 2)
+    }
+
+    @MainActor
+    func testEquatableBodyTracksTextSizeAndExplicitStyle() {
+        let view = AIMarkdownMathView("ABC", fontSize: 13, colorScheme: .dark)
+        XCTAssertEqual(view, AIMarkdownMathView(content: "ABC", fontSize: 13, colorScheme: .dark))
+        XCTAssertNotEqual(view, AIMarkdownMathView("abc", fontSize: 13, colorScheme: .dark))
+        XCTAssertNotEqual(view, AIMarkdownMathView("ABC", fontSize: 14, colorScheme: .dark))
+        XCTAssertNotEqual(view, AIMarkdownMathView("ABC", fontSize: 13, colorScheme: .light))
+        XCTAssertNotEqual(view, AIMarkdownMathView("ABC", fontSize: 13, colorScheme: .dark, isStreaming: true))
+    }
 
     // MARK: - 块级结构解析
 

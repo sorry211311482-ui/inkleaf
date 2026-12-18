@@ -1,4 +1,6 @@
+import Combine
 import Foundation
+import Observation
 import UIKit
 import XCTest
 @testable import Inkleaf
@@ -818,6 +820,391 @@ final class AICoreEngineTests: XCTestCase {
         let imageOnlyMessages = try XCTUnwrap(controller.activeConversation?.messages)
         XCTAssertTrue(imageOnlyMessages[imageOnlyMessages.count - 2].hasImageAttachment)
         XCTAssertNil(imageOnlyMessages[imageOnlyMessages.count - 2].quote)
+    }
+
+    // MARK: - #180 划词就地流式问答
+
+    private func marginQuote(pageID: UUID = UUID()) -> AIQuoteContext {
+        var quote = sampleQuote
+        quote.anchor = AIQuotedSelectionAnchor(
+            pageID: pageID, pdfAssetID: UUID(), pdfPageIndex: 2,
+            linePDFRects: [AIMarginCodableRect(CGRect(x: 22, y: 155, width: 71, height: 12))],
+            textSource: .ocr
+        )
+        return quote
+    }
+
+    @MainActor
+    func testFourSavedCardsEditingAndSixthCardNeverInterruptLiveStream() async throws {
+        let fixture = try ChatFixture { _, _ in
+            .init(chunks: [Data(Self.openAIEvent("第一段").utf8)], finish: false)
+        }
+        let store = FloatingMarginCardStore()
+        let scope = store.activate(notebookID: UUID(), pageID: UUID())
+        let controller = fixture.controller
+        controller.loadNotebook(id: scope.notebookID, name: "并行问答", isReadOnlyDocument: false)
+        let quote = marginQuote(pageID: scope.pageID)
+        let live = try XCTUnwrap(store.start(.explain, quote: quote, in: scope, controller: controller))
+        try await waitUntil { live.contentMarkdown == "第一段" }
+        let session = try XCTUnwrap(controller.activeMarginSession)
+        XCTAssertTrue(session.isStreaming)
+        XCTAssertEqual(live.source, .live(sessionID: session.id))
+        var other = AIMarginNote(
+            id: UUID(), quotedText: "另一段", contentMarkdown: "已保存", linePDFRects: [],
+            preferredSide: .trailing, tint: .rose, isCollapsed: true,
+            assistantMessageID: UUID(), createdAt: Date(), modifiedAt: Date()
+        )
+        XCTAssertEqual(controller.savedMarginSnapshot(other, on: scope.pageID).contentMarkdown, "已保存")
+        controller.openSavedMarginNote(other, on: scope.pageID)
+        XCTAssertEqual(controller.activeMarginSession, session)
+        let saved = try XCTUnwrap(store.openSaved(other, in: scope, controller: controller))
+        store.beginEdit(saved.id, in: scope)
+        other.contentMarkdown = "另卡改稿"
+        store.setSaved(other, for: saved.id, in: scope)
+        for _ in 0..<3 {
+            other.id = UUID()
+            other.assistantMessageID = UUID()
+            store.openSaved(other, in: scope, controller: controller)
+        }
+        let original = store.cards.map(\.id)
+        XCTAssertEqual(store.openNoteIDs.count, 4)
+        XCTAssertEqual(store.unsavedAnchors.keys.first, live.id)
+        other.id = UUID()
+        other.assistantMessageID = UUID()
+        XCTAssertNil(store.openSaved(other, in: scope, controller: controller))
+        XCTAssertNotNil(store.capacityNotice)
+        XCTAssertNil(store.start(.translate, quote: quote, in: scope, controller: controller))
+        XCTAssertEqual(store.cards.map(\.id), original)
+        store.collapse(saved.id, in: scope)
+        XCTAssertNil(store.start(.translate, quote: quote, in: scope, controller: controller))
+        XCTAssertEqual(controller.activeMarginSession, session)
+        XCTAssertTrue(live.isStreaming)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        let newScope = store.activate(notebookID: scope.notebookID, pageID: UUID())
+        XCTAssertTrue(store.cards.isEmpty)
+        XCTAssertNil(controller.activeMarginSession)
+        let fresh = try XCTUnwrap(store.start(.ask, quote: marginQuote(pageID: newScope.pageID),
+                                              in: newScope, controller: controller))
+        var late = session
+        late.isStreaming = false
+        late.contentMarkdown = "旧页结果"
+        store.receive(late, for: fresh.id, in: scope)
+        XCTAssertTrue(fresh.isStreaming)
+        XCTAssertEqual(fresh.contentMarkdown, "")
+        store.deactivate()
+        XCTAssertNil(controller.activeMarginSession)
+    }
+
+    @MainActor
+    func testComposerFailureRetryAndTerminalDeltaKeepOneCardAndOneAnchor() async throws {
+        let fixture = try ChatFixture { _, index in
+            if index == 0 { return .init(error: URLError(.notConnectedToInternet)) }
+            return .init(chunks: [Data(Self.openAIEvent("A").utf8),
+                                  Data((Self.openAIEvent("B") + "data: [DONE]\n\n").utf8)])
+        }
+        let controller = fixture.controller
+        let store = FloatingMarginCardStore()
+        let scope = store.activate(notebookID: UUID(), pageID: UUID())
+        controller.loadNotebook(id: scope.notebookID, name: "重试", isReadOnlyDocument: false)
+        let quote = marginQuote(pageID: scope.pageID)
+        let card = try XCTUnwrap(store.compose(quote, in: scope))
+        let anchors = store.unsavedAnchors
+        XCTAssertTrue(store.start(.ask, quote: quote, prompt: "问题", replacing: card.id,
+                                  in: scope, controller: controller) === card)
+        try await waitUntil { card.errorMessage != nil }
+        let first = card.session
+        guard case .failed(let failedQuote, .ask, _) = card.source else { return XCTFail("缺少失败状态") }
+        XCTAssertEqual(failedQuote, quote)
+        XCTAssertTrue(store.start(.ask, quote: quote, prompt: card.title, replacing: card.id,
+                                  in: scope, controller: controller) === card)
+        store.receive(first, for: card.id, in: scope)
+        XCTAssertTrue(card.isStreaming)
+        try await waitUntil { !card.isStreaming }
+        XCTAssertEqual(card.contentMarkdown, "AB")
+        XCTAssertEqual(card.source, .result(session: card.session))
+        XCTAssertEqual(card.title, "问题")
+        XCTAssertEqual(store.unsavedAnchors, anchors)
+        XCTAssertEqual(store.cards.map(\.id), [card.id])
+        XCTAssertEqual(card.session, controller.activeMarginSession)
+        XCTAssertNotNil(card.assistantMessageID)
+        XCTAssertNotNil(card.session.pinRequest)
+        XCTAssertEqual(controller.activeConversation?.messages.count, 2)
+        var late = card.session
+        late.contentMarkdown += "ignored"
+        store.receive(late, for: card.id, in: scope)
+        XCTAssertEqual(card.contentMarkdown, "AB")
+    }
+
+    @MainActor
+    func testInlineMarginStreamsThroughProtocolAndPersistsTurnsWithoutConsumingDraft() async throws {
+        let fixture = try ChatFixture { _, _ in
+            .init(chunks: [Data(Self.openAIEvent("第一段").utf8),
+                           Data((Self.openAIEvent(" $x^2$") + "data: [DONE]\n\n").utf8)])
+        }
+        let notebookID = UUID()
+        let session: any AIChatSessionProviding = fixture.controller
+        session.loadNotebook(id: notebookID, name: "课堂笔记", isReadOnlyDocument: false)
+        session.createNewConversation()
+        let conversationID = try XCTUnwrap(session.activeConversationID)
+        session.configuration.explainPrompt = "用{targetLanguage}解释"
+        session.configuration.translationPrompt = "译为{targetLanguage}"
+        session.configuration.targetLanguage = "日语"
+        session.draftInput = "侧栏未发送的草稿"
+        session.pendingQuote = sampleQuote
+        let image = AIImageAttachment(jpegData: Data([1, 2]), label: "待确认的图片")
+        session.pendingImage = image
+        let quote = marginQuote()
+        var updates: [AIMarginLiveSession] = []
+        let subscription = fixture.controller.$activeMarginSession.compactMap { $0 }.sink { updates.append($0) }
+        defer { subscription.cancel() }
+        let changed = expectation(description: "SwiftUI 单独观察页边问答可收到分段更新")
+        session.startInlineMarginAction(.explain, quote: quote)
+        XCTAssertEqual(session.activeMarginSession?.questionTitle, "解释：Inertia")
+        XCTAssertEqual(session.activeMarginSession?.isStreaming, true)
+        XCTAssertNil(session.activeMarginSession?.pinRequest)
+        XCTAssertFalse(session.isStreaming)
+        withObservationTracking {
+            _ = session.activeMarginSession?.contentMarkdown
+        } onChange: { changed.fulfill() }
+        try await waitUntil { session.activeMarginSession?.isStreaming == false }
+        await fulfillment(of: [changed], timeout: 1)
+        XCTAssertTrue(updates.contains { $0.isStreaming && $0.contentMarkdown == "第一段" })
+        XCTAssertEqual(updates.last?.contentMarkdown, "第一段 $x^2$")
+        session.startInlineMarginAction(.translate, quote: quote)
+        try await waitUntil { session.activeMarginSession?.isStreaming == false }
+        XCTAssertEqual(session.activeMarginSession?.questionTitle, "翻译：Inertia")
+        session.startInlineMarginAction(.ask, quote: quote, customPrompt: "  为什么物体会有惯性？  ")
+        try await waitUntil { session.activeMarginSession?.isStreaming == false }
+        let live = try XCTUnwrap(session.activeMarginSession)
+        let answerID = try XCTUnwrap(live.assistantMessageID)
+        XCTAssertEqual(live.action, .ask)
+        XCTAssertEqual(live.questionTitle, "为什么物体会有惯性？")
+        XCTAssertEqual(live.quotedText, quote.text)
+        XCTAssertEqual(live.anchor, quote.anchor)
+        XCTAssertEqual(live.pageID, quote.anchor?.pageID)
+        XCTAssertEqual(live.modelName, session.configuration.model)
+        XCTAssertEqual(live.conversationID, conversationID)
+        XCTAssertNil(live.errorMessage)
+        XCTAssertFalse(live.isSavedAsNote)
+        XCTAssertNil(live.savedNoteID)
+        XCTAssertEqual(live.pinRequest?.anchor, quote.anchor)
+        XCTAssertEqual(live.pinRequest?.assistantMessageID, answerID)
+        XCTAssertEqual(session.sourceQuote(forAssistantMessageID: answerID), quote)
+        XCTAssertEqual(session.draftInput, "侧栏未发送的草稿")
+        XCTAssertEqual(session.pendingQuote, sampleQuote)
+        XCTAssertEqual(session.pendingImage, image)
+        XCTAssertTrue(session.streamingContent.isEmpty)
+        XCTAssertNil(session.lastErrorMessage)
+        XCTAssertEqual(session.usageSummary.requestsToday, 3)
+        let saved = try XCTUnwrap(fixture.store.load(notebookID: notebookID).first)
+        XCTAssertEqual(saved.id, conversationID)
+        XCTAssertEqual(saved.messages.last?.id, answerID)
+        XCTAssertEqual(saved.messages.filter { $0.role == .user }.map(\.content),
+                       ["用日语解释", "译为日语", "为什么物体会有惯性？"])
+        let request = try XCTUnwrap(fixture.http.requests.last)
+        let messages = try XCTUnwrap(try request.json()["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.count, 6) // 系统提示、两轮历史、当前提问。
+        let prompt = try XCTUnwrap(messages.last?["content"] as? String)
+        XCTAssertTrue(prompt.contains(live.questionTitle))
+        XCTAssertTrue(prompt.contains(quote.text))
+        XCTAssertFalse(prompt.contains(session.draftInput))
+        session.dismissActiveMarginSession()
+        XCTAssertNil(session.activeMarginSession)
+        session.focusMessage(conversationID: conversationID, messageID: answerID)
+        XCTAssertEqual(session.highlightedMessageID, answerID)
+    }
+
+    @MainActor
+    func testInlineMarginErrorsStayLocalAndPreserveSidebarRetry() async throws {
+        let fixture = try makePageChat { _, index in
+            switch index {
+            case 0: return .init(status: 429)
+            case 1: return .init(status: 401)
+            default: return .stream("侧栏重试成功")
+            }
+        }
+        let controller = fixture.controller
+        controller.draftInput = "侧栏原问题"
+        controller.sendDraft()
+        try await waitUntil { !controller.isStreaming }
+        let sidebarError = controller.lastErrorMessage
+        XCTAssertTrue(controller.canRetryLastMessage)
+        controller.startInlineMarginAction(.translate, quote: marginQuote())
+        try await waitUntil { controller.activeMarginSession?.isStreaming == false }
+        let failed = try XCTUnwrap(controller.activeMarginSession)
+        XCTAssertEqual(failed.errorMessage, AIError.unauthorized("").localizedDescription)
+        XCTAssertNil(failed.pinRequest)
+        XCTAssertNil(failed.assistantMessageID)
+        controller.markActiveMarginSessionSaved(noteID: UUID())
+        XCTAssertFalse(try XCTUnwrap(controller.activeMarginSession).isSavedAsNote)
+        XCTAssertEqual(controller.lastErrorMessage, sidebarError)
+        XCTAssertTrue(controller.canRetryLastMessage)
+        XCTAssertEqual(controller.activeConversation?.messages.map(\.content), ["侧栏原问题"])
+        XCTAssertEqual(controller.usageSummary, .empty)
+        controller.retryLastMessage()
+        try await waitUntil { !controller.isStreaming }
+        XCTAssertEqual(controller.activeConversation?.messages.map(\.content), ["侧栏原问题", "侧栏重试成功"])
+        XCTAssertEqual(controller.activeMarginSession, failed)
+        var empty = marginQuote()
+        empty.text = " \n "
+        controller.startInlineMarginAction(.ask, quote: empty)
+        XCTAssertNotNil(controller.activeMarginSession?.errorMessage)
+        XCTAssertFalse(try XCTUnwrap(controller.activeMarginSession).isStreaming)
+        XCTAssertEqual(fixture.http.requests.count, 3)
+    }
+
+    @MainActor
+    func testInlineMarginCancellationReplacementAndNotebookSwitchDiscardLateWork() async throws {
+        let cancelled = expectation(description: "关闭、替换和切换笔记均取消未完成的网络请求")
+        cancelled.expectedFulfillmentCount = 3
+        let fixture = try ChatFixture { _, index in
+            .init(chunks: [Data(Self.openAIEvent("片段\(index)").utf8)], finish: false) { cancelled.fulfill() }
+        }
+        let controller = fixture.controller
+        let first = UUID()
+        let second = UUID()
+        controller.loadNotebook(id: first, name: "原笔记", isReadOnlyDocument: false)
+        controller.startInlineMarginAction(.explain, quote: marginQuote())
+        try await waitUntil { controller.activeMarginSession?.contentMarkdown == "片段0" }
+        let requestID = controller.activeMarginSession?.id
+        controller.startInlineMarginAction(.ask, quote: marginQuote())
+        XCTAssertNotEqual(controller.activeMarginSession?.id, requestID)
+        try await waitUntil { controller.activeMarginSession?.contentMarkdown == "片段1" }
+        XCTAssertTrue(try XCTUnwrap(controller.activeMarginSession).isStreaming)
+        controller.dismissActiveMarginSession()
+        XCTAssertNil(controller.activeMarginSession)
+        controller.startInlineMarginAction(.translate, quote: marginQuote())
+        try await waitUntil { controller.activeMarginSession?.contentMarkdown == "片段2" }
+        controller.loadNotebook(id: second, name: "另一本", isReadOnlyDocument: false)
+        await fulfillment(of: [cancelled], timeout: 3)
+        XCTAssertNil(controller.activeMarginSession)
+        XCTAssertNil(controller.lastErrorMessage)
+        XCTAssertTrue(controller.conversations.isEmpty)
+        XCTAssertTrue(fixture.store.load(notebookID: first).isEmpty)
+        XCTAssertTrue(fixture.store.load(notebookID: second).isEmpty)
+    }
+
+    @MainActor
+    func testInlineMarginDoesNotInterruptConcurrentSidebarStream() async throws {
+        let fixture = try makePageChat { _, index in
+            if index == 0 { return .init(chunks: [Data(Self.openAIEvent("侧栏片段").utf8)], finish: false) }
+            return .stream("页边答案")
+        }
+        let controller = fixture.controller
+        controller.draftInput = "侧栏问题"
+        controller.sendDraft()
+        try await waitUntil { controller.streamingContent == "侧栏片段" }
+        let sidebarID = controller.activeConversationID
+        controller.startInlineMarginAction(.ask, quote: marginQuote())
+        try await waitUntil { controller.activeMarginSession?.isStreaming == false }
+        let live = try XCTUnwrap(controller.activeMarginSession)
+        XCTAssertEqual(live.contentMarkdown, "页边答案")
+        XCTAssertNotEqual(live.conversationID, sidebarID)
+        XCTAssertEqual(controller.activeConversationID, sidebarID)
+        controller.dismissActiveMarginSession()
+        XCTAssertTrue(controller.isStreaming)
+        XCTAssertEqual(controller.streamingContent, "侧栏片段")
+        controller.stopStreaming()
+        XCTAssertEqual(controller.activeConversation?.messages.map(\.content), ["侧栏问题", "侧栏片段"])
+        controller.focusMessage(conversationID: live.conversationID, messageID: try XCTUnwrap(live.assistantMessageID))
+        XCTAssertEqual(controller.activeConversation?.messages.last?.content, "页边答案")
+    }
+
+    @MainActor
+    func testInlineMarginPinReopenFollowUpAndUnpinUsePersistedPageAndConversation() async throws {
+        let fixture = try ChatFixture()
+        let notebook = Notebook(name: "页边批注", cover: .forest, paper: .lined)
+        let store = NotebookStore(directory: fixture.store.fileURL(for: notebook.id).deletingLastPathComponent())
+        let editor = EditorModel(notebook: notebook, store: store)
+        let pageID = editor.pages[0].id
+        let controller = fixture.controller
+        controller.loadNotebook(id: notebook.id, name: notebook.name, isReadOnlyDocument: false)
+        let quote = marginQuote(pageID: pageID)
+        controller.startInlineMarginAction(.translate, quote: quote)
+        try await waitUntil { controller.activeMarginSession?.isStreaming == false }
+        let request = try XCTUnwrap(controller.activeMarginSession?.pinRequest)
+        let anchor = try XCTUnwrap(request.anchor)
+        let note = AIMarginNote(
+            id: UUID(), quotedText: request.quotedText, contentMarkdown: request.contentMarkdown,
+            linePDFRects: anchor.linePDFRects, textSource: anchor.textSource,
+            normalizedFallbackRect: anchor.normalizedFallbackRect, preferredSide: .trailing, tint: .indigo,
+            isCollapsed: true, conversationID: request.conversationID, assistantMessageID: request.assistantMessageID,
+            modelName: request.modelName, createdAt: Date(), modifiedAt: Date()
+        )
+        editor.addMarginNote(note, to: pageID, undoManager: nil)
+        editor.saveNow()
+        controller.markActiveMarginSessionSaved(noteID: note.id)
+        XCTAssertEqual(controller.activeMarginSession?.savedNoteID, note.id)
+        XCTAssertEqual(controller.activeMarginSession?.isSavedAsNote, true)
+        controller.dismissActiveMarginSession()
+        controller.configuration.translationPrompt = "修改后的翻译模板"
+        controller.configuration.targetLanguage = "英语"
+        controller.loadNotebook(id: UUID(), name: "另一本", isReadOnlyDocument: false)
+        controller.loadNotebook(id: notebook.id, name: notebook.name, isReadOnlyDocument: false)
+        controller.createNewConversation()
+        let sidebarID = controller.activeConversationID
+        let reopened = EditorModel(notebook: notebook, store: store)
+        let saved = try XCTUnwrap(reopened.pages[0].aiMarginNotes.first)
+        controller.openSavedMarginNote(saved, on: pageID)
+        let live = try XCTUnwrap(controller.activeMarginSession)
+        XCTAssertEqual(live.savedNoteID, note.id)
+        XCTAssertTrue(live.isSavedAsNote)
+        XCTAssertFalse(live.isStreaming)
+        XCTAssertEqual(live.action, .translate)
+        XCTAssertEqual(live.questionTitle, "翻译：Inertia")
+        XCTAssertEqual(live.anchor, quote.anchor)
+        XCTAssertEqual(live.pinRequest, request)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        XCTAssertEqual(controller.activeConversationID, sidebarID)
+        controller.focusMessage(conversationID: live.conversationID, messageID: request.assistantMessageID)
+        XCTAssertEqual(controller.activeConversationID, request.conversationID)
+        XCTAssertEqual(controller.highlightedMessageID, request.assistantMessageID)
+        reopened.removeMarginNote(note.id, on: pageID, undoManager: nil)
+        reopened.saveNow()
+        controller.markActiveMarginSessionSaved(noteID: nil)
+        XCTAssertNil(controller.activeMarginSession?.savedNoteID)
+        XCTAssertEqual(controller.activeMarginSession?.isSavedAsNote, false)
+        XCTAssertTrue(EditorModel(notebook: notebook, store: store).pages[0].aiMarginNotes.isEmpty)
+        controller.dismissActiveMarginSession()
+        XCTAssertNil(controller.activeMarginSession)
+    }
+
+    @MainActor
+    func testInlineMarginLegacyQuoteUsesBoundPageAndReadOnlyNotebookNeverWrites() async throws {
+        let fixture = try ChatFixture()
+        let controller = fixture.controller
+        let pageID = UUID()
+        let notebookID = UUID()
+        controller.loadNotebook(id: notebookID, name: "只读", isReadOnlyDocument: true)
+        controller.startInlineMarginAction(.explain, quote: sampleQuote)
+        XCTAssertNil(controller.activeMarginSession)
+        controller.bindPageActions(AINotebookActionCallbacks(currentPageIDProvider: { pageID }))
+        controller.startInlineMarginAction(.explain, quote: sampleQuote)
+        try await waitUntil { controller.activeMarginSession?.isStreaming == false }
+        XCTAssertEqual(controller.activeMarginSession?.pageID, pageID)
+        XCTAssertEqual(controller.activeConversation?.messages.first?.quote?.anchor?.pageID, pageID)
+        XCTAssertEqual(fixture.http.requests.count, 1)
+        XCTAssertTrue(fixture.store.load(notebookID: notebookID).isEmpty)
+    }
+
+    @MainActor
+    func testInlineMarginConversationWriteFailureKeepsAnswerAndReportsOnlyInMargin() async throws {
+        let fixture = try ChatFixture()
+        let controller = fixture.controller
+        let notebookID = UUID()
+        let folder = fixture.store.fileURL(for: notebookID).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("占用目录路径".utf8).write(to: folder)
+        controller.loadNotebook(id: notebookID, name: "课堂笔记", isReadOnlyDocument: false)
+        controller.startInlineMarginAction(.explain, quote: marginQuote())
+        try await waitUntil { controller.activeMarginSession?.isStreaming == false }
+        let live = try XCTUnwrap(controller.activeMarginSession)
+        XCTAssertEqual(live.contentMarkdown, "普通回答")
+        XCTAssertTrue(live.errorMessage?.contains("无法保存 AI 对话") == true)
+        XCTAssertNil(controller.lastErrorMessage)
+        XCTAssertFalse(controller.canRetryLastMessage)
+        XCTAssertNil(live.pinRequest)
+        XCTAssertEqual(try String(contentsOf: folder, encoding: .utf8), "占用目录路径")
     }
 
     // MARK: - #173 整页操作的实际 HTTP 载荷、确认与重试

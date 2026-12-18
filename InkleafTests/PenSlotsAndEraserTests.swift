@@ -96,7 +96,7 @@ final class PenSlotsAndEraserTests: XCTestCase {
         page.applyInitialDrawing(PKDrawing())
         viewport.addSubview(page)
         let cursor = try XCTUnwrap(page.subviews.first { $0.accessibilityIdentifier == "canvas.eraserCursor" })
-        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController()) { _ in }
         coordinator.page = page
         let center = CGPoint(x: 100, y: 120)
         let hover = HoverGestureStub()
@@ -246,7 +246,7 @@ final class PenSlotsAndEraserTests: XCTestCase {
 
         let page = DrawingCanvas.PageDrawingView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         var commits: [Int] = []
-        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) {
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController()) {
             commits.append($0.strokes.count)
         }
         coordinator.page = page
@@ -295,7 +295,7 @@ final class PenSlotsAndEraserTests: XCTestCase {
     func testLoadingCanvasSuppressesInitialChangeAndAppliesDrawingOnlyOnce() {
         let page = DrawingCanvas.PageDrawingView()
         var committedDrawings: [PKDrawing] = []
-        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) {
+        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController()) {
             committedDrawings.append($0)
         }
         coordinator.page = page
@@ -322,15 +322,20 @@ final class PenSlotsAndEraserTests: XCTestCase {
     @MainActor
     func testDashReplacementLeavesNativeStrokeWhenNextContactBegins() async {
         let page = DrawingCanvas.PageDrawingView()
-        let coordinator = DrawingCanvas.Coordinator(controller: CanvasController(), onPencilChanged: nil) { _ in }
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = CanvasController(settings: AppSettings(defaults: defaults))
+        controller.toolState.select(.ballpoint)
+        controller.settings.penStyleSlots[1] = .dashed
+        let coordinator = DrawingCanvas.Coordinator(controller: controller) { _ in }
         let previous = eraserTestStroke(throughY: 50)
         let first = eraserTestStroke(throughY: 100)
         let firstDrawing = PKDrawing(strokes: [previous, first])
         page.applyInitialDrawing(PKDrawing(strokes: [previous]))
         coordinator.page = page
         page.canvas.delegate = coordinator
-        coordinator.activeStrokeStyle = .dashed
-        coordinator.configureTool(PKInkingTool(.monoline, color: .black, width: 3),
+        coordinator.configureTool(controller.toolState.tool(on: .white),
                                   highlightEraserActive: false, eraserWidth: 36)
 
         coordinator.canvasViewDidBeginUsingTool(page.canvas)

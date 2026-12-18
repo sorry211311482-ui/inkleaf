@@ -4,6 +4,27 @@ import XCTest
 
 /// #141 真机高缩放 / 画笔、阅读模式下的 PDF 文字拖选交互验收。
 final class PDFTextSelectionInteractionTests: XCTestCase {
+    @MainActor
+    func testPassiveRecognizersExcludeOnlyFloatingHostsAndTheirDescendants() {
+        final class CardHost: UIView, FloatingMarginInteractionHost {}
+        let window = UIWindow()
+        let host = CardHost()
+        let scroll = UIScrollView()
+        let editor = UITextView()
+        let paper = UIView()
+        window.addSubview(paper)
+        window.addSubview(host)
+        host.addSubview(scroll)
+        scroll.addSubview(editor)
+        XCTAssertFalse(PDFPassiveSelectionPolicy.acceptsTouch(in: host))
+        XCTAssertFalse(PDFPassiveSelectionPolicy.acceptsTouch(in: editor))
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: paper))
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: window))
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: nil))
+        paper.addSubview(scroll)
+        XCTAssertTrue(PDFPassiveSelectionPolicy.acceptsTouch(in: editor))
+    }
+
     // MARK: - 测试 PDF 数据
 
     private func makeTextPDFData(
@@ -66,32 +87,41 @@ final class PDFTextSelectionInteractionTests: XCTestCase {
     // MARK: - 操作条布局：100% 与 277%
 
     func testActionBarPrefersAboveSelectionAtNaturalZoom() {
+        let selection = CGRect(x: 100, y: 300, width: 200, height: 20)
+        let barSize = CGSize(width: 330, height: 38)
         let position = PDFSelectionOverlayLayout.actionBarPosition(
-            selectionRect: CGRect(x: 100, y: 300, width: 200, height: 20),
+            selectionRect: selection,
             pageSize: CGSize(width: 600, height: 850),
             visibleRegion: nil,
             zoom: 1,
-            barSize: CGSize(width: 330, height: 38)
+            barSize: barSize,
+            lineRects: [selection]
         )
+        let expectedY = selection.minY - PDFSelectionOverlayLayout.handleClearance - barSize.height / 2
         XCTAssertEqual(position.x, 200, accuracy: 0.01)
-        XCTAssertEqual(position.y, 271, accuracy: 0.01, "选区上方空间充足时应放在正上方")
+        XCTAssertEqual(position.y, expectedY, accuracy: 0.01, "选区上方空间充足时应放在正上方并留出手柄避让距离")
         XCTAssertEqual(PDFSelectionOverlayLayout.actionBarScale(for: 1), 1, accuracy: 0.0001)
     }
 
     func testActionBarFlipsBelowWhenSelectionNearVisibleTop() {
+        let selection = CGRect(x: 100, y: 4, width: 200, height: 20)
+        let barSize = CGSize(width: 330, height: 38)
         let position = PDFSelectionOverlayLayout.actionBarPosition(
-            selectionRect: CGRect(x: 100, y: 4, width: 200, height: 20),
+            selectionRect: selection,
             pageSize: CGSize(width: 600, height: 850),
             visibleRegion: nil,
             zoom: 1,
-            barSize: CGSize(width: 330, height: 38)
+            barSize: barSize,
+            lineRects: [selection]
         )
-        XCTAssertEqual(position.y, 53, accuracy: 0.01, "顶部放不下时应翻转到选区正下方")
+        let expectedY = selection.maxY + PDFSelectionOverlayLayout.handleClearance + barSize.height / 2
+        XCTAssertEqual(position.y, expectedY, accuracy: 0.01, "顶部放不下时应翻转到选区正下方并避让手柄")
     }
 
     func testActionBarClampsHorizontallyNearPageEdges() {
         let pageSize = CGSize(width: 600, height: 850)
         let barSize = CGSize(width: 330, height: 38)
+        let margin = PDFSelectionOverlayLayout.actionBarMargin
         let left = PDFSelectionOverlayLayout.actionBarPosition(
             selectionRect: CGRect(x: 0, y: 400, width: 20, height: 20),
             pageSize: pageSize, visibleRegion: nil, zoom: 1, barSize: barSize
@@ -100,8 +130,8 @@ final class PDFTextSelectionInteractionTests: XCTestCase {
             selectionRect: CGRect(x: 580, y: 400, width: 20, height: 20),
             pageSize: pageSize, visibleRegion: nil, zoom: 1, barSize: barSize
         )
-        XCTAssertEqual(left.x, 173, accuracy: 0.01, "贴左边缘时应向右钳制")
-        XCTAssertEqual(right.x, 427, accuracy: 0.01, "贴右边缘时应向左钳制")
+        XCTAssertEqual(left.x, margin + barSize.width / 2, accuracy: 0.01, "贴左边缘时应向右钳制并保留阴影安全边距")
+        XCTAssertEqual(right.x, pageSize.width - margin - barSize.width / 2, accuracy: 0.01, "贴右边缘时应向左钳制并保留阴影安全边距")
     }
 
     func testActionBarAt277PercentStaysInsideVisibleRegionAndScalesDown() {
@@ -662,5 +692,191 @@ final class PDFTextSelectionInteractionTests: XCTestCase {
         )
         XCTAssertTrue(requestFailed.actions.contains { $0.kind == .retry })
         XCTAssertTrue(requestFailed.actions.contains { $0.kind == .configureAPI })
+    }
+
+    // MARK: - #179 手柄防遮挡、安全边距、复制轻提示与富选区回调
+
+    func testActionBarAvoidsHandleEnvelopeAboveAndBelowForSmallFontSelection() throws {
+        let pageSize = CGSize(width: 600, height: 850)
+        let barSize = CGSize(width: 336, height: 40)
+
+        // 极小字号（行高 8pt）时手柄圆点+竖杆向行上下各凸出 13pt，上方布局绝不与手柄重叠。
+        let smallLineMid = CGRect(x: 120, y: 300, width: 180, height: 8)
+        let midEnvelope = try XCTUnwrap(PDFSelectionOverlayLayout.handleVisualEnvelope(for: [smallLineMid], zoom: 1))
+        let aboveFrame = PDFSelectionOverlayLayout.actionBarVisualFrame(
+            selectionRect: smallLineMid,
+            pageSize: pageSize,
+            visibleRegion: nil,
+            zoom: 1,
+            barSize: barSize,
+            lineRects: [smallLineMid]
+        )
+        XCTAssertFalse(aboveFrame.intersects(midEnvelope),
+                       "上方浮条 \(aboveFrame) 不得与手柄包络 \(midEnvelope) 重叠")
+        XCTAssertLessThanOrEqual(aboveFrame.maxY, midEnvelope.minY - PDFSelectionOverlayLayout.actionBarGap + 0.01,
+                                 "上方浮条底部应与手柄包络顶部保持至少 actionBarGap 间距")
+
+        // 选区靠近页面顶部时翻转到下方，同样不得与底部手柄圆点重叠。
+        let smallLineTop = CGRect(x: 120, y: 20, width: 180, height: 8)
+        let topEnvelope = try XCTUnwrap(PDFSelectionOverlayLayout.handleVisualEnvelope(for: [smallLineTop], zoom: 1))
+        let belowFrame = PDFSelectionOverlayLayout.actionBarVisualFrame(
+            selectionRect: smallLineTop,
+            pageSize: pageSize,
+            visibleRegion: nil,
+            zoom: 1,
+            barSize: barSize,
+            lineRects: [smallLineTop]
+        )
+        XCTAssertFalse(belowFrame.intersects(topEnvelope),
+                       "下方浮条 \(belowFrame) 不得与手柄包络 \(topEnvelope) 重叠")
+        XCTAssertGreaterThanOrEqual(belowFrame.minY, topEnvelope.maxY + PDFSelectionOverlayLayout.actionBarGap - 0.01,
+                                    "下方浮条顶部应与手柄包络底部保持至少 actionBarGap 间距")
+    }
+
+    func testActionBarShadowSafeMarginAtHighZoomSplitViewAnd90DegreeRotation() throws {
+        // 1. 4x 高缩放 + 贴边选区：反缩放后的边缘安全距离应保持 16pt 屏幕空间（页面坐标 4pt）
+        let zoom: CGFloat = 4.0
+        let barSize = CGSize(width: 336, height: 40)
+        let region = CGRect(x: 100, y: 120, width: 200, height: 220)
+        let edgeSelection = CGRect(x: 102, y: 125, width: 30, height: 10)
+        let zoomedFrame = PDFSelectionOverlayLayout.actionBarVisualFrame(
+            selectionRect: edgeSelection,
+            pageSize: CGSize(width: 600, height: 850),
+            visibleRegion: region,
+            zoom: zoom,
+            barSize: barSize,
+            lineRects: [edgeSelection]
+        )
+        let expectedMargin = PDFSelectionOverlayLayout.actionBarMargin / zoom
+        XCTAssertGreaterThanOrEqual(zoomedFrame.minX, region.minX + expectedMargin - 0.01)
+        XCTAssertLessThanOrEqual(zoomedFrame.maxX, region.maxX - expectedMargin + 0.01)
+        XCTAssertGreaterThanOrEqual(zoomedFrame.minY, region.minY + expectedMargin - 0.01)
+        XCTAssertLessThanOrEqual(zoomedFrame.maxY, region.maxY - expectedMargin + 0.01)
+
+        // 2. Split View 窄宽（视口宽于条宽不足时居中钳制）
+        let narrowRegion = CGRect(x: 0, y: 0, width: 310, height: 700)
+        let narrowCenter = PDFSelectionOverlayLayout.actionBarPosition(
+            selectionRect: CGRect(x: 20, y: 240, width: 120, height: 20),
+            pageSize: CGSize(width: 310, height: 700),
+            visibleRegion: narrowRegion,
+            zoom: 1,
+            barSize: barSize
+        )
+        XCTAssertEqual(narrowCenter.x, narrowRegion.midX, accuracy: 0.01,
+                       "Split View 窄宽时操作条应水平居中不越界")
+
+        // 3. 90° 旋转后的真实 PDF 选区投影与浮条避让
+        let fixture = try makeFixture()
+        let rotatedPageSize = CGSize(width: fixture.viewSize.height, height: fixture.viewSize.width)
+        let alphaPDFRect = try wordBounds("Alpha", in: fixture)
+        let rotatedViewRect = PDFTextSelectionView.pdfRectToViewRect(
+            alphaPDFRect, page: fixture.page, pageSize: rotatedPageSize, extraRotation: 90
+        )
+        let rotatedEnvelope = try XCTUnwrap(
+            PDFSelectionOverlayLayout.handleVisualEnvelope(for: [rotatedViewRect], zoom: 2.0, extraRotation: 90)
+        )
+        let rotatedFrame = PDFSelectionOverlayLayout.actionBarVisualFrame(
+            selectionRect: rotatedViewRect,
+            pageSize: rotatedPageSize,
+            visibleRegion: CGRect(origin: .zero, size: rotatedPageSize),
+            zoom: 2.0,
+            barSize: barSize,
+            lineRects: [rotatedViewRect],
+            extraRotation: 90
+        )
+        XCTAssertTrue(CGRect(origin: .zero, size: rotatedPageSize).contains(rotatedFrame),
+                      "90° 旋转后浮条应完全落在页面边界内")
+        XCTAssertFalse(rotatedFrame.intersects(rotatedEnvelope),
+                       "90° 旋转后浮条不得遮挡手柄")
+    }
+
+    func testCopiedToastAnchorsInsideVisibleRegionAtHighZoom() {
+        let pageSize = CGSize(width: 600, height: 850)
+        let zoom: CGFloat = 3.0
+        let upperVisibleRegion = CGRect(x: 80, y: 40, width: 220, height: 260)
+        let toastCenter = PDFSelectionOverlayLayout.copiedToastPosition(
+            pageSize: pageSize,
+            visibleRegion: upperVisibleRegion,
+            zoom: zoom
+        )
+        let toastSize = PDFSelectionOverlayLayout.actionBarVisualSize(
+            barSize: PDFSelectionOverlayLayout.copiedToastSize,
+            zoom: zoom
+        )
+        let toastFrame = CGRect(
+            x: toastCenter.x - toastSize.width / 2,
+            y: toastCenter.y - toastSize.height / 2,
+            width: toastSize.width,
+            height: toastSize.height
+        )
+        XCTAssertTrue(upperVisibleRegion.contains(toastFrame),
+                      "3x 查看页面上半部时，复制轻提示 \(toastFrame) 必须落在可见视口 \(upperVisibleRegion) 内")
+        XCTAssertEqual(toastCenter.x, upperVisibleRegion.midX, accuracy: 0.5)
+        XCTAssertLessThan(toastCenter.y, upperVisibleRegion.maxY, "轻提示应位于可见视口底部安全距离内")
+
+        let fallbackCenter = PDFSelectionOverlayLayout.copiedToastPosition(
+            pageSize: pageSize,
+            visibleRegion: nil,
+            zoom: 1
+        )
+        XCTAssertEqual(fallbackCenter.x, pageSize.width / 2, accuracy: 0.5)
+        XCTAssertLessThan(fallbackCenter.y, pageSize.height - PDFSelectionOverlayLayout.actionBarMargin)
+    }
+
+    func testOnAIActionWithPayloadDeliversLinePDFRectsAndSourceWithLegacyFallback() throws {
+        let fixture = try makeFixture()
+        let alphaRect = viewRect(for: try wordBounds("Alpha", in: fixture), in: fixture)
+        let zetaRect = viewRect(for: try wordBounds("zeta", in: fixture), in: fixture)
+        let selection = try XCTUnwrap(PDFSelectionDragLogic.selection(
+            page: fixture.page,
+            pageSize: fixture.viewSize,
+            extraRotation: 0,
+            from: CGPoint(x: alphaRect.minX + 1, y: alphaRect.midY),
+            to: CGPoint(x: zetaRect.maxX - 1, y: zetaRect.midY)
+        ))
+
+        var capturedAction: AIQuickAction?
+        var capturedPayload: PDFTextSelectionPayload?
+        var legacyCalled = false
+
+        let dispatchedRich = PDFTextSelectionView.dispatchAIAction(
+            .explain,
+            selection: selection,
+            page: fixture.page,
+            source: .native,
+            onAIActionWithPayload: { action, payload in
+                capturedAction = action
+                capturedPayload = payload
+            },
+            onAIAction: { _, _ in
+                legacyCalled = true
+            }
+        )
+        XCTAssertTrue(dispatchedRich)
+        XCTAssertEqual(capturedAction, .explain)
+        XCTAssertFalse(legacyCalled, "存在 onAIActionWithPayload 时不应重复触发旧回调")
+        let payload = try XCTUnwrap(capturedPayload)
+        XCTAssertTrue(payload.text.contains("Alpha"))
+        XCTAssertTrue(payload.text.contains("zeta"))
+        XCTAssertEqual(payload.source, .native)
+        XCTAssertGreaterThanOrEqual(payload.linePDFRects.count, 2, "跨两行选区应回传至少 2 个 PDF 行矩形")
+        XCTAssertTrue(payload.linePDFRects.allSatisfy { $0.width > 1 && $0.height > 1 })
+
+        var legacyAction: AIQuickAction?
+        var legacyText: String?
+        let dispatchedLegacy = PDFTextSelectionView.dispatchAIAction(
+            .translate,
+            selection: selection,
+            page: fixture.page,
+            source: .ocr,
+            onAIActionWithPayload: nil,
+            onAIAction: { action, text in
+                legacyAction = action
+                legacyText = text
+            }
+        )
+        XCTAssertTrue(dispatchedLegacy)
+        XCTAssertEqual(legacyAction, .translate)
+        XCTAssertEqual(legacyText, payload.text)
     }
 }

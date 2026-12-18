@@ -70,6 +70,20 @@ struct PenSettings: Equatable {
     var color: Color
     /// 线宽，单位与 PencilKit 一致。
     var width: CGFloat
+    // 槽位可编辑，多个槽可能同宽或同色。仅在值仍匹配时优先使用上次选中的槽。
+    var widthSlot: Int?
+    var colorSlot: Int?
+
+    func selectedWidthSlot(in widths: [CGFloat]) -> Int? {
+        if let widthSlot, widths.indices.contains(widthSlot), widths[widthSlot] == width { return widthSlot }
+        return widths.firstIndex(of: width)
+    }
+
+    func selectedColorSlot(in colors: [RecentInkColor]) -> Int? {
+        guard let ink = RecentInkColor(color: color) else { return nil }
+        if let colorSlot, colors.indices.contains(colorSlot), colors[colorSlot].matches(ink) { return colorSlot }
+        return colors.firstIndex { $0.matches(ink) }
+    }
 
     func inkColor(on paperColor: PaperColor) -> Color {
         guard paperColor == .dark, let rgb = RecentInkColor(color: color),
@@ -155,19 +169,39 @@ enum RuntimeEnvironment {
 /// 编辑器的书写工具状态。
 @Observable
 final class DrawingToolState {
-    enum Mode {
+    enum Mode: Equatable, Codable {
         case ink, eraser, lasso, transform, shape, text, image, pdfText
+        case overlay(PageOverlayTool)
     }
 
-    private(set) var kind: PenKind = .pen
+    // 只有实际工具或子类型变化才写入历史。颜色、粗细等仍由各工具独立持有。
+    private struct Selection: Equatable, Codable {
+        let mode: Mode
+        var pen: PenKind?
+        var shape: ShapeKind?
+    }
+
+    // 非书写工具也要保留最近的笔种，供返回画笔、双击和擦后自动回切使用。
+    private struct ToolHistory: Codable {
+        let mode: Mode
+        let kind: PenKind
+        let shape: ShapeKind?
+        let previousTool: Selection?
+        let previousPen: PenKind
+    }
+
+    @ObservationIgnored private var previousTool: Selection?
+    private var modeBeforeReading: Mode?
+    var isReadOnlyMode: Bool { modeBeforeReading != nil }
     private(set) var mode: Mode = .ink
+    private(set) var kind: PenKind = .pen
     private(set) var isAutoShape = true
     private(set) var shapeKind: ShapeKind = .line
     var eraserWidth = EraserSize.medium.width
     var eraserMode: EraserMode = .partial
     var eraseHighlighterOnly = false
 
-    private var modeBeforeEraser: Mode = .ink
+    // 保留独立的笔种历史，供只切换笔种的操作使用。
     private var previousPen: PenKind = .pen
     private var settings: [PenKind: PenSettings] = PenSettings.defaults
 
@@ -178,24 +212,37 @@ final class DrawingToolState {
     private var parameters: [PenKind: PenParameters] = PenParameters.defaults
 
     @ObservationIgnored private let defaults: UserDefaults
-    private static var didResetForLaunch = false
     private static let penSettingsKey = "tools.penSettings"
     private static let penParametersKey = "tools.penParameters"
     private static let lastWritingPenKey = "tools.lastSelectedWritingPen"
+    private static let historyKey = "tools.history"
+
+    static func resetSelection(in defaults: UserDefaults, includingPenSettings: Bool) {
+        defaults.removeObject(forKey: historyKey)
+        defaults.removeObject(forKey: lastWritingPenKey)
+        if includingPenSettings {
+            defaults.removeObject(forKey: penSettingsKey)
+            defaults.removeObject(forKey: penParametersKey)
+        }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if defaults === UserDefaults.standard,
-           !Self.didResetForLaunch,
-           CommandLine.arguments.contains("-resetSettings") {
-            Self.didResetForLaunch = true
-            defaults.removeObject(forKey: Self.penSettingsKey)
-            defaults.removeObject(forKey: Self.penParametersKey)
-            defaults.removeObject(forKey: Self.lastWritingPenKey)
-        }
         loadSettings()
         loadParameters()
         lastSelectedWritingPen = Self.storedWritingPen(in: defaults)
+        guard let data = defaults.data(forKey: Self.historyKey),
+              let history = try? JSONDecoder().decode(ToolHistory.self, from: data) else {
+            kind = lastSelectedWritingPen
+            return
+        }
+        // 直接恢复，不通过 apply 把启动时的默认钢笔写进 previousTool。
+        mode = history.mode
+        kind = history.kind
+        isAutoShape = history.shape == nil
+        shapeKind = history.shape ?? .line
+        previousTool = history.previousTool
+        previousPen = history.previousPen
     }
 
     static func storedWritingPen(in defaults: UserDefaults) -> PenKind {
@@ -226,16 +273,18 @@ final class DrawingToolState {
         settings[kind] ?? PenSettings.defaults[kind] ?? PenSettings(color: .black, width: 3)
     }
 
-    func update(color: Color, for kind: PenKind) {
+    func update(color: Color, for kind: PenKind, slot: Int? = nil) {
         var current = settings(for: kind)
         current.color = color
+        current.colorSlot = slot
         settings[kind] = current
         persistSettings()
     }
 
-    func update(width: CGFloat, for kind: PenKind) {
+    func update(width: CGFloat, for kind: PenKind, slot: Int? = nil) {
         var current = settings(for: kind)
         current.width = PenWidthSpec.clamped(width, for: kind)
+        current.widthSlot = slot
         settings[kind] = current
         persistSettings()
     }
@@ -256,7 +305,7 @@ final class DrawingToolState {
             // does not expose a configurable width.
             let type: PKEraserTool.EraserType = eraserMode == .whole ? .vector : .fixedWidthBitmap
             return PKEraserTool(type, width: eraserWidth)
-        case .lasso, .transform, .shape, .text, .image, .pdfText:
+        case .lasso, .transform, .shape, .text, .image, .pdfText, .overlay:
             return PKLassoTool()
         }
     }
@@ -274,7 +323,9 @@ final class DrawingToolState {
             else { continue }
             settings[kind] = PenSettings(
                 color: Color(.sRGB, red: r, green: g, blue: b, opacity: a),
-                width: PenWidthSpec.clamped(w, for: kind)
+                width: PenWidthSpec.clamped(w, for: kind),
+                widthSlot: values["widthSlot"].flatMap(Int.init(exactly:)),
+                colorSlot: values["colorSlot"].flatMap(Int.init(exactly:))
             )
         }
     }
@@ -284,10 +335,13 @@ final class DrawingToolState {
         for (kind, pen) in settings {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             guard UIColor(pen.color).getRed(&r, green: &g, blue: &b, alpha: &a) else { continue }
-            raw[kind.rawValue] = [
+            var values = [
                 "r": Double(r), "g": Double(g), "b": Double(b),
                 "a": Double(a), "w": Double(pen.width)
             ]
+            values["widthSlot"] = pen.widthSlot.map(Double.init)
+            values["colorSlot"] = pen.colorSlot.map(Double.init)
+            raw[kind.rawValue] = values
         }
         defaults.set(raw, forKey: Self.penSettingsKey)
     }
@@ -312,47 +366,86 @@ final class DrawingToolState {
         defaults.set(data, forKey: Self.penParametersKey)
     }
 
-    func select(_ pen: PenKind) {
-        if kind != pen {
-            previousPen = kind
-            kind = pen
+    private func selection(for mode: Mode) -> Selection {
+        Selection(mode: mode, pen: mode == .ink ? kind : nil,
+                  shape: mode == .shape && !isAutoShape ? shapeKind : nil)
+    }
+
+    /// 阅读时默认让单指翻页，也允许主动划词。两者均不改变编辑工具与双击历史。
+    func toggleReadOnlyMode() {
+        if let editingMode = modeBeforeReading {
+            mode = editingMode
+            modeBeforeReading = nil
+        } else {
+            modeBeforeReading = mode
+            mode = .ink
         }
-        if pen.isWritingFamily {
+    }
+
+    private func apply(_ next: Selection) {
+        if isReadOnlyMode {
+            if next.mode == .ink || next.mode == .pdfText { mode = next.mode }
+            return
+        }
+        let current = selection(for: mode)
+        if let pen = next.pen, pen.isWritingFamily, lastSelectedWritingPen != pen {
             lastSelectedWritingPen = pen
             defaults.set(pen.rawValue, forKey: Self.lastWritingPenKey)
         }
-        mode = .ink
+        guard next != current else { return }
+        previousTool = current
+        if let pen = next.pen, pen != kind {
+            previousPen = kind
+            kind = pen
+        }
+        if next.mode == .shape {
+            isAutoShape = next.shape == nil
+            if let shape = next.shape { shapeKind = shape }
+        }
+        mode = next.mode
+        let history = ToolHistory(mode: mode, kind: kind, shape: isAutoShape ? nil : shapeKind,
+                                  previousTool: previousTool, previousPen: previousPen)
+        if let data = try? JSONEncoder().encode(history) {
+            defaults.set(data, forKey: Self.historyKey)
+        }
+    }
+
+    func select(_ pen: PenKind) {
+        apply(Selection(mode: .ink, pen: pen))
     }
 
     func select(_ favorite: FavoritePen) {
         settings[favorite.kind] = PenSettings(color: favorite.color, width: favorite.width)
+        persistSettings()
         select(favorite.kind)
     }
 
     func selectAutoShape() {
-        isAutoShape = true
-        mode = .shape
+        apply(Selection(mode: .shape))
     }
 
     func selectShape(_ kind: ShapeKind) {
-        isAutoShape = false
-        shapeKind = kind
-        mode = .shape
+        apply(Selection(mode: .shape, shape: kind))
     }
 
     func select(_ nextMode: Mode) {
-        if nextMode == .eraser && mode != .eraser {
-            modeBeforeEraser = mode
-        }
-        mode = nextMode
+        apply(selection(for: nextMode))
+    }
+
+    @discardableResult
+    func selectPreviousTool() -> Bool {
+        guard let previousTool else { return false }
+        apply(previousTool)
+        return true
     }
 
     func restoreAfterAutoErase() {
-        if mode == .eraser { select(modeBeforeEraser) }
+        if mode == .eraser { selectPreviousTool() }
     }
 
     func toggleEraser() {
-        select(mode == .eraser ? modeBeforeEraser : .eraser)
+        if mode == .eraser { selectPreviousTool() }
+        else { select(.eraser) }
     }
 
     func selectPreviousPen() {
@@ -824,11 +917,6 @@ struct DrawingCanvas: UIViewRepresentable {
     let isRoll: Bool
     var fingerDrawingEnabled: Bool
     let controller: CanvasController
-    /// Apple Pencil 双击回调（第二代及 Apple Pencil Pro）。
-    /// 放在 onDrawingChanged 之前，保证尾随闭包绑定到 onDrawingChanged。
-    var onPencilTap: (() -> Void)? = nil
-    /// Apple Pencil Pro 捏压回调（参数为笔尖在窗口坐标中的位置，可能为 nil）。
-    var onPencilSqueeze: ((CGPoint?) -> Void)? = nil
     var onRecognizedShape: ((ShapeElement) -> Void)? = nil
     var onLassoTrace: (([CGPoint]) -> Void)? = nil
     var textAtPoint: ((CGPoint) -> TextElement?)? = nil
@@ -837,14 +925,12 @@ struct DrawingCanvas: UIViewRepresentable {
     /// 高亮专用橡皮：只擦除荧光笔笔迹。
     var highlightEraserActive: Bool = false
     var eraserWidth = EraserSize.medium.width
-    /// 当前画笔线型（纯色 / 虚线 / 点线）。
-    var activeStrokeStyle: InkStrokeStyle = .solid
     /// 当前笔种的高级参数快照：确保滑块或开关变更时触发 updateUIView 同步 touchObserver。
     var penParameters: PenParameters = PenParameters()
     let onDrawingChanged: (PKDrawing) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(controller: controller, onPencilChanged: onPencilTap, onDrawingChanged: onDrawingChanged)
+        Coordinator(controller: controller, onDrawingChanged: onDrawingChanged)
     }
 
     func makeUIView(context: Context) -> PageDrawingView {
@@ -875,7 +961,6 @@ struct DrawingCanvas: UIViewRepresentable {
         page.addInteraction(context.coordinator.pasteMenu)
         view.drawingGestureRecognizer.require(toFail: context.coordinator.pastePress)
         page.addGestureRecognizer(context.coordinator.eraseGesture)
-        context.coordinator.onPencilSqueeze = onPencilSqueeze
         let hover = UIHoverGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleHover(_:))
@@ -886,7 +971,6 @@ struct DrawingCanvas: UIViewRepresentable {
         context.coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
         context.coordinator.configureTool(tool, highlightEraserActive: highlightEraserActive,
                                           eraserWidth: eraserWidth, usesCustomLasso: onLassoTrace != nil)
-        context.coordinator.activeStrokeStyle = activeStrokeStyle
         context.coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                                  tool: tool, fingerDrawingEnabled: fingerDrawingEnabled)
         page.viewport = viewport
@@ -894,12 +978,6 @@ struct DrawingCanvas: UIViewRepresentable {
         page.setAdjustmentEnabled(adjustsSelection, controller: controller)
         page.setViewportZoom(viewportZoom)
 
-        if #available(iOS 12.1, *) {
-            let interaction = UIPencilInteraction()
-            interaction.delegate = context.coordinator
-            page.addInteraction(interaction)
-            context.coordinator.pencilInteraction = interaction
-        }
         view.disableInteractiveZoom()
         return page
     }
@@ -917,11 +995,8 @@ struct DrawingCanvas: UIViewRepresentable {
         if view.drawingPolicy != policy {
             view.drawingPolicy = policy
         }
-        coordinator.onPencilChanged = onPencilTap
-        coordinator.onPencilSqueeze = onPencilSqueeze
         coordinator.onPasteSelection = onPasteSelection
         coordinator.configureTextEditing(textAtPoint, onEdit: onEditText)
-        coordinator.activeStrokeStyle = activeStrokeStyle
         coordinator.configureObservation(onRecognizedShape, onLassoTrace: onLassoTrace,
                                          tool: tool, fingerDrawingEnabled: fingerDrawingEnabled)
         view.disableInteractiveZoom()
@@ -1197,14 +1272,11 @@ struct DrawingCanvas: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate,
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDelegate,
                              UIEditMenuInteractionDelegate {
-        var onPencilChanged: (() -> Void)?
         var onDrawingChanged: (PKDrawing) -> Void
-        weak var pencilInteraction: UIPencilInteraction?
         weak var page: PageDrawingView?
         var onPasteSelection: ((CGPoint) -> Void)?
-        var onPencilSqueeze: ((CGPoint?) -> Void)?
         private var eraser: PageEraser?
         private var lastErasePoint: CGPoint?
         private var hoverIsActive = false
@@ -1239,7 +1311,6 @@ struct DrawingCanvas: UIViewRepresentable {
             return state == .began || state == .changed
         }
 
-        var activeStrokeStyle: InkStrokeStyle = .solid
         private var textAtPoint: ((CGPoint) -> TextElement?)?
         private var onEditText: ((TextElement) -> Void)?
 
@@ -1293,31 +1364,10 @@ struct DrawingCanvas: UIViewRepresentable {
 
         init(
             controller: CanvasController,
-            onPencilChanged: (() -> Void)?,
             onDrawingChanged: @escaping (PKDrawing) -> Void
         ) {
             self.controller = controller
-            self.onPencilChanged = onPencilChanged
             self.onDrawingChanged = onDrawingChanged
-        }
-
-        func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
-            onPencilChanged?()
-        }
-
-        @available(iOS 17.5, *)
-        func pencilInteraction(
-            _ interaction: UIPencilInteraction,
-            didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze
-        ) {
-            guard squeeze.phase == .ended else { return }
-            // hoverPose.location 位于画布视图坐标系；转换为窗口坐标，供编辑器把
-            // 快捷工具盘安全地放在笔尖附近。
-            let location = squeeze.hoverPose.flatMap { pose -> CGPoint? in
-                guard let page else { return nil }
-                return page.convert(pose.location, to: nil)
-            }
-            onPencilSqueeze?(location)
         }
 
         func configureTool<T: PKTool & Equatable>(_ tool: T, highlightEraserActive: Bool,
@@ -1388,8 +1438,9 @@ struct DrawingCanvas: UIViewRepresentable {
             heldBeforeLift = false
             if let pen = canvasView.tool as? PKInkingTool {
                 awaitsNativeCommit = true
-                strokeInput = StrokeInput(before: canvasView.drawing, pen: pen, style: activeStrokeStyle,
-                                          straightMarker: pen.inkType == .marker && AppSettings.shared.highlighterStraightLine)
+                // 同宽不同线型时 PKInkingTool 不变。每次落笔从工具栏共用的槽位取值，整笔沿用该快照。
+                strokeInput = StrokeInput(before: canvasView.drawing, pen: pen, style: controller.activeStrokeStyle,
+                                          straightMarker: pen.inkType == .marker && controller.settings.highlighterStraightLine)
             } else {
                 awaitsNativeCommit = false
                 strokeInput = nil
@@ -1473,7 +1524,8 @@ struct DrawingCanvas: UIViewRepresentable {
         }
 
         private func processRebuiltStroke(_ stroke: PKStroke) -> PKStroke {
-            guard let state = controller.toolState, state.kind.inkType == stroke.ink.inkType else { return stroke }
+            let state = controller.toolState
+            guard state.kind.inkType == stroke.ink.inkType else { return stroke }
             return StrokePostProcessor.processed(stroke, kind: state.kind,
                                                  parameters: state.penParameters(for: state.kind)) ?? stroke
         }
@@ -1507,8 +1559,8 @@ struct DrawingCanvas: UIViewRepresentable {
                 self.lastErasePoint = point
                 if gesture.state == .ended {
                     finishErase(in: page, commit: true)
-                    if AppSettings.shared.eraserAutoDeselect {
-                        controller.toolState?.restoreAfterAutoErase()
+                    if controller.settings.eraserAutoDeselect {
+                        controller.toolState.restoreAfterAutoErase()
                     }
                 }
             case .cancelled, .failed:
@@ -1605,16 +1657,16 @@ struct DrawingCanvas: UIViewRepresentable {
             onRecognizedShape = onShape
             touchObserver.onLassoTrace = onLassoTrace
             let inking = tool as? PKInkingTool
-            let kind = controller.toolState?.kind
-            let parameters = controller.toolState.map { $0.penParameters(for: $0.kind) }
+            let kind = controller.toolState.kind
+            let parameters = controller.toolState.penParameters(for: kind)
             let holdAllowedByParameters: Bool
             switch kind {
-            case .pencil?: holdAllowedByParameters = parameters?.drawAndHoldEnabled ?? true
-            case .marker?: holdAllowedByParameters = parameters?.straightLineEnabled ?? true
+            case .pencil: holdAllowedByParameters = parameters.drawAndHoldEnabled
+            case .marker: holdAllowedByParameters = parameters.straightLineEnabled
             default: holdAllowedByParameters = true
             }
             touchObserver.holdStraightenEnabled = inking != nil && onLassoTrace == nil && holdAllowedByParameters
-            touchObserver.reduceLagEnabled = parameters?.reduceLag ?? false
+            touchObserver.reduceLagEnabled = parameters.reduceLag
             if let inking {
                 touchObserver.previewInkColor = inking.color
                 touchObserver.previewLineWidth = inking.width

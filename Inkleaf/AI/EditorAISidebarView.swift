@@ -23,6 +23,8 @@ struct EditorAISidebarView: View {
     @State private var transientNotice: String?
     @State private var noticeTask: Task<Void, Never>?
     @State private var showingVisionUnsupportedHint = false
+    @State private var pulsingMessageID: UUID?
+    @State private var highlightPulseTask: Task<Void, Never>?
 
     private static let bottomAnchorID = "aiSidebar.bottomAnchor"
 
@@ -440,6 +442,36 @@ struct EditorAISidebarView: View {
             .onChange(of: controller.lastPageActionFailure) { _, newValue in
                 if newValue != nil {
                     scrollToBottom(proxy: proxy, animated: true)
+                }
+            }
+            .onAppear {
+                if let targetID = controller.highlightedMessageID {
+                    scrollToHighlightedMessage(targetID, proxy: proxy)
+                }
+            }
+            .onChange(of: controller.highlightedMessageID) { _, newValue in
+                if let targetID = newValue {
+                    scrollToHighlightedMessage(targetID, proxy: proxy)
+                }
+            }
+            .onDisappear {
+                highlightPulseTask?.cancel()
+            }
+        }
+    }
+
+    private func scrollToHighlightedMessage(_ id: UUID, proxy: ScrollViewProxy) {
+        highlightPulseTask?.cancel()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            proxy.scrollTo(id, anchor: .center)
+            pulsingMessageID = id
+        }
+        highlightPulseTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.35)) {
+                if pulsingMessageID == id {
+                    pulsingMessageID = nil
                 }
             }
         }
@@ -1030,7 +1062,23 @@ struct EditorAISidebarView: View {
                 fallbackModelName: controller.configuration.model,
                 accentColor: sidebarAccent,
                 isStreaming: controller.isStreaming,
-                onInsertNote: { callbacks.onInsertTextNote(message.content) },
+                isPinnedAsMarginNote: callbacks.isMessagePinnedAsMarginNote(message.id),
+                isHighlighted: pulsingMessageID == message.id,
+                onPinMarginNote: {
+                    let sourceQuote = controller.sourceQuote(forAssistantMessageID: message.id)
+                    let request = AIMarginNotePinRequest(
+                        conversationID: controller.activeConversationID,
+                        assistantMessageID: message.id,
+                        quotedText: sourceQuote?.text ?? "",
+                        contentMarkdown: message.content,
+                        modelName: message.modelName ?? controller.configuration.model,
+                        anchor: sourceQuote?.anchor
+                    )
+                    return callbacks.onPinMarginNote(request)
+                },
+                onFocusMarginNote: {
+                    callbacks.onFocusMarginNoteInEditor(message.id)
+                },
                 onInsertFlashcard: {
                     let draft = controller.buildFlashcardDraft(from: message)
                     return callbacks.onInsertFlashcard(draft)
@@ -1131,7 +1179,8 @@ struct EditorAISidebarView: View {
             if controller.streamingContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 AIStreamingSkeletonView()
             } else {
-                AIMarkdownMathView(controller.streamingContent, fontSize: 14.5)
+                AIMarkdownMathView(controller.streamingContent, fontSize: 14.5, isStreaming: true)
+                    .equatable()
                 AIStreamingCursorView(accentColor: sidebarAccent)
             }
         }
@@ -2003,13 +2052,16 @@ private struct AIAssistantMessageView: View {
     let fallbackModelName: String
     let accentColor: Color
     let isStreaming: Bool
-    let onInsertNote: () -> Bool
+    let isPinnedAsMarginNote: Bool
+    let isHighlighted: Bool
+    let onPinMarginNote: () -> Bool
+    let onFocusMarginNote: () -> Void
     let onInsertFlashcard: () -> Bool
     let onRegenerate: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var copyFeedback = false
-    @State private var noteFeedback: ActionFeedback = .idle
+    @State private var pinFeedback: ActionFeedback = .idle
     @State private var flashcardFeedback: ActionFeedback = .idle
 
     private enum ActionFeedback {
@@ -2049,16 +2101,31 @@ private struct AIAssistantMessageView: View {
                     .textSelection(.enabled)
             } else {
                 AIMarkdownMathView(message.content, fontSize: 14.5)
+                    .equatable()
             }
 
             actionRow
                 .padding(.top, 2)
         }
+        .padding(.horizontal, isHighlighted ? 8 : 0)
+        .padding(.vertical, isHighlighted ? 8 : 0)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isHighlighted ? accentColor.opacity(colorScheme == .dark ? 0.16 : 0.09) : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    isHighlighted ? accentColor.opacity(colorScheme == .dark ? 0.55 : 0.40) : .clear,
+                    lineWidth: 1
+                )
+        )
+        .animation(.easeInOut(duration: 0.25), value: isHighlighted)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var actionRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 9) {
             ghostActionButton(
                 title: copyFeedback ? "已复制" : "复制",
                 systemImage: copyFeedback ? "checkmark" : "doc.on.doc",
@@ -2070,13 +2137,17 @@ private struct AIAssistantMessageView: View {
             }
 
             ghostActionButton(
-                title: noteFeedbackTitle,
-                systemImage: noteFeedbackIcon,
-                tint: feedbackTint(noteFeedback),
-                identifier: "aiMessage.insertNote"
+                title: pinFeedbackTitle,
+                systemImage: pinFeedbackIcon,
+                tint: pinButtonTint,
+                identifier: "aiMessage.pinMarginNote"
             ) {
-                let inserted = onInsertNote()
-                flashActionFeedback(inserted ? .success : .unavailable) { noteFeedback = $0 }
+                if isPinnedAsMarginNote {
+                    onFocusMarginNote()
+                } else {
+                    let pinned = onPinMarginNote()
+                    flashActionFeedback(pinned ? .success : .unavailable) { pinFeedback = $0 }
+                }
             }
 
             ghostActionButton(
@@ -2106,20 +2177,27 @@ private struct AIAssistantMessageView: View {
         }
     }
 
-    private var noteFeedbackTitle: String {
-        switch noteFeedback {
-        case .idle: return "插为批注"
-        case .success: return "已插入"
-        case .unavailable: return "只读"
+    private var pinFeedbackTitle: String {
+        if isPinnedAsMarginNote { return "已固定" }
+        switch pinFeedback {
+        case .idle: return "固定页边"
+        case .success: return "已固定"
+        case .unavailable: return "不可固定"
         }
     }
 
-    private var noteFeedbackIcon: String {
-        switch noteFeedback {
-        case .idle: return "note.text.badge.plus"
-        case .success: return "checkmark"
+    private var pinFeedbackIcon: String {
+        if isPinnedAsMarginNote { return "pin.fill" }
+        switch pinFeedback {
+        case .idle: return "pin"
+        case .success: return "pin.fill"
         case .unavailable: return "lock.fill"
         }
+    }
+
+    private var pinButtonTint: Color {
+        if isPinnedAsMarginNote { return accentColor }
+        return feedbackTint(pinFeedback)
     }
 
     private var flashcardFeedbackTitle: String {

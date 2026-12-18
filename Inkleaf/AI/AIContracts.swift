@@ -330,6 +330,7 @@ struct AIQuoteContext: Codable, Equatable, Hashable, Sendable {
     var notebookName: String
     var pageNumber: Int?
     var sourceKind: SourceKind
+    var anchor: AIQuotedSelectionAnchor? = nil
 
     var compactPreview: String {
         let singleLine = text
@@ -384,6 +385,12 @@ enum AIMessageRole: String, Codable, Sendable {
 
 /// 单条 AI 对话消息。
 struct AIMessage: Identifiable, Codable, Equatable, Sendable {
+    /// 只在页边提问的用户消息中保存。旧版会话没有此字段时仍可解码。
+    struct MarginQuestion: Codable, Equatable, Sendable {
+        let action: AIQuickAction
+        let title: String
+    }
+
     var id: UUID
     var role: AIMessageRole
     var content: String
@@ -392,6 +399,7 @@ struct AIMessage: Identifiable, Codable, Equatable, Sendable {
     var createdAt: Date
     var modelName: String?
     var isError: Bool
+    var marginQuestion: MarginQuestion?
 
     init(
         id: UUID = UUID(),
@@ -577,6 +585,9 @@ struct AINotebookActionCallbacks {
     var currentPageIDProvider: @MainActor () -> UUID?
     var currentPageNumberProvider: @MainActor () -> Int?
     var onJumpToPage: @MainActor (_ pageID: UUID) -> Void
+    var onPinMarginNote: @MainActor (_ request: AIMarginNotePinRequest) -> Bool
+    var isMessagePinnedAsMarginNote: @MainActor (_ assistantMessageID: UUID) -> Bool
+    var onFocusMarginNoteInEditor: @MainActor (_ assistantMessageID: UUID) -> Void
 
     init(
         onInsertTextNote: @escaping (_ text: String) -> Bool = { _ in false },
@@ -588,7 +599,10 @@ struct AINotebookActionCallbacks {
         },
         currentPageIDProvider: @escaping @MainActor () -> UUID? = { nil },
         currentPageNumberProvider: @escaping @MainActor () -> Int? = { nil },
-        onJumpToPage: @escaping @MainActor (_ pageID: UUID) -> Void = { _ in }
+        onJumpToPage: @escaping @MainActor (_ pageID: UUID) -> Void = { _ in },
+        onPinMarginNote: @escaping @MainActor (_ request: AIMarginNotePinRequest) -> Bool = { _ in false },
+        isMessagePinnedAsMarginNote: @escaping @MainActor (_ assistantMessageID: UUID) -> Bool = { _ in false },
+        onFocusMarginNoteInEditor: @escaping @MainActor (_ assistantMessageID: UUID) -> Void = { _ in }
     ) {
         self.onInsertTextNote = onInsertTextNote
         self.onInsertFlashcard = onInsertFlashcard
@@ -598,6 +612,9 @@ struct AINotebookActionCallbacks {
         self.currentPageIDProvider = currentPageIDProvider
         self.currentPageNumberProvider = currentPageNumberProvider
         self.onJumpToPage = onJumpToPage
+        self.onPinMarginNote = onPinMarginNote
+        self.isMessagePinnedAsMarginNote = isMessagePinnedAsMarginNote
+        self.onFocusMarginNoteInEditor = onFocusMarginNoteInEditor
     }
 }
 
@@ -610,6 +627,8 @@ protocol AIChatSessionProviding: AnyObject {
     var conversations: [AIConversation] { get }
     var activeConversationID: UUID? { get }
     var activeConversation: AIConversation? { get }
+    var highlightedMessageID: UUID? { get }
+    var activeMarginSession: AIMarginLiveSession? { get }
     var isStreaming: Bool { get }
     var streamingContent: String { get }
     var lastErrorMessage: String? { get }
@@ -642,6 +661,12 @@ protocol AIChatSessionProviding: AnyObject {
     func createNewConversation()
     func selectConversation(_ id: UUID)
     func deleteConversation(_ id: UUID)
+    func sourceQuote(forAssistantMessageID messageID: UUID) -> AIQuoteContext?
+    func focusMessage(conversationID: UUID?, messageID: UUID)
+    func startInlineMarginAction(_ action: AIQuickAction, quote: AIQuoteContext, customPrompt: String?)
+    func openSavedMarginNote(_ note: AIMarginNote, on pageID: UUID)
+    func markActiveMarginSessionSaved(noteID: UUID?)
+    func dismissActiveMarginSession()
 
     func sendDraft()
     func triggerQuickAction(
@@ -662,6 +687,18 @@ protocol AIChatSessionProviding: AnyObject {
 }
 
 extension AIChatSessionProviding {
+    var highlightedMessageID: UUID? { nil }
+    var activeMarginSession: AIMarginLiveSession? { nil }
+    func sourceQuote(forAssistantMessageID messageID: UUID) -> AIQuoteContext? { nil }
+    func focusMessage(conversationID: UUID?, messageID: UUID) {}
+    func startInlineMarginAction(_ action: AIQuickAction, quote: AIQuoteContext) {
+        startInlineMarginAction(action, quote: quote, customPrompt: nil)
+    }
+    func startInlineMarginAction(_ action: AIQuickAction, quote: AIQuoteContext, customPrompt: String?) {}
+    func openSavedMarginNote(_ note: AIMarginNote, on pageID: UUID) {}
+    func markActiveMarginSessionSaved(noteID: UUID?) {}
+    func dismissActiveMarginSession() {}
+
     var isFetchingModels: Bool { false }
     var canRetryLastMessage: Bool { false }
     var usageSummary: AIUsageSummary { .empty }
@@ -746,4 +783,12 @@ enum AIModuleHooks {
         _ quote: AIQuoteContext?,
         _ pageContext: AIPageContextSnapshot?
     ) -> Void = { _, _, _, _, _, _ in }
+
+    @MainActor static var focusMessage: (
+        _ notebookID: UUID,
+        _ notebookName: String,
+        _ isDocumentReadOnly: Bool,
+        _ conversationID: UUID?,
+        _ messageID: UUID
+    ) -> Void = { _, _, _, _, _ in }
 }

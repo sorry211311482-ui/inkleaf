@@ -62,10 +62,10 @@ struct EditorView: View {
     @AppStorage("editor.textStylePreset") private var storedTextPreset = Data()
 
     @State private var model: EditorModel
-    @State private var tools = DrawingToolState()
     @State private var controller = CanvasController()
+    private var tools: DrawingToolState { controller.toolState }
+    private var settings: AppSettings { controller.settings }
     @State private var canvasViewport = CanvasViewport()
-    @State private var settings = AppSettings.shared
     @State private var showingPalette = false
     @State private var exportedFile: ExportedFile?
     @State private var showingFind = false
@@ -103,11 +103,10 @@ struct EditorView: View {
     @State private var restoreRequest: ViewportRestoreRequest?
     @State private var viewportSize: CGSize = .zero
     @State private var isFocusMode = false
-    @State private var isReadOnlyMode = false
+    private var isReadOnlyMode: Bool { tools.isReadOnlyMode }
     /// 当前是否有活跃的 PDF 文字选区（直接拖选或长按划选）。
     /// 有选区时单指手势留给选区/手柄，视口滚动改为双指，清除后立即恢复单指滚动。
     @State private var hasActivePDFTextSelection = false
-    @State private var overlayTool: PageOverlayTool?
     @State private var laserStyle: LaserStyle = .trail
     @State private var laserHue: LaserHue = .red
     @State private var tapeThickness: CGFloat = 26
@@ -139,6 +138,8 @@ struct EditorView: View {
     @State private var aiResizeStartWidth: CGFloat? = nil
     @State private var aiToastMessage: String? = nil
     @State private var aiToastTask: Task<Void, Never>? = nil
+    @State private var marginCards = FloatingMarginCardStore()
+    @State private var marginProjections = AIMarginNoteLayoutEngine.PageSnapshotCache()
 
     private struct ImageInsertionTarget {
         let pageID: UUID
@@ -221,7 +222,6 @@ struct EditorView: View {
                     isSidebarOpen: showingSidebar,
                     isFindOpen: showingFind,
                     isReadOnlyMode: isReadOnlyMode,
-                    overlayTool: overlayTool,
                     paperDescription: currentPaperDescription,
                     pageNumber: currentPageNumber,
                     pageCount: model.pages.count,
@@ -242,7 +242,6 @@ struct EditorView: View {
                     onReadOnlyToggle: toggleReadOnlyMode,
                     onJumpBack: jumpBackFromPDF,
                     onToggleAISidebar: toggleAISidebar,
-                    onSelectOverlayTool: selectOverlayTool,
                     onBackToLibrary: {
                         saveReadingPosition()
                         onBackToLibrary()
@@ -305,6 +304,7 @@ struct EditorView: View {
                     onSettings: { showingSettings = true },
                     onAddPage: { showingNewPage = true },
                     onPencilTestTrigger: { handlePencilSqueeze(at: nil) },
+                    onPencilTapTestTrigger: { handlePencilTap(.switchPrevious) },
                     onRepeatPenTap: { penPopoverRequest &+= 1 },
                     onStudyFlashcards: notebook.kind == .flashcards ? {
                         model.saveNow()
@@ -638,6 +638,7 @@ struct EditorView: View {
         }
         .onChange(of: tools.mode) { _, mode in
             hasActivePDFTextSelection = false
+            if case .overlay = mode { showingSqueezePalette = false }
             if mode != .lasso { clearPageSelection() }
             if mode != .image { imageSelection = nil }
             if mode != .text {
@@ -646,6 +647,7 @@ struct EditorView: View {
             }
         }
         .onDisappear {
+            marginCards.deactivate()
             findTask?.cancel()
             findTask = nil
             guard !model.loadFailed else { return }
@@ -665,7 +667,7 @@ struct EditorView: View {
         }
         .onAppear {
             guard !model.loadFailed else { return }
-            applyEraserSettings()
+            controller.applyEraserSettings()
             if let pageID = scrollPageID { model.setCurrentPage(pageID) }
             model.pinActivePages(activePageIDs)
             if showingFind && !findQuery.isEmpty {
@@ -683,9 +685,9 @@ struct EditorView: View {
         .onChange(of: settings.pageFitMode) { _, _ in
             prefetchNeighborPDFPages()
         }
-        .onChange(of: settings.eraserSize) { _, _ in applyEraserSettings() }
-        .onChange(of: settings.eraserMode) { _, _ in applyEraserSettings() }
-        .onChange(of: settings.eraseHighlighterOnly) { _, _ in applyEraserSettings() }
+        .onChange(of: settings.eraserSize) { _, _ in controller.applyEraserSettings() }
+        .onChange(of: settings.eraserMode) { _, _ in controller.applyEraserSettings() }
+        .onChange(of: settings.eraseHighlighterOnly) { _, _ in controller.applyEraserSettings() }
         .overlay(alignment: .topLeading) {
             if PerformanceProbe.isEnabled {
                 VStack(alignment: .leading, spacing: 0) {
@@ -1086,26 +1088,19 @@ struct EditorView: View {
         exportedFile = ExportedFile(url: url)
     }
 
-    /// 把设置里的橡皮擦选项同步到画布工具状态。
-    private func applyEraserSettings() {
-        tools.eraserWidth = settings.eraserSize.width
-        tools.eraserMode = settings.eraserMode
-        tools.eraseHighlighterOnly = settings.eraseHighlighterOnly
-    }
-
     /// Apple Pencil 双击动作；同时给出短暂 HUD 反馈。
-    private func handlePencilTap() {
-        guard isEditingCanvas else { return }
-        switch settings.pencilDoubleTap {
-        case .toggleEraser:
-            tools.toggleEraser()
-            showCurrentToolHUD()
-        case .toggleLastTool:
-            tools.selectPreviousPen()
+    private func handlePencilTap(_ preferredAction: UIPencilPreferredAction) {
+        guard !isReadOnlyMode else { return }
+        switch settings.pencilDoubleTap.perform(preferredAction: preferredAction, on: tools) {
+        case .toolChanged:
             showCurrentToolHUD()
         case .showPalette:
-            showingPalette = true
-            showPencilHUD("颜色面板", icon: "paintpalette")
+            showingPalette.toggle()
+            if showingPalette { showPencilHUD("颜色面板", icon: "paintpalette") }
+        case .showInkAttributes:
+            if tools.mode == .ink { penPopoverRequest &+= 1 }
+        case .showToolPalette:
+            togglePencilPalette(at: nil)
         case .none:
             break
         }
@@ -1119,12 +1114,7 @@ struct EditorView: View {
             tools.toggleEraser()
             showCurrentToolHUD()
         case .showToolPalette:
-            if showingSqueezePalette {
-                withAnimation { showingSqueezePalette = false }
-            } else {
-                squeezePalettePoint = point
-                withAnimation { showingSqueezePalette = true }
-            }
+            togglePencilPalette(at: point)
         case .toggleLastTool:
             tools.selectPreviousPen()
             showCurrentToolHUD()
@@ -1138,6 +1128,11 @@ struct EditorView: View {
         }
     }
 
+    private func togglePencilPalette(at point: CGPoint?) {
+        if !showingSqueezePalette { squeezePalettePoint = point }
+        withAnimation { showingSqueezePalette.toggle() }
+    }
+
     private var pencilTestTriggerEnabled: Bool {
         ProcessInfo.processInfo.arguments.contains("-pencilTestTrigger")
     }
@@ -1148,13 +1143,19 @@ struct EditorView: View {
     }
 
     private var currentToolHUD: (String, String) {
-        if tools.mode == .eraser {
-            return ("橡皮擦", "eraser")
+        switch tools.mode {
+        case .ink: return (tools.kind.title, tools.kind.systemImage)
+        case .eraser: return ("橡皮擦", "eraser")
+        case .lasso: return ("套索", "lasso")
+        case .transform: return ("调整选区", "arrow.up.left.and.arrow.down.right")
+        case .shape:
+            return tools.isAutoShape ? ("智能识形", "square.on.circle") : (tools.shapeKind.title, tools.shapeKind.systemImage)
+        case .text: return ("文本工具", "character.textbox")
+        case .image: return ("选取图片", "photo.on.rectangle")
+        case .pdfText: return ("PDF 文字选择", "character.cursor.ibeam")
+        case .overlay(.laser): return ("激光笔", "wand.and.rays")
+        case .overlay(.tape): return ("遮挡胶带", "bandage")
         }
-        if tools.mode == .lasso {
-            return ("套索", "lasso")
-        }
-        return (tools.kind.title, tools.kind.systemImage)
     }
 
     private func showPencilHUD(_ text: String, icon: String) {
@@ -1177,6 +1178,11 @@ struct EditorView: View {
 
     // MARK: Reading mode and page tools
 
+    private var overlayTool: PageOverlayTool? {
+        if case .overlay(let tool) = tools.mode { return tool }
+        return nil
+    }
+
     private var isEditingCanvas: Bool { !isReadOnlyMode && overlayTool == nil }
 
     private var showsTextPreset: Bool {
@@ -1195,23 +1201,10 @@ struct EditorView: View {
         showingSqueezePalette = false
     }
 
-    private func selectOverlayTool(_ tool: PageOverlayTool?) {
-        guard tool != overlayTool else { return }
-        clearEditingIntermediates()
-        hasActivePDFTextSelection = false
-        overlayTool = tool
-    }
-
     private func toggleReadOnlyMode() {
         hasActivePDFTextSelection = false
-        if !isReadOnlyMode {
-            clearEditingIntermediates()
-            selectOverlayTool(nil)
-            // 进入阅读模式时不自动切到 PDF 划词，保护页内链接点击与翻页滚动；
-            // 用户随后仍可点顶栏的 PDF 文字选择按钮主动划词。
-            if tools.mode != .ink { tools.select(.ink) }
-        }
-        isReadOnlyMode.toggle()
+        if !isReadOnlyMode { clearEditingIntermediates() }
+        tools.toggleReadOnlyMode()
     }
 
     // MARK: AI 侧边栏与快捷动作
@@ -1363,8 +1356,92 @@ struct EditorView: View {
                     return
                 }
                 withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
+            },
+            onPinMarginNote: { request in
+                pinAIMarginNote(request)
+            },
+            isMessagePinnedAsMarginNote: { messageID in
+                model.findMarginNote(byAssistantMessageID: messageID) != nil
+            },
+            onFocusMarginNoteInEditor: { messageID in
+                focusMarginNoteInEditor(assistantMessageID: messageID)
             }
         )
+    }
+
+    @MainActor
+    private func presentSavedMarginNote(_ note: AIMarginNote, on pageID: UUID) {
+        guard marginCards.scope != nil else { return }
+        if currentPageID != pageID {
+            withAnimation(.easeInOut(duration: 0.22)) { scrollPageID = pageID }
+        }
+        let scope = marginCards.activate(notebookID: model.notebookID, pageID: pageID)
+        marginCards.openSaved(note, in: scope, controller: AIModuleBootstrap.activeController)
+    }
+
+    @MainActor
+    private func pinAIMarginNote(_ request: AIMarginNotePinRequest) -> Bool {
+        guard !model.loadFailed, marginCards.scope != nil else { return false }
+        if let existing = model.findMarginNote(byAssistantMessageID: request.assistantMessageID) {
+            presentSavedMarginNote(existing.note, on: existing.pageID)
+            return true
+        }
+
+        let targetPageID: UUID?
+        if let anchorPageID = request.anchor?.pageID, model.index(of: anchorPageID) != nil {
+            targetPageID = anchorPageID
+        } else {
+            targetPageID = currentPageID
+        }
+        guard let pageID = targetPageID, let pageIndex = model.index(of: pageID) else {
+            showAIToast("无法固定页边批注")
+            return false
+        }
+
+        let existingCount = model.document.pages[pageIndex].aiMarginNotes.count
+        let tint = AIMarginNoteTint.allCases[existingCount % AIMarginNoteTint.allCases.count]
+        let lineRects = request.anchor?.linePDFRects ?? []
+        let fallbackRect: AIMarginCodableRect?
+        if let explicitFallback = request.anchor?.normalizedFallbackRect {
+            fallbackRect = explicitFallback
+        } else if lineRects.isEmpty {
+            let yOffset = min(0.75, 0.14 + Double(existingCount % 6) * 0.11)
+            fallbackRect = AIMarginCodableRect(CGRect(x: 0.72, y: yOffset, width: 0.22, height: 0.06))
+        } else {
+            fallbackRect = nil
+        }
+
+        let now = Date()
+        let note = AIMarginNote(
+            id: UUID(),
+            quotedText: request.quotedText,
+            contentMarkdown: request.contentMarkdown,
+            linePDFRects: lineRects,
+            textSource: request.anchor?.textSource,
+            normalizedFallbackRect: fallbackRect,
+            preferredSide: .trailing,
+            tint: tint,
+            isCollapsed: true,
+            conversationID: request.conversationID,
+            assistantMessageID: request.assistantMessageID,
+            modelName: request.modelName,
+            createdAt: now,
+            modifiedAt: now
+        )
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.addMarginNote(note, to: pageID, undoManager: canvas?.undoManager)
+        presentSavedMarginNote(note, on: pageID)
+        showAIToast("已保留为页边批注")
+        return true
+    }
+
+    @MainActor
+    private func focusMarginNoteInEditor(assistantMessageID: UUID) {
+        guard let match = model.findMarginNote(byAssistantMessageID: assistantMessageID) else {
+            showAIToast("未找到对应页边批注")
+            return
+        }
+        presentSavedMarginNote(match.note, on: match.pageID)
     }
 
     @MainActor
@@ -1436,23 +1513,72 @@ struct EditorView: View {
     }
 
     @MainActor
+    private func ensureAIControllerReady() -> AIChatController {
+        let aiController = AIModuleBootstrap.activeController
+        aiController.loadNotebook(
+            id: model.notebookID,
+            name: notebook.name,
+            isReadOnlyDocument: model.loadFailed
+        )
+        aiController.bindPageActions(aiNotebookCallbacks)
+        return aiController
+    }
+
+    @MainActor
+    private func triggerInlineMarginAction(_ action: AIQuickAction, quote: AIQuoteContext) {
+        guard let scope = marginCards.scope, scope.pageID == currentPageID,
+              quote.anchor?.pageID == scope.pageID else { return }
+        if action == .ask {
+            marginCards.compose(quote, in: scope)
+        } else {
+            marginCards.start(action, quote: quote, in: scope, controller: ensureAIControllerReady())
+        }
+    }
+
+    @MainActor
     private func handlePDFTextAIAction(_ action: AIQuickAction, _ text: String) {
-        let pageNumber = (currentPageID.flatMap(model.index(of:)) ?? 0) + 1
-        openAISidebar()
+        let pageID = currentPageID ?? model.pages.first?.id
+        let pageNumber = (pageID.flatMap(model.index(of:)) ?? 0) + 1
+        let anchor = pageID.map {
+            AIQuotedSelectionAnchor(
+                pageID: $0,
+                linePDFRects: [],
+                normalizedFallbackRect: AIMarginCodableRect(CGRect(x: 0.16, y: 0.32, width: 0.68, height: 0.06))
+            )
+        }
         let quote = AIQuoteContext(
             text: text,
             notebookName: notebook.name,
             pageNumber: pageNumber,
-            sourceKind: .pdfSelection
+            sourceKind: .pdfSelection,
+            anchor: anchor
         )
-        AIModuleHooks.dispatchQuickAction(
-            model.notebookID,
-            notebook.name,
-            model.loadFailed,
-            action,
-            quote,
-            nil
+        triggerInlineMarginAction(action, quote: quote)
+    }
+
+    @MainActor
+    private func handlePDFTextAIActionWithPayload(
+        _ action: AIQuickAction,
+        _ payload: PDFTextSelectionPayload,
+        on page: Page
+    ) {
+        let pageNumber = (model.index(of: page.id) ?? 0) + 1
+        let anchor = AIQuotedSelectionAnchor(
+            pageID: page.id,
+            pdfAssetID: page.pdfSource?.assetID,
+            pdfPageIndex: page.pdfSource?.pageIndex,
+            linePDFRects: payload.linePDFRects.map(AIMarginCodableRect.init),
+            textSource: payload.source,
+            normalizedFallbackRect: nil
         )
+        let quote = AIQuoteContext(
+            text: payload.text,
+            notebookName: notebook.name,
+            pageNumber: pageNumber,
+            sourceKind: .pdfSelection,
+            anchor: anchor
+        )
+        triggerInlineMarginAction(action, quote: quote)
     }
 
     @MainActor
@@ -1488,18 +1614,21 @@ struct EditorView: View {
                         TextPresetBarView(preset: Binding(
                             get: { textPreset },
                             set: { if let data = try? JSONEncoder().encode($0) { storedTextPreset = data } }
-                        ), paper: currentPage?.paperFormat.color ?? .white)
+                        ), paper: currentPage?.paperFormat.color ?? .white,
+                           onDelete: activeSelectedText == nil ? nil : deleteActiveText)
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
                     FloatingToolBar(
-                        tools: tools, controller: controller, settings: settings,
+                        controller: controller,
                         showPaletteRequest: paletteRequest,
                         showPenPopoverRequest: penPopoverRequest,
                         onShapeFill: canFillSelection ? fillSelectedShapes : nil,
                         onCopyMixedSelection: activeMixedSelection == nil ? nil : copyMixedSelection,
                         onConvertToText: activeMixedSelection?.strokes.isEmpty == false ? convertSelectionToText : nil,
+                        onDeleteMixedSelection: activeMixedSelection == nil ? nil : deleteMixedSelection,
                         textFormatting: textDraft == nil ? nil : textFormatting,
+                        onDeleteText: textDraft == nil ? nil : deleteActiveText,
                         onCropImage: selectedImage == nil ? nil : { croppingImage = selectedImage },
                         onDeleteImage: selectedImage == nil ? nil : deleteSelectedImage,
                         onInsertPhoto: choosePhoto,
@@ -1512,7 +1641,6 @@ struct EditorView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: tools.mode)
-        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: overlayTool)
     }
 
     /// 单指手势用于画布元素（如套索选区拖拽、几何形状、胶带、激光笔、PDF 选字、已选中文本/图片）时，
@@ -1567,31 +1695,59 @@ struct EditorView: View {
 
     private var pagesScrollView: some View {
         GeometryReader { geometry in
-            EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
-                           historyController: !isReadOnlyMode && textDraft == nil ? controller : nil,
-                           scrollDirection: settings.scrollDirection,
-                           requiresTwoFingerPan: singleFingerOverlayActive,
-                           fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
-                           lastPagePaperSize: lastHorizontalPaperSize(in: geometry.size),
-                           pageCount: model.pages.count,
-                           currentPageNumber: currentPageIndex + 1,
-                           positionBridge: positionBridge,
-                           expectedPageFrames: expectedPageFrames(in: geometry.size),
-                           restoreRequest: restoreRequest,
-                           onRestoreCompleted: completeRestoreRequest,
-                           onThreeFingerSwipeDown: {
-                               if isFocusMode { withAnimation { isFocusMode = false } }
-                           },
-                           onPullPastEndAddPage: isReadOnlyMode ? nil : {
-                               let page = model.addDefaultPage(atEnd: true)
-                               scrollPageID = page.id
-                           }) {
-                pagesContent(in: geometry.size)
+            let contentSize = geometry.size
+            ZStack(alignment: .topLeading) {
+                EditorViewport(pageID: $scrollPageID, zoom: $zoom, canvasViewport: canvasViewport,
+                               historyController: !isReadOnlyMode && textDraft == nil ? controller : nil,
+                               scrollDirection: settings.scrollDirection,
+                               requiresTwoFingerPan: singleFingerOverlayActive,
+                               fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
+                               lastPagePaperSize: lastHorizontalPaperSize(in: contentSize),
+                               pageCount: model.pages.count,
+                               currentPageNumber: currentPageIndex + 1,
+                               positionBridge: positionBridge,
+                               expectedPageFrames: expectedPageFrames(in: contentSize),
+                               restoreRequest: restoreRequest,
+                               onRestoreCompleted: completeRestoreRequest,
+                               onPencilTap: handlePencilTap,
+                               onPencilSqueeze: handlePencilSqueeze(at:),
+                               onThreeFingerSwipeDown: {
+                                   if isFocusMode { withAnimation { isFocusMode = false } }
+                               },
+                               onPullPastEndAddPage: isReadOnlyMode ? nil : {
+                                   let page = model.addDefaultPage(atEnd: true)
+                                   scrollPageID = page.id
+                               }) {
+                    pagesContent(in: contentSize)
+                }
+                .frame(width: contentSize.width, height: contentSize.height)
+                if let scope = marginCards.scope, scope.pageID == currentPageID {
+                    let top = activeTopFloatingInset + 12
+                    let bounds = CGRect(x: 0, y: 0, width: max(0, contentSize.width - 24),
+                                        height: max(0, contentSize.height - top - 12))
+                    FloatingMarginCardsOverlay(store: marginCards, viewport: bounds, actions: marginActions(in: scope))
+                        .equatable()
+                        .padding(.top, top)
+                        .padding(.horizontal, 12)
+                        .zIndex(25)
+                }
             }
-            .onAppear { updateViewportSize(geometry.size) }
-            .onChange(of: geometry.size) { _, size in updateViewportSize(size) }
+            .coordinateSpace(name: "editorViewport")
+            .onChange(of: contentSize, initial: true) { _, size in updateViewportSize(size) }
         }
-        .task(id: activePDFTextKey) {
+        .onChange(of: currentPageID, initial: true) { _, pageID in
+            if let pageID {
+                marginCards.activate(notebookID: model.notebookID, pageID: pageID)
+            } else {
+                marginCards.deactivate()
+            }
+        }
+        .onChange(of: currentPage?.aiMarginNotes) { _, notes in
+            if let scope = marginCards.scope, scope.pageID == currentPageID {
+                marginCards.reconcile(notes ?? [], in: scope)
+            }
+        }
+        .task(id: activePDFTextRequest) {
             await resolveActivePDFText()
         }
         .onChange(of: currentFindPageWidth) { _, _ in
@@ -1607,6 +1763,91 @@ struct EditorView: View {
             if pageID != mixedSelection?.pageID { mixedSelection = nil }
             if pageID != textSelection?.pageID { textSelection = nil }
             if pageID != imageSelection?.pageID { imageSelection = nil }
+        }
+    }
+
+    private func marginActions(in scope: FloatingMarginScope) -> FloatingMarginActions {
+        func current(_ id: UUID) -> FloatingMarginCardState? {
+            guard currentPageID == scope.pageID, model.notebookID == scope.notebookID else { return nil }
+            return marginCards.card(id, in: scope)
+        }
+        func removeNote(_ id: UUID) {
+            model.removeMarginNote(id, on: scope.pageID, undoManager: canvasViewport.canvas(for: scope.pageID)?.undoManager)
+        }
+        return FloatingMarginActions(
+            scope: scope,
+            raise: { marginCards.raise($0, in: scope) },
+            commitPosition: { marginCards.commitPosition($0, $1, in: scope) },
+            collapse: { marginCards.collapse($0, in: scope) },
+            beginEdit: { marginCards.beginEdit($0, in: scope) },
+            saveEdit: { id, markdown in
+                guard !model.loadFailed, let card = current(id), card.isEditing, var note = card.savedNote else { return }
+                let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                if note.contentMarkdown != trimmed {
+                    note.contentMarkdown = trimmed
+                    note.modifiedAt = Date()
+                    let canvas = canvasViewport.canvas(for: scope.pageID)
+                    model.updateMarginNote(note, on: scope.pageID, undoManager: canvas?.undoManager)
+                    marginCards.setSaved(note, for: id, in: scope)
+                }
+                marginCards.cancelEdit(id, in: scope)
+            },
+            cancelEdit: { marginCards.cancelEdit($0, in: scope) },
+            delete: { id in
+                guard !model.loadFailed, let noteID = current(id)?.savedNoteID else { return }
+                removeNote(noteID)
+                marginCards.collapse(id, in: scope)
+            },
+            toggleSave: { id in
+                guard !model.loadFailed, let card = current(id) else { return }
+                if let noteID = card.savedNoteID {
+                    removeNote(noteID)
+                    marginCards.setSaved(nil, for: id, in: scope)
+                    showAIToast("已取消保留批注")
+                } else if let request = card.session.pinRequest {
+                    _ = pinAIMarginNote(request)
+                }
+            },
+            followUp: { id in
+                guard let card = current(id) else { return }
+                continueMarginSessionInSidebar(card.session)
+            },
+            submit: { id, prompt in
+                guard let card = current(id), case .composer(let quote) = card.source,
+                      !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                marginCards.start(.ask, quote: quote, prompt: prompt, replacing: id, in: scope,
+                                  controller: ensureAIControllerReady())
+            },
+            retry: { id in
+                guard let card = current(id), case .failed(let quote, let action, _) = card.source else { return }
+                marginCards.start(action, quote: quote, prompt: action == .ask ? card.title : nil,
+                                  replacing: id, in: scope, controller: ensureAIControllerReady())
+            },
+            openAskInSidebar: { id in
+                guard let card = current(id), case .composer(let quote) = card.source else { return }
+                marginCards.collapse(id, in: scope)
+                openAISidebar()
+                AIModuleHooks.dispatchQuickAction(model.notebookID, notebook.name, model.loadFailed, .ask, quote, nil)
+            }
+        )
+    }
+
+    @MainActor
+    private func continueMarginSessionInSidebar(_ session: AIMarginLiveSession) {
+        let aiController = ensureAIControllerReady()
+        openAISidebar()
+        if let messageID = session.assistantMessageID {
+            aiController.focusMessage(conversationID: session.conversationID, messageID: messageID)
+        } else {
+            let quote = AIQuoteContext(
+                text: session.quotedText,
+                notebookName: notebook.name,
+                pageNumber: (model.index(of: session.pageID) ?? 0) + 1,
+                sourceKind: .pdfSelection,
+                anchor: session.anchor
+            )
+            aiController.pendingQuote = quote
         }
     }
 
@@ -1806,9 +2047,8 @@ struct EditorView: View {
     /// 套索、形状、文本、图片、PDF 选字等编辑模式下，链接不应抢走画布手势。
     private var pdfLinkClicksEnabled: Bool {
         if isReadOnlyMode { return true }
-        guard overlayTool == nil else { return false }
         switch tools.mode {
-        case .lasso, .transform, .shape, .text, .image, .pdfText:
+        case .lasso, .transform, .shape, .text, .image, .pdfText, .overlay:
             return false
         case .ink, .eraser:
             return true
@@ -1845,6 +2085,12 @@ struct EditorView: View {
                 pdfURL: { model.pdfURL(assetID: $0) }
             )
         }()
+        let pdfKey = page.pdfSource.flatMap { source -> PDFPageTextCacheKey? in
+            guard isActive || !page.aiMarginNotes.isEmpty else { return nil }
+            return PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID), pageIndex: source.pageIndex)
+        }
+        let marginSnapshot = marginPageSnapshot(for: page, size: pageSize, pdfKey: pdfKey)
+        let scope = marginCards.scope
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(page.paperFormat.color.surface)
@@ -1918,8 +2164,6 @@ struct EditorView: View {
                     isRoll: page.paperFormat.size == .roll,
                     fingerDrawingEnabled: isEditingCanvas && settings.fingerDrawingEnabled,
                     controller: controller,
-                    onPencilTap: handlePencilTap,
-                    onPencilSqueeze: { point in handlePencilSqueeze(at: point) },
                     onRecognizedShape: tools.mode == .ink ? { addShape($0, to: page.id) } : nil,
                     onLassoTrace: tools.mode == .lasso ? { selectPageContent(on: page.id, enclosedBy: $0) } : nil,
                     textAtPoint: tools.mode == .ink && hasText ? { textBox(on: page, at: $0) } : nil,
@@ -1929,9 +2173,6 @@ struct EditorView: View {
                     } : nil,
                     highlightEraserActive: tools.mode == .eraser && settings.eraseHighlighterOnly,
                     eraserWidth: tools.eraserWidth,
-                    activeStrokeStyle: (tools.mode == .ink && tools.kind.isWritingFamily)
-                        ? settings.penStyleSlots[min(max(0, settings.activePenWidthSlot), settings.penStyleSlots.count - 1)]
-                        : .solid,
                     penParameters: tools.penParameters(for: tools.kind)
                 ) { drawing in
                     model.updateDrawing(drawing, pageID: page.id, pageWidth: width)
@@ -1982,9 +2223,21 @@ struct EditorView: View {
                 imageLayer(on: page, size: pageSize, transformed: transformedImage)
             }
 
-            // `A|` 模式：直接拖选；画笔/阅读模式：常驻手指长按划选（Pencil 书写与翻页滚动零干扰）。
+            // 纸面同坐标系蓝色虚线下划线与轻点命中层（位于画布与链接之上、文字选择层之下）。
+            if let marginSnapshot {
+                AIMarginPageUnderlineOverlayView(
+                    snapshot: marginSnapshot,
+                    openNoteIDs: scope?.pageID == page.id ? marginCards.openNoteIDs : [],
+                    pageSize: pageSize, renderingZoom: renderingZoom,
+                    isTapEnabled: marginUnderlineTapEnabled(on: page, isActive: isActive),
+                    onTapNote: { toggleMarginNote($0, on: page.id, in: scope) }
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+
             pdfTextSelectionLayer(on: page, isActive: isActive, pageSize: pageSize,
-                                  renderingZoom: renderingZoom, pdfLinks: pdfLinks)
+                                  renderingZoom: renderingZoom, pdfLinks: pdfLinks,
+                                  pdfKey: pdfKey, marginSnapshot: marginSnapshot, scope: scope)
 
             if let findHighlight, findHighlight.kind == .precise,
                findHighlight.pageID == page.id,
@@ -2025,28 +2278,80 @@ struct EditorView: View {
         .frame(maxWidth: settings.scrollDirection == .vertical ? .infinity : nil)
     }
 
-    private var activePDFTextKey: PDFPageTextCacheKey? {
-        guard let source = currentPage?.pdfSource else { return nil }
-        return PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID), pageIndex: source.pageIndex)
+    private struct PDFTextRequest: Equatable {
+        let scope: FloatingMarginScope
+        let key: PDFPageTextCacheKey
     }
 
-    /// SwiftUI 在翻页、更换笔记本和关闭时取消旧任务。只有当前页主动解析，邻页仅使用缓存。
+    private var activePDFTextRequest: PDFTextRequest? {
+        guard let scope = marginCards.scope, scope.pageID == currentPageID, let source = currentPage?.pdfSource,
+              let key = PDFPageOCRService.cacheKey(for: model.pdfURL(assetID: source.assetID),
+                                                   pageIndex: source.pageIndex) else { return nil }
+        return PDFTextRequest(scope: scope, key: key)
+    }
+
     @MainActor
     private func resolveActivePDFText() async {
+        guard let request = activePDFTextRequest else {
+            activePDFText = nil
+            return
+        }
         let provider = PDFPageOCRService.shared
-        let key = activePDFTextKey
-        activePDFText = key.flatMap { provider.cachedDocument(for: $0.fingerprint.url, pageIndex: $0.pageIndex) }
-        guard let key, activePDFText == nil else { return }
+        let key = request.key
+        activePDFText = provider.cachedDocument(for: key.fingerprint.url, pageIndex: key.pageIndex)
+        guard activePDFText == nil else { return }
         guard let resolved = try? await provider.resolveDocument(for: key.fingerprint.url, pageIndex: key.pageIndex),
-              !Task.isCancelled, activePDFTextKey == key, resolved.cacheKey == key else { return }
+              !Task.isCancelled, activePDFTextRequest == request, resolved.cacheKey == key else { return }
         activePDFText = resolved
+    }
+
+    private func marginPageSnapshot(for page: Page, size: CGSize,
+                                    pdfKey: PDFPageTextCacheKey?) -> AIMarginNoteLayoutEngine.PageSnapshot? {
+        let anchors = marginCards.scope?.pageID == page.id ? marginCards.unsavedAnchors : [:]
+        guard !page.aiMarginNotes.isEmpty || !anchors.isEmpty else { return nil }
+        return marginProjections.snapshot(pageID: page.id, pdfKey: pdfKey, pageSize: size,
+                                          extraRotation: page.rotationDegrees, notes: page.aiMarginNotes,
+                                          unsavedAnchors: anchors) {
+            page.pdfSource.flatMap {
+                PDFDocumentCache.shared.page(at: model.pdfURL(assetID: $0.assetID), index: $0.pageIndex)
+            }
+        }
+    }
+
+    private func marginUnderlineTapEnabled(on page: Page, isActive: Bool) -> Bool {
+        guard isActive, overlayTool == nil, !page.aiMarginNotes.isEmpty else { return false }
+        guard !hasActivePDFTextSelection else { return false }
+        // `A|` 模式由 PDFTextSelectionView.onTapMarginAnnotation 统一分流轻点，不重复抢手势。
+        guard tools.mode != .pdfText else { return false }
+        guard isReadOnlyMode || tools.mode == .ink else { return false }
+        if textDraft != nil || textSelection != nil || mixedSelection != nil
+            || imageSelection != nil || selectedImage != nil {
+            return false
+        }
+        if isEditingCanvas && settings.fingerDrawingEnabled {
+            return false
+        }
+        return true
+    }
+
+    private func toggleMarginNote(_ id: UUID, on pageID: UUID, in scope: FloatingMarginScope?) {
+        guard let scope, scope == marginCards.scope, scope.pageID == pageID, pageID == currentPageID,
+              let note = currentPage?.aiMarginNotes.first(where: { $0.id == id }) else { return }
+        let controller = AIModuleBootstrap.activeController
+        if controller.notebookID != model.notebookID, controller.activeMarginSession?.isStreaming != true {
+            controller.loadNotebook(id: model.notebookID, name: notebook.name, isReadOnlyDocument: model.loadFailed)
+        }
+        marginCards.openSaved(note, in: scope, controller: controller, toggle: true)
     }
 
     /// PDF 文字选择层：`A|` 模式直接拖选；画笔/阅读模式常驻手指长按划选。
     @ViewBuilder
     private func pdfTextSelectionLayer(on page: Page, isActive: Bool, pageSize: CGSize,
                                        renderingZoom: CGFloat,
-                                       pdfLinks: [PDFLinkTarget]) -> some View {
+                                       pdfLinks: [PDFLinkTarget],
+                                       pdfKey key: PDFPageTextCacheKey?,
+                                       marginSnapshot: AIMarginNoteLayoutEngine.PageSnapshot?,
+                                       scope: FloatingMarginScope?) -> some View {
         if isActive, overlayTool == nil, let source = page.pdfSource,
            let pdfPage = PDFDocumentCache.shared.page(
                at: model.pdfURL(assetID: source.assetID),
@@ -2054,10 +2359,10 @@ struct EditorView: View {
            ) {
             let visibleRegion = canvasViewport.visibleRegion(for: page.id)
             let url = model.pdfURL(assetID: source.assetID)
-            let key = PDFPageOCRService.cacheKey(for: url, pageIndex: source.pageIndex)
             let document = activePDFText?.cacheKey == key ? activePDFText
                 : PDFPageOCRService.shared.cachedDocument(for: url, pageIndex: source.pageIndex)
             let direct = tools.mode == .pdfText
+            let exclusionRects = direct ? [] : pdfLinks.map(\.rect)
             if direct || pdfPassiveTextSelectionEnabled(on: page) {
                 PDFTextSelectionView(
                     page: pdfPage,
@@ -2066,9 +2371,23 @@ struct EditorView: View {
                     interactionMode: direct ? .directDrag : .longPressToSelect,
                     viewportZoom: renderingZoom,
                     visibleRegion: visibleRegion,
-                    interactiveExclusionRects: direct ? [] : pdfLinks.map(\.rect),
+                    interactiveExclusionRects: exclusionRects,
                     onSelectionActiveChanged: { hasActivePDFTextSelection = $0 },
-                    onAIAction: handlePDFTextAIAction,
+                    onTapMarginAnnotation: direct && !page.aiMarginNotes.isEmpty ? { point in
+                        guard let hit = marginSnapshot?.hitTest(at: point, viewportZoom: renderingZoom) else {
+                            return false
+                        }
+                        toggleMarginNote(hit, on: page.id, in: scope)
+                        return true
+                    } : nil,
+                    onAIAction: { action, text in
+                        guard let scope, scope == marginCards.scope, scope.pageID == page.id else { return }
+                        handlePDFTextAIAction(action, text)
+                    },
+                    onAIActionWithPayload: { action, payload in
+                        guard let scope, scope == marginCards.scope, scope.pageID == page.id else { return }
+                        handlePDFTextAIActionWithPayload(action, payload, on: page)
+                    },
                     pageTextDocument: document,
                     selectionEngine: DefaultPDFUnifiedSelectionEngine()
                 )
@@ -2279,6 +2598,50 @@ struct EditorView: View {
         }
     }
 
+    private var activeSelectedText: (pageID: UUID, box: TextElement)? {
+        guard tools.mode == .text, let selection = textSelection,
+              let index = model.index(of: selection.pageID),
+              let element = model.pages[index].elements.first(where: { $0.id == selection.id }),
+              case .text(let box) = element else {
+            return nil
+        }
+        return (selection.pageID, box)
+    }
+
+    private func deleteActiveText() {
+        if let draft = textDraft {
+            let pageID = draft.pageID
+            let elementID = draft.element.id
+            let replacesExisting = draft.replacesExisting
+            textFormatting.view?.resignFirstResponder()
+            textDraft = nil
+            textSelection = nil
+            if replacesExisting {
+                let canvas = canvasViewport.canvas(for: pageID)
+                model.removeElement(elementID, on: pageID, undoManager: canvas?.undoManager)
+                controller.canvas = canvas
+                controller.bump()
+            }
+            return
+        }
+        guard let selection = activeSelectedText else { return }
+        deleteText(selection.box.id, on: selection.pageID)
+    }
+
+    private func deleteText(_ id: UUID, on pageID: UUID) {
+        if textDraft?.element.id == id {
+            textFormatting.view?.resignFirstResponder()
+            textDraft = nil
+        }
+        if textSelection?.id == id {
+            textSelection = nil
+        }
+        let canvas = canvasViewport.canvas(for: pageID)
+        model.removeElement(id, on: pageID, undoManager: canvas?.undoManager)
+        controller.canvas = canvas
+        controller.bump()
+    }
+
     private func selectedText(on page: Page) -> TextElement? {
         guard tools.mode == .text, let selection = textSelection, selection.pageID == page.id,
               let element = page.elements.first(where: { $0.id == selection.id }), case .text(let box) = element else {
@@ -2321,6 +2684,11 @@ struct EditorView: View {
                                 textSelection = (page.id, box.id)
                             }
                         })
+                        .contextMenu {
+                            Button("编辑文本", systemImage: "pencil") { editText(box, on: page.id) }
+                            Button("删除文本框", systemImage: "trash", role: .destructive) { deleteText(box.id, on: page.id) }
+                                .accessibilityIdentifier("editor.text.contextDelete")
+                        }
                         .offset(x: box.origin.x, y: box.origin.y)
                 }
             }
@@ -2332,7 +2700,8 @@ struct EditorView: View {
                     model.updateElement(.text(box), on: page.id, undoManager: canvas?.undoManager)
                     controller.canvas = canvas
                     controller.bump()
-                }, onEdit: { editText(selected, on: page.id) })
+                }, onEdit: { editText(selected, on: page.id) },
+                   onDelete: { deleteText(selected.id, on: page.id) })
             }
 
             if let draft = textDraft, draft.pageID == page.id {
@@ -2527,6 +2896,11 @@ struct EditorView: View {
         } catch {
             selectionError = "无法复制选区。"
         }
+    }
+
+    private func deleteMixedSelection() {
+        guard let selection = activeMixedSelection else { return }
+        editSelection(selection, .delete)
     }
 
     private func pastePageSelection(on pageID: UUID, at point: CGPoint, pageSize: CGSize) {

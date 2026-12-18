@@ -69,6 +69,7 @@ struct TextStylePreset: Codable, Equatable {
 struct TextPresetBarView: View {
     @Binding var preset: TextStylePreset
     let paper: PaperColor
+    var onDelete: (() -> Void)? = nil
     @Environment(\.self) private var environment
     @Environment(\.colorScheme) private var colorScheme
 
@@ -132,6 +133,30 @@ struct TextPresetBarView: View {
             .accessibilityLabel("对齐")
             .accessibilityValue(preset.alignment.title)
             .accessibilityIdentifier("tool.textPreset.align")
+
+            if let onDelete {
+                Capsule()
+                    .fill(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10))
+                    .frame(width: 1, height: 18)
+                    .padding(.horizontal, 2)
+                    .accessibilityHidden(true)
+
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(isDark ? Color(red: 1.0, green: 0.42, blue: 0.40)
+                                                : Color(red: 0.86, green: 0.22, blue: 0.20))
+                        .frame(width: 30, height: 30)
+                        .background(
+                            Color.red.opacity(isDark ? 0.16 : 0.08),
+                            in: Capsule()
+                        )
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("删除文本框")
+                .accessibilityIdentifier("textBox.delete")
+            }
         }
         .font(.system(size: 14, weight: .medium))
     }

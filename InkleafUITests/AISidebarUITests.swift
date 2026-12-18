@@ -183,23 +183,33 @@ final class AISidebarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pdfText.ask"].exists)
         captureIfRequested("02_pdf_text_selection_bar")
 
-        // 点击「翻译」自动打开右侧 AI 侧边栏并流式接收带公式回复
+        // 点击「翻译」就地在纸外右侧流式出带公式回复，不强弹全高 AI 侧边栏
         app.buttons["pdfText.translate"].tap()
 
+        let marginCard = app.descendants(matching: .any)["marginNote.card"].firstMatch
+        XCTAssertTrue(marginCard.waitForExistence(timeout: 8), "点击翻译后应就地在纸外呈现流式回答")
         let sidebar = app.descendants(matching: .any)["aiSidebar.container"].firstMatch
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 5), "点击翻译后应自动展开 AI 侧边栏")
+        XCTAssertFalse(sidebar.exists, "划词翻译不应强制弹出全高 AI 侧边栏")
 
-        let insertNoteButton = app.buttons["aiMessage.insertNote"].firstMatch
-        XCTAssertTrue(insertNoteButton.waitForExistence(timeout: 10), "流式回复完成后应显示「插为批注」按钮")
+        let copyLatexInMargin = app.buttons["复制 LaTeX 公式"].firstMatch
+        XCTAssertTrue(copyLatexInMargin.waitForExistence(timeout: 8), "纸外回答应原生渲染 LaTeX 块级公式")
 
-        let copyLatexButton = app.buttons["复制 LaTeX 公式"].firstMatch
-        XCTAssertTrue(copyLatexButton.waitForExistence(timeout: 5), "应原生渲染 LaTeX 块级公式卡片并提供复制 LaTeX 按钮")
+        // 点「继续追问」无缝切到完整 AI 侧栏，验证旧「插为批注」已移除且公式/复制/固定页边/闪卡正常
+        let continueButton = app.buttons["marginNote.locateInSidebar"].firstMatch
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 5), "纸外回答底部应提供「继续追问」")
+        continueButton.tap()
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 6), "点击继续追问后应展开 AI 侧边栏")
+
+        let pinMarginButton = app.buttons["aiMessage.pinMarginNote"].firstMatch
+        XCTAssertTrue(pinMarginButton.waitForExistence(timeout: 10), "流式回复完成后应显示「固定页边」按钮")
+        XCTAssertFalse(app.buttons["aiMessage.insertNote"].exists, "旧的「插为批注」按钮应已彻底移除")
+
+        let copyLatexButton = sidebar.buttons["复制 LaTeX 公式"].firstMatch
+        XCTAssertTrue(copyLatexButton.waitForExistence(timeout: 5), "侧栏应原生渲染 LaTeX 块级公式卡片并提供复制 LaTeX 按钮")
         assertSidebarFits(sidebar, in: app)
         assertHorizontallyContained(copyLatexButton, in: sidebar)
         captureIfRequested("03_pdf_ai_sidebar_dark")
 
-        // 一键插为批注
-        insertNoteButton.tap()
         let copyButton = app.buttons["aiMessage.copy"].firstMatch
         XCTAssertTrue(copyButton.exists)
 
@@ -235,7 +245,8 @@ final class AISidebarUITests: XCTestCase {
                 let action = app.buttons["aiSidebar.\(entry).\(name)"]
                 XCTAssertTrue(action.waitForExistence(timeout: 5))
                 action.tap()
-                XCTAssertTrue(app.buttons["aiMessage.insertNote"].firstMatch.waitForExistence(timeout: 12))
+                XCTAssertTrue(app.buttons["aiMessage.pinMarginNote"].firstMatch.waitForExistence(timeout: 12))
+                XCTAssertFalse(app.buttons["aiMessage.insertNote"].exists)
                 XCTAssertTrue(app.staticTexts[title].exists)
                 XCTAssertTrue(app.staticTexts["当前页 · 第 1 页"].exists)
                 XCTAssertFalse(app.buttons["aiSidebar.attachmentConfirm.send"].exists)
@@ -264,7 +275,7 @@ final class AISidebarUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Google Gemini"].exists)
             XCTAssertTrue(app.staticTexts["gemini-4-hydrogen"].exists)
             XCTAssertTrue(app.staticTexts["第 1 页"].firstMatch.exists)
-            XCTAssertFalse(app.buttons["aiMessage.insertNote"].exists)
+            XCTAssertFalse(app.buttons["aiMessage.pinMarginNote"].exists)
             let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             preview.name = "本页翻译发送前预览"
             preview.lifetime = .keepAlways
@@ -273,10 +284,10 @@ final class AISidebarUITests: XCTestCase {
         openPreview()
         app.buttons["aiSidebar.attachmentConfirm.cancel"].tap()
         XCTAssertTrue(send.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["aiMessage.insertNote"].exists)
+        XCTAssertFalse(app.buttons["aiMessage.pinMarginNote"].exists)
         openPreview()
         send.tap()
-        XCTAssertTrue(app.buttons["aiMessage.insertNote"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["aiMessage.pinMarginNote"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["翻译本页内容"].exists)
         XCTAssertTrue(app.staticTexts["附带本页截图"].exists)
     }

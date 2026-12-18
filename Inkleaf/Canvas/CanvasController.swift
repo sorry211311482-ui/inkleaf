@@ -7,8 +7,47 @@ import Observation
 /// 画布与工具栏都持有同一个实例。
 @Observable
 final class CanvasController {
-    @ObservationIgnored weak var toolState: DrawingToolState?
+    let toolState: DrawingToolState
+    let settings: AppSettings
     @ObservationIgnored weak var canvas: PKCanvasView?
+
+    init(settings: AppSettings = .shared) {
+        self.settings = settings
+        toolState = DrawingToolState(defaults: settings.defaults)
+        applyEraserSettings()
+    }
+
+    func applyEraserSettings() {
+        toolState.eraserWidth = settings.eraserSize.width
+        toolState.eraserMode = settings.eraserMode
+        toolState.eraseHighlighterOnly = settings.eraseHighlighterOnly
+    }
+
+    /// 工具栏选中态和落笔时的线型共用相同的笔宽（含跨笔种限幅）与槽位解析。
+    var widthSlots: [CGFloat] {
+        let slots: [CGFloat]
+        switch (toolState.mode, toolState.kind) {
+        case (.ink, .marker): slots = settings.markerWidthSlots
+        case (.ink, .pencil): slots = settings.pencilWidthSlots
+        default: slots = settings.penWidthSlots
+        }
+        return slots.map { PenWidthSpec.clamped($0, for: toolState.kind) }
+    }
+
+    var selectedWidthSlot: Int? {
+        toolState.settings(for: toolState.kind).selectedWidthSlot(in: widthSlots)
+    }
+
+    func strokeStyle(at slot: Int) -> InkStrokeStyle {
+        guard toolState.mode == .ink, toolState.kind.isWritingFamily,
+              settings.penStyleSlots.indices.contains(slot) else { return .solid }
+        return settings.penStyleSlots[slot]
+    }
+
+    var activeStrokeStyle: InkStrokeStyle {
+        guard let slot = selectedWidthSlot else { return .solid }
+        return strokeStyle(at: slot)
+    }
 
     var canUndo: Bool { canvas?.undoManager?.canUndo ?? false }
     var canRedo: Bool { canvas?.undoManager?.canRedo ?? false }
@@ -30,6 +69,7 @@ final class CanvasController {
 
 /// Apple Pencil 双击要执行的动作。
 enum PencilDoubleTapAction: String, CaseIterable, Identifiable {
+    case system
     case toggleEraser
     case toggleLastTool
     case showPalette
@@ -39,10 +79,40 @@ enum PencilDoubleTapAction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .system: return "跟随系统"
         case .toggleEraser: return "切换橡皮擦"
-        case .toggleLastTool: return "切换上一支笔"
+        case .toggleLastTool: return "切换上一个工具"
         case .showPalette: return "显示调色板"
         case .none: return "关闭"
+        }
+    }
+
+    enum Effect: Equatable {
+        case toolChanged, showPalette, showInkAttributes, showToolPalette, none
+    }
+
+    /// 每次双击读取系统偏好。保留已保存的应用内选择，但始终尊重系统关闭和快捷指令。
+    func perform(preferredAction: UIPencilPreferredAction, on tools: DrawingToolState) -> Effect {
+        guard preferredAction != .ignore else { return .none }
+        if #available(iOS 17.5, *), preferredAction == .runSystemShortcut { return .none }
+        let action: UIPencilPreferredAction
+        switch self {
+        case .system: action = preferredAction
+        case .toggleEraser: action = .switchEraser
+        case .toggleLastTool: action = .switchPrevious
+        case .showPalette: action = .showColorPalette
+        case .none: return .none
+        }
+        switch action {
+        case .switchPrevious:
+            return tools.selectPreviousTool() ? .toolChanged : .none
+        case .switchEraser:
+            tools.toggleEraser()
+            return .toolChanged
+        case .showColorPalette: return .showPalette
+        case .showInkAttributes: return .showInkAttributes
+        case .showContextualPalette: return .showToolPalette
+        default: return .none
         }
     }
 }
@@ -301,7 +371,6 @@ final class AppSettings {
     var penStyleSlots: [InkStrokeStyle] {
         didSet { saveSlots(penStyleSlots, key: "penStyleSlots") }
     }
-    var activePenWidthSlot: Int = 1
     var markerWidthSlots: [CGFloat] {
         didSet { saveSlots(markerWidthSlots, key: "markerWidthSlots") }
     }
@@ -388,15 +457,23 @@ final class AppSettings {
         }
     }
 
-    private let defaults: UserDefaults
+    fileprivate let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        if CommandLine.arguments.contains("-resetSettings") {
+    // 只在应用启动时执行一次。后续重建编辑器仍应恢复本次启动内的用户选择。
+    static func prepareForLaunch(arguments: [String], defaults: UserDefaults = .standard) {
+        let resetSettings = arguments.contains("-resetSettings")
+        let libraryFixtures = ["-resetLibrary", "-seedPerformanceNotebook", "-seedPerformancePDF", "-seedMarginNotes"]
+        guard resetSettings || arguments.contains(where: libraryFixtures.contains) else { return }
+        DrawingToolState.resetSelection(in: defaults, includingPenSettings: resetSettings)
+        if resetSettings {
             for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("settings.") {
                 defaults.removeObject(forKey: key)
             }
         }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         func slots<T: Decodable>(_ key: String, fallback: [T]) -> [T] {
             guard let data = defaults.data(forKey: "settings." + key),
                   let saved = try? JSONDecoder().decode([T].self, from: data),
@@ -404,7 +481,11 @@ final class AppSettings {
             return saved
         }
         func widthSlots(_ key: String, kind: PenKind) -> [CGFloat] {
-            slots(key, fallback: PenWidthSpec.presets(for: kind)).map { PenWidthSpec.clamped($0, for: kind) }
+            slots(key, fallback: PenWidthSpec.presets(for: kind)).map { width in
+                // 画笔允许 10 pt。按钢笔重启时也要保留有效的共享原值，使用时再按当前笔种限幅。
+                if kind.isWritingFamily, PenWidthSpec.range(for: .brush).contains(width) { return width }
+                return PenWidthSpec.clamped(width, for: kind)
+            }
         }
         penWidthSlots = widthSlots("penWidthSlots", kind: DrawingToolState.storedWritingPen(in: defaults))
         penStyleSlots = slots("penStyleSlots", fallback: [.solid, .solid, .solid])
@@ -436,7 +517,7 @@ final class AppSettings {
             fingerDrawingEnabled = defaults.bool(forKey: Key.fingerDrawing)
         }
         let raw = defaults.string(forKey: Key.pencilDoubleTap) ?? ""
-        pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .toggleEraser
+        pencilDoubleTap = PencilDoubleTapAction(rawValue: raw) ?? .system
         let squeezeRaw = defaults.string(forKey: Key.pencilSqueeze) ?? ""
         pencilSqueeze = PencilSqueezeAction(rawValue: squeezeRaw) ?? .toggleEraser
         let appearanceRaw = defaults.string(forKey: Key.appearance) ?? ""
@@ -452,6 +533,10 @@ final class AppSettings {
         eraseHighlighterOnly = defaults.bool(forKey: Key.eraseHighlighterOnly)
         recentColors = defaults.data(forKey: Key.recentColors)
             .flatMap { try? JSONDecoder().decode([RecentInkColor].self, from: $0) } ?? []
+        // 三支书写笔共用一组槽。首次载入后固定预设，避免切换到画笔再启动时改用另一组默认笔宽。
+        if defaults.data(forKey: "settings.penWidthSlots") == nil {
+            saveSlots(penWidthSlots, key: "penWidthSlots")
+        }
     }
 
     /// 记录一次颜色选择；相同颜色去重并保持最近在前。
